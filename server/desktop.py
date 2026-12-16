@@ -1,6 +1,7 @@
 """Per-user Windows shortcuts and notification area controls."""
 
 import ctypes
+import logging
 import os
 import shutil
 import tempfile
@@ -94,6 +95,43 @@ def tray(open_app, stopping):
             pystray.MenuItem("Stop JobForge", stop),
         ),
     )
+
+
+# Only the Windows launcher runs a tray. The server can finish a search
+# with no browser open, or with the tray unavailable during shutdown.
+_tray_icon = None
+
+
+def run_tray(icon):
+    global _tray_icon
+    _tray_icon = icon
+    try:
+        icon.run()
+    finally:
+        _tray_icon = None
+
+
+def notify_jobs(preferences, private, federal):
+    """Send a single counts-only summary, excluding muted sectors even from the total."""
+    icon = _tray_icon
+    if icon is None or not preferences["jobNotifications"]:
+        return
+    counts = []
+    if preferences["notifyPrivate"]:
+        counts.append(("Private", private))
+    if preferences["notifyFederal"]:
+        counts.append(("Federal", federal))
+    total = sum(count for _, count in counts)
+    if not total:
+        return
+    title = f"JobForge · {total:,} new {'job' if total == 1 else 'jobs'}"
+    body = "   ·   ".join(f"{sector} {count:,}" for sector, count in counts)
+    try:
+        if icon.visible:
+            icon.notify(body, title)
+    except Exception:
+        # Windows can remove the notification area while signing out.
+        logging.getLogger(__name__).warning("Windows job notification unavailable")
 
 
 def install():

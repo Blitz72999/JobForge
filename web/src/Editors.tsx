@@ -2793,6 +2793,54 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
             .map((k) => k + ":" + k + ":number")
             .join("|")}
         />
+        {!hosted && state.desktop && (
+          <section
+            className="inset jobAlerts"
+            aria-label="Windows notifications"
+          >
+            <h2>Windows notifications</h2>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={v.jobNotifications}
+                onChange={(e) =>
+                  set({ ...v, jobNotifications: e.target.checked })
+                }
+              />
+              Notify me about new jobs
+            </label>
+            <div className="alertSectors">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  disabled={!v.jobNotifications}
+                  checked={v.notifyPrivate}
+                  onChange={(e) =>
+                    set({ ...v, notifyPrivate: e.target.checked })
+                  }
+                />
+                Private jobs
+              </label>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  disabled={!v.jobNotifications}
+                  checked={v.notifyFederal}
+                  onChange={(e) =>
+                    set({ ...v, notifyFederal: e.target.checked })
+                  }
+                />
+                Federal jobs
+              </label>
+            </div>
+            <p aria-live="polite">
+              {!v.jobNotifications || (!v.notifyPrivate && !v.notifyFederal)
+                ? "Job alerts are off. Searches will continue as scheduled."
+                : "Get one summary after a manual or scheduled search finds new jobs in the selected categories."}{" "}
+              Choose Save settings to apply.
+            </p>
+          </section>
+        )}
         {save}
       </section>
       <section className="card pane">

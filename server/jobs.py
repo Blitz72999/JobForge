@@ -87,6 +87,9 @@ class Settings(Input):
     AdzunaMinute: CreditLimit = 50
     AdzunaCustomLimits: AdzunaLimits | None = None
     AdzunaProLimits: AdzunaLimits | None = None
+    jobNotifications: bool = True
+    notifyPrivate: bool = True
+    notifyFederal: bool = True
     autoFeeds: bool = True
     roles: str = ROLES
     base: str = "Peekskill, NY"

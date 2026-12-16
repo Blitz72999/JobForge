@@ -103,3 +103,7 @@ Tests simulate a paced 160-request day, independent usage, trial exhaustion acro
 ## Windows background startup in 1.8.0
 
 Tested desktop-only API boundaries, shortcut replacement and opt-out with temporary files, duplicate-launch handling, simulated tray actions, noninteractive Ollama startup, responsive Chromium controls and a real loopback server draining a scheduled database write. Verify first-run PowerShell setup, Start menu and sign-in shortcuts, Win32 tray behavior, duplicate launch locking and shutdown during a long import on Windows 11. Closing a browser tab leaves the server running. Windows logoff and forced shutdown can interrupt active work.
+
+## Windows job notifications in 1.9.0
+
+Fixture tests cover combined manual and scheduled search summaries, duplicate and category suppression, settings changes during searches, older workspaces, tray loss and preference persistence through the UI. Verify native banner delivery with the Windows 11 notification settings on the target computer. Windows can suppress alerts under Do not disturb.

@@ -4,6 +4,7 @@ from threading import Event, Lock, RLock, Thread
 
 from fastapi import HTTPException
 
+from . import desktop
 from .aggregators import (
     SourceError,
     batch_report,
@@ -136,6 +137,7 @@ def discover(
 
 def _discover(s, keyword, scheduled, sector, series, location, nationwide, restart):
     new = 0
+    new_federal = 0
     errors = []
     reports = []
     lines = [line.strip() for line in s["boards"].splitlines() if line.strip()]
@@ -251,6 +253,8 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
                             r.body = {**r.body, **changes}
                     continue
                 new += 1
+                if federal(j):
+                    new_federal += 1
                 if (
                     scheduled
                     and s["autonomy"] in ("Semi-autonomous", "Advanced assisted")
@@ -288,6 +292,11 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
         )
         for error in errors:
             audit(db, error)
+        if new:
+            # A long refresh may outlive a change to the user's notification settings.
+            preferences = {**s, **latest(db, "settings")}
+    if new:
+        desktop.notify_jobs(preferences, private=new - new_federal, federal=new_federal)
     return {"count": new, "errors": errors, "reports": reports}
 
 

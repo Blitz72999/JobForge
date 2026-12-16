@@ -1790,3 +1790,12 @@ button.stat label {
   color: #fc8389;
   background: #fa6b711a;
 }
+
+.jobAlerts .alertSectors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  padding-left: 24px;
+}
+.jobAlerts .alertSectors .check {margin: 0}
+.jobAlerts .alertSectors .check:has(input:disabled) {color: var(--muted)}

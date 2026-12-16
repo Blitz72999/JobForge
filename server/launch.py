@@ -62,7 +62,7 @@ def monitor(server, stopping, finished, show):
     if os.name == "nt":
         try:
             icon = desktop.tray(open_browser, stopping)
-            tray_thread = threading.Thread(target=icon.run, daemon=True)
+            tray_thread = threading.Thread(target=desktop.run_tray, args=(icon,), daemon=True)
             tray_thread.start()
         except Exception:
             icon = None

@@ -36,6 +36,14 @@ For manual setup, open PowerShell in the extracted folder and run the following 
 
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\SETUP_JOBFORGE.ps1
 
+### Windows notifications in 1.9.0
+
+Click your profile at the bottom left and open **Settings → Windows notifications**. All three boxes start checked. Choose **Private jobs** and **Federal jobs** separately, or turn off **Notify me about new jobs** to mute both while keeping your choices. Select **Save settings**. These preferences only change alerts. JobForge continues to collect jobs on your existing schedule.
+
+The Windows tray sends one summary after each manual or scheduled refresh that imports new jobs in an enabled category. For example, **JobForge · 12 new jobs** shows **Private 9 · Federal 3**. Muted categories are excluded from the total. Duplicate listings and updates to jobs already in your workspace do not trigger an alert. Counts reflect new imports before display filters. Only counts and category labels appear in Windows.
+
+You can close the browser tab and leave JobForge running in the tray. If alerts are missing, check **Activity Logs** for new imports and **Windows Settings → System → Notifications** for banner permissions and Do not disturb.
+
 ## Choosing a job and reopening documents in 1.6.0
 
 Click the **sparkles** on a job card to tailor a resume, write a cover letter, save the job or generate a package. **Generate package** uses Balanced mode for missing documents and keeps saved drafts. When both documents exist, choose **Review package**.

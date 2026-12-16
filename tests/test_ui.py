@@ -653,3 +653,55 @@ def test_desktop_controls(url):
         page.get_by_text("Shutdown requested", exact=True).wait_for()
         assert actions == [{"enabled": False}, {}]
         b.close()
+
+
+def test_windows_notification_settings(url):
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=shutil.which("chromium"))
+        page = b.new_page()
+        page.set_default_timeout(5500)
+
+        def settings():
+            page.goto(url)
+            page.locator(".local").click()
+            page.get_by_text("Workflow", exact=True).wait_for()
+
+        def desktop(route):
+            response = route.fetch()
+            route.fulfill(
+                response=response,
+                json={**response.json(), "preview": False, "desktop": {"startup": True}},
+            )
+
+        settings()
+        alerts = page.get_by_role("region", name="Windows notifications")
+        expect(alerts).to_have_count(0)
+        page.route("**/api/state", desktop)
+        settings()
+        all_alerts = alerts.get_by_label("Notify me about new jobs")
+        private = alerts.get_by_label("Private jobs")
+        federal = alerts.get_by_label("Federal jobs")
+        for toggle in (all_alerts, private, federal):
+            expect(toggle).to_be_checked()
+        federal.uncheck()
+        all_alerts.uncheck()
+        expect(federal).to_be_disabled()
+        expect(private).to_be_disabled()
+        page.get_by_text("Save settings", exact=True).click()
+        page.get_by_text("Settings saved", exact=True).wait_for()
+        settings()
+        expect(all_alerts).not_to_be_checked()
+        all_alerts.check()
+        expect(private).to_be_checked()
+        expect(federal).not_to_be_checked()
+        private.uncheck()
+        federal.check()
+        page.get_by_text("Save settings", exact=True).click()
+        page.get_by_text("Settings saved", exact=True).wait_for()
+        settings()
+        expect(private).not_to_be_checked()
+        expect(federal).to_be_checked()
+        for width in (1280, 390, 320):
+            page.set_viewport_size({"width": width, "height": 850})
+            assert page.evaluate("document.documentElement.scrollWidth") <= width
+        b.close()
