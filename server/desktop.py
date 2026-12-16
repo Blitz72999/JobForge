@@ -61,15 +61,11 @@ def mark():
     return image.resize((64, 64), Image.Resampling.LANCZOS)
 
 
-def message(text, *, confirm=False):
+def message(text):
     if os.name == "nt":
-        # MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2, or MB_ICONWARNING.
-        return (
-            ctypes.windll.user32.MessageBoxW(None, text, "JobForge", 0x124 if confirm else 0x30)
-            == 6
-        )
-    print(text)
-    return False
+        ctypes.windll.user32.MessageBoxW(None, text, "JobForge", 0x30)  # MB_ICONWARNING
+    else:
+        print(text)
 
 
 def tray(open_app, stopping):
@@ -79,12 +75,12 @@ def tray(open_app, stopping):
         if not stopping.is_set():
             open_app()
 
-    def stop():
-        if not stopping.is_set() and message(
-            "Stop JobForge after active work finishes? Save any edits first. Scheduled searches pause until you start JobForge again.",
-            confirm=True,
-        ):
-            stopping.set()
+    # Keep confirmation in the native menu. A modal MessageBox inside
+    # pystray's Windows callback can leave the tray unable to process clicks.
+    confirm_stop = pystray.Menu(
+        pystray.MenuItem("No, keep running", None),
+        pystray.MenuItem("Yes, stop after active work finishes", stopping.set),
+    )
 
     return pystray.Icon(
         "JobForge",
@@ -92,7 +88,9 @@ def tray(open_app, stopping):
         "JobForge",
         pystray.Menu(
             pystray.MenuItem("Open JobForge", show, default=True),
-            pystray.MenuItem("Stop JobForge", stop),
+            pystray.MenuItem(
+                "Stop JobForge", confirm_stop, enabled=lambda _: not stopping.is_set()
+            ),
         ),
     )
 

@@ -91,23 +91,51 @@ def test_silent_start_never_installs(monkeypatch):
 
 
 def test_tray_open_and_confirm_stop(monkeypatch):
+    def item(label, action, **kwargs):
+        return SimpleNamespace(label=label, action=action, **kwargs)
+
     menu = SimpleNamespace(
         Icon=lambda name, icon, title, items: items,
         Menu=lambda *items: items,
-        MenuItem=lambda label, callback, **kw: callback,
+        MenuItem=item,
     )
     monkeypatch.setitem(sys.modules, "pystray", menu)
-    monkeypatch.setattr(desktop, "message", Mock(side_effect=[False, True]))
+    monkeypatch.setattr(desktop, "message", Mock(side_effect=AssertionError("modal tray dialog")))
     stopping = threading.Event()
     show = Mock()
     open_item, stop = desktop.tray(show, stopping)
-    open_item()
-    stop()
+    assert open_item.default and stop.enabled(None)
+    open_item.action()
+    # Opening the submenu and dismissing it must never trigger shutdown.
+    cancel, confirm = stop.action
+    assert cancel.label.startswith("No") and cancel.action is None
     assert not stopping.is_set()
-    stop()
-    assert stopping.is_set()
-    open_item()
-    show.assert_called_once()
+    open_item.action()
+    assert confirm.label.startswith("Yes")
+    confirm.action()
+    assert stopping.is_set() and not stop.enabled(None)
+    open_item.action()
+    assert show.call_count == 2
+    desktop.message.assert_not_called()
+
+
+def test_batch_stop_does_not_require_tray_confirmation(tmp_path, monkeypatch):
+    monkeypatch.setattr(launch, "signal", tmp_path / ".stop")
+    monkeypatch.setattr(launch, "reopen", tmp_path / ".open")
+    monkeypatch.setattr(launch, "os", SimpleNamespace(name="posix"))
+    server = SimpleNamespace(started=True, should_exit=False)
+    stopping = threading.Event()
+    finished = threading.Event()
+    launch.main(["stop"])
+    watcher = threading.Thread(target=launch.monitor, args=(server, stopping, finished, False))
+    watcher.start()
+    try:
+        assert stopping.wait(3)
+        assert not launch.signal.exists()
+    finally:
+        finished.set()
+        watcher.join(2)
+    assert server.should_exit and not watcher.is_alive()
 
 
 def test_reopen_existing_instance(tmp_path, monkeypatch):

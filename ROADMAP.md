@@ -111,3 +111,7 @@ Fixture tests cover combined manual and scheduled search summaries, duplicate an
 ## Job management and posting age in 1.10.0
 
 Disposable desktop and browser fixtures cover re-evaluation, matching, repeat runs, manual edits, structured data, protected records, stale reset confirmation, credit history and both age filters. Older records lack complete field provenance. The app conservatively retains likely source values and ambiguous manual imports. Verify performance with a large personal database and native Windows upgrade separately. No live feeds or personal data were used in these tests.
+
+## Tray shutdown in 1.10.1
+
+The tray uses a native submenu for cancellation or graceful shutdown. Tested the menu actions with pystray 0.19.5 using its dummy backend, the BAT stop signal with a temporary workspace and the in-app controls in Chromium. Verify Windows 11 mouse and keyboard interaction with the actual tray, especially with an active import. Native shell testing was unavailable on Linux.
