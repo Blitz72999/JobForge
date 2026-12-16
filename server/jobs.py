@@ -4,7 +4,7 @@ import math
 import re
 from datetime import datetime
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 import zipcodes
@@ -46,6 +46,10 @@ STARTER_BOARDS = "\n".join(BOARD_NAMES)
 OLD_BOARDS = {key for key in BOARD_NAMES if key.startswith("Greenhouse ")}
 
 
+# Preserve exact integer values when limits round-trip through the web UI.
+CreditLimit = Annotated[int, Field(ge=0, le=2**53 - 1)]
+
+
 class Settings(Input):
     pausedFeeds: list[Literal["Greenhouse", "Lever", "Ashby", "SmartRecruiters", "USAJOBS"]] = (
         Field(default_factory=list)
@@ -68,8 +72,9 @@ class Settings(Input):
     JSearchPages: int = Field(5, ge=1, le=20)
     AdzunaPageSize: int = Field(50, ge=1, le=500)
     AdzunaPages: int = Field(5, ge=1, le=5)
-    JSearchDaily: int = Field(5, ge=0, le=10000)
-    JSearchPeriod: int = Field(180, ge=0, le=100000)
+    JSearchDaily: CreditLimit = 5
+    JSearchPeriod: CreditLimit = 180
+    JSearchCustomLimits: tuple[CreditLimit, CreditLimit] | None = None
     AdzunaDaily: int = Field(5, ge=0, le=10000)
     AdzunaPeriod: int = Field(180, ge=0, le=100000)
     autoFeeds: bool = True

@@ -196,3 +196,21 @@ def test_candidate_index_agrees_with_original_comparison():
         assert [r for r in index.candidates(job) if same(job, r.body)] == [
             r for r in records if same(job, r.body)
         ]
+
+
+def test_custom_credit_limits_and_existing_reservations():
+    with TestClient(main.app, base_url="http://localhost:3000") as c:
+        c.get("/")
+        c.headers["X-JobForge"] = "1"
+        settings = {"JSearchExpanded": True, "JSearchDaily": 12000, "JSearchPeriod": 400000}
+        c.post("/api/settings", json=settings).raise_for_status()
+        assert c.get("/api/search/budget").json()["remaining"] == 12000
+        with Session.begin() as db:
+            add(db, "usage_JSearch", {date.today().isoformat(): 8})
+        c.post(
+            "/api/settings", json={**settings, "JSearchDaily": 6, "JSearchPeriod": 200}
+        ).raise_for_status()
+        budget = c.get("/api/search/budget").json()
+        assert budget["remaining"] == 0 and budget["periodRemaining"] == 192
+        for value in [-1, 1.25, 2**53]:
+            assert c.post("/api/settings", json={"JSearchPeriod": value}).status_code == 422

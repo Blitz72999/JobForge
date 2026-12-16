@@ -1730,3 +1730,13 @@ button.stat label {
 .expandedPlan {background:var(--input);padding:16px;border-radius:10px;margin:14px 0}
 .expandedPlan .fields {grid-template-columns:minmax(0,1fr)}
 .expandedPlan textarea {min-height:180px}
+
+.jsearchLimits {margin:18px 0}
+.jsearchLimits h3 {margin-bottom:10px}
+.budgetChoices {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(168px,100%),1fr));gap:8px;margin-bottom:14px}
+.budgetChoices button {display:flex;flex-direction:column;background:var(--input);border:1px solid var(--line);border-radius:10px;padding:12px;text-align:left;color:var(--text);font:inherit;cursor:pointer}
+.budgetChoices b {width:100%;display:flex;align-items:center;justify-content:space-between;gap:5px}
+.budgetChoices span {display:block;line-height:1.45;white-space:pre-line;margin-top:6px;font-size:12px;color:var(--sub)}
+.budgetChoices button:hover {border-color:var(--sub)}
+.budgetChoices button[aria-pressed="true"] {border-color:var(--mint);color:var(--mint);background:color-mix(in srgb,var(--mint) 8%,var(--panel))}
+.jsearchLimits [role="alert"] {color:var(--amber)}

@@ -87,3 +87,7 @@ Fixture coverage includes five-page batches, separate daily and historical conti
 ## Expanded JSearch
 
 Tests cover a simulated 3,000-listing import, local and national allocation, rollover, quota pacing, empty and repeated batches, partial failures and the credit dashboard. The duplicate candidate index is checked against the previous comparison logic. Native Windows performance with long-running searches and large historical databases remains unverified. The interface still loads saved jobs in memory. Actual provider billing, time windows and cursor longevity require live account verification.
+
+## JSearch credit presets
+
+Tested Free, Pro and Custom selection, restoring a saved custom pair after reload, larger account limits, invalid values and existing usage. The free daily pace is JobForge's estimate. Native Windows controls, provider billing and high-volume performance above 300 credits per run remain unverified.

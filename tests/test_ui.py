@@ -379,7 +379,7 @@ def test_expanded_budget_settings(url):
         page.get_by_text("Job Source Settings", exact=True).click()
         page.get_by_label("Include JSearch in private searches").check()
         expect(page.get_by_label("Expanded JSearch")).not_to_be_checked()
-        page.get_by_text("Use 300 daily and 10,000 per 31 days", exact=True).click()
+        page.get_by_role("button", name="Pro 300 daily").click()
         expect(page.get_by_label("Expanded JSearch")).to_be_checked()
         assert "cybersecurity" in page.get_by_label("Additional IT searches").input_value()
         expect(page.get_by_label("JSearch pages per refresh")).to_have_count(0)
@@ -392,4 +392,60 @@ def test_expanded_budget_settings(url):
         for width in [1280, 390, 320]:
             page.set_viewport_size({"width": width, "height": 860})
             assert page.evaluate("document.documentElement.scrollWidth") <= width
+        b.close()
+
+
+def test_free_and_custom_jsearch_budgets(url):
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=shutil.which("chromium"))
+        page = b.new_page()
+        page.set_default_timeout(5500)
+
+        def desktop(route):
+            result = route.fetch()
+            route.fulfill(response=result, json={**result.json(), "preview": False})
+
+        page.route("**/api/state", desktop)
+        page.goto(url)
+        page.get_by_text("Job Source Settings", exact=True).click()
+        daily = page.get_by_label("JSearch daily limit", exact=True)
+        period = page.get_by_label("JSearch 31-day limit", exact=True)
+        custom = page.get_by_role("button", name="Custom Enter your limits")
+        free = page.get_by_role("button", name="Free 6 daily")
+        save = page.get_by_text("Save settings", exact=True).last
+        expect(custom).to_have_attribute("aria-pressed", "true")
+        expect(daily).to_have_value("5")
+        expect(period).to_have_value("180")
+        for invalid in ["", "-1", "0.5"]:
+            daily.fill(invalid)
+            expect(save).to_be_disabled()
+        daily.fill("6400")
+        period.fill("200000")
+        expect(save).to_be_enabled()
+        free.click()
+        expect(free).to_have_attribute("aria-pressed", "true")
+        expect(daily).to_have_count(0)
+        expect(page.get_by_label("Expanded JSearch")).not_to_be_checked()
+        save.click()
+        page.get_by_text("Settings saved", exact=True).wait_for()
+
+        def settings():
+            return page.evaluate(
+                """async ()=>(await (await fetch('/api/state',{headers:{'X-JobForge':'1'}})).json()).settings"""
+            )
+
+        s = settings()
+        assert (s["JSearchDaily"], s["JSearchPeriod"]) == (6, 200)
+        assert not s["JSearch"] and not s["scheduleApis"]
+        assert (s["AdzunaDaily"], s["AdzunaPeriod"]) == (5, 180)
+        page.reload()
+        page.get_by_text("Job Source Settings", exact=True).click()
+        expect(free).to_have_attribute("aria-pressed", "true")
+        custom.click()
+        expect(daily).to_have_value("6400")
+        expect(period).to_have_value("200000")
+        save.click()
+        page.get_by_text("Settings saved", exact=True).wait_for()
+        s = settings()
+        assert (s["JSearchDaily"], s["JSearchPeriod"]) == (6400, 200000)
         b.close()

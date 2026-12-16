@@ -156,7 +156,7 @@ Use [OpenWeb Ninja's JSearch plans](https://www.openwebninja.com/api/jsearch#pri
 
 ### Expanded JSearch in 1.4.0
 
-To enable this Windows feature, open **Job Source Settings → JSearch**, check **Include JSearch in private searches**, then choose **Use 300 daily and 10,000 per 31 days**. Review your provider plan and usage before clicking **Save settings**. You can also check **Expanded JSearch** to keep your own limits. The preset leaves credentials, scheduled search permissions and provider subscriptions unchanged. Turning off Expanded JSearch restores the previous per-refresh behavior and keeps the daily and 31-day limits you saved.
+To enable this Windows feature, open **Job Source Settings → JSearch**, check **Include JSearch in private searches**, then choose **Pro** for 300 daily and 10,000 per 31 days. Review your provider plan and usage before clicking **Save settings**. You can also check **Expanded JSearch** to keep your own limits. The preset leaves credentials, scheduled search permissions and provider subscriptions unchanged. Turning off Expanded JSearch restores the previous per-refresh behavior and keeps the daily and 31-day limits you saved.
 
 With 300 credits available and a home state, a single refresh targets 50 credits for local listings posted today, 100 for US listings posted today and 150 for older and current listings in the all-dates search. Each request covers up to 20 pages. Unused allocations transfer to searches that still have results. Without a home state, the app uses your default location or the whole US. Explicit locations limit all queries to the chosen area. **United States now** skips the local stage. The smaller per-refresh page control and history reserve apply only when Expanded JSearch is off.
 
@@ -165,3 +165,16 @@ Leave **Search jobs** blank to use the default keywords and up to 12 additional 
 **Overview** and **Private Jobs** show local credit reservations. JobForge estimates a sustainable daily budget from the daily limit, the rolling 31-day limit and when earlier reservations will expire. It deducts credits already reserved today. The projection uses the current daily budget for 31 days. At 300 per day that is 9,300 credits. One manual or scheduled refresh can spend the entire available budget. Disable scheduled API searches if you prefer manual control.
 
 A 300-credit run can request up to 3,000 results before filtering and deduplication. The provider can return fewer listings, including duplicates across topics. JobForge counts requested pages even on failed or short responses. The displayed balance only reflects use in this local database. Check your provider dashboard for billing cycle dates, other account usage and overage fees.
+
+
+### JSearch credit buttons in 1.5.0
+
+Go to **Job Source Settings → JSearch → JSearch credit limits**. Select a button, review the numbers and choose **Save settings**.
+
+| Button | Daily limit | Rolling 31-day limit | Behavior |
+| --- | ---: | ---: | --- |
+| Free | 6 | 200 | A full 31 days uses up to 186 credits at this pace. |
+| Pro | 300 | 10,000 | Turns on Expanded JSearch for larger batches. |
+| Custom | Your choice | Your choice | Restores the last custom pair when you switch back. Enter whole numbers. Zero in either field pauses JSearch. |
+
+These controls preserve existing usage and leave your subscription, provider credentials and scheduled search permissions unchanged. Free and Custom keep your Expanded JSearch setting. Check your [JSearch plan](https://www.openwebninja.com/api/jsearch#pricing) before raising limits. JobForge tracks its own rolling 31 days, which may differ from your provider's billing period. An existing installation keeps its saved limits until you change them.

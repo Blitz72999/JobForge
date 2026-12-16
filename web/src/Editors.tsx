@@ -1630,6 +1630,125 @@ export function Answers({ state, run, job }: Context & { job?: Job }) {
     </div>
   );
 }
+const jsearchPresets = {
+  Free: [6, 200],
+  Pro: [300, 10000],
+} as const;
+
+function validLimit(n: unknown) {
+  return typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+}
+
+function JSearchLimits({ v, set }: Form) {
+  type Mode = keyof typeof jsearchPresets | "Custom";
+  const [mode, select] = useState<Mode>(
+    () =>
+      (Object.keys(jsearchPresets) as (keyof typeof jsearchPresets)[]).find(
+        (key) => {
+          const [daily, period] = jsearchPresets[key];
+          return daily === v.JSearchDaily && period === v.JSearchPeriod;
+        },
+      ) ?? "Custom",
+  );
+  const valid = validLimit(v.JSearchDaily) && validLimit(v.JSearchPeriod);
+  function choose(next: Mode) {
+    if (next === mode && next !== "Pro") return;
+    const custom =
+      mode === "Custom" && valid
+        ? [v.JSearchDaily, v.JSearchPeriod]
+        : v.JSearchCustomLimits;
+    const [daily, period] =
+      next === "Custom"
+        ? (custom ?? [v.JSearchDaily, v.JSearchPeriod])
+        : jsearchPresets[next];
+    set({
+      ...v,
+      JSearchDaily: daily,
+      JSearchPeriod: period,
+      JSearchCustomLimits: custom,
+      JSearchExpanded: next === "Pro" || v.JSearchExpanded,
+    });
+    select(next);
+  }
+  return (
+    <div className="jsearchLimits">
+      <h3>JSearch credit limits</h3>
+      <div
+        className="budgetChoices"
+        role="group"
+        aria-label="JSearch credit limits"
+      >
+        {(["Free", "Pro", "Custom"] as const).map((name) => (
+          <button
+            key={name}
+            type="button"
+            aria-pressed={mode === name}
+            onClick={() => choose(name)}
+          >
+            <b>
+              {name}
+              {mode === name && <Check size={16} aria-hidden="true" />}
+            </b>
+            <span>
+              {name === "Custom"
+                ? "Enter your limits"
+                : jsearchPresets[name][0] +
+                  " daily\n" +
+                  jsearchPresets[name][1].toLocaleString("en-US") +
+                  " per 31 days"}
+            </span>
+          </button>
+        ))}
+      </div>
+      {mode === "Custom" && (
+        <div className="fields">
+          {(["JSearchDaily", "JSearchPeriod"] as const).map((key) => (
+            <label key={key}>
+              {key === "JSearchDaily"
+                ? "JSearch daily limit"
+                : "JSearch 31-day limit"}
+              <input
+                type="number"
+                min="0"
+                step="1"
+                max={Number.MAX_SAFE_INTEGER}
+                value={v[key]}
+                aria-invalid={!validLimit(v[key])}
+                onChange={(e) =>
+                  set({
+                    ...v,
+                    [key]: e.target.value === "" ? "" : Number(e.target.value),
+                  })
+                }
+              />
+            </label>
+          ))}
+        </div>
+      )}
+      {!valid ? (
+        <p role="alert">
+          Enter a whole number of credits, zero or higher, in each field.
+        </p>
+      ) : (
+        <p className="hint">
+          {mode === "Free"
+            ? "Free includes 200 credits a month. Six per day uses up to 186 over 31 days."
+            : mode === "Pro"
+              ? "The Pro button enables Expanded JSearch. At 300 per day, you can use up to 9,300 over 31 days."
+              : "Use whole credits. Zero in either field pauses JSearch."}{" "}
+          {mode === "Custom" &&
+            v.JSearchExpanded &&
+            v.JSearchPeriod > 0 &&
+            v.JSearchDaily > Math.floor(v.JSearchPeriod / 31) &&
+            "Expanded JSearch may lower the daily budget to stay within the rolling limit. "}
+          Choose Save settings to apply. Your subscription and existing credit
+          usage stay the same.
+        </p>
+      )}
+    </div>
+  );
+}
+
 function SearchProvider({
   name,
   v,
@@ -1682,78 +1801,68 @@ function SearchProvider({
         {info?.period ?? 0} in 31 days
       </p>
       {name === "JSearch" && (
-        <div className="expandedPlan">
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={v.JSearchExpanded}
-              onChange={(e) => set({ ...v, JSearchExpanded: e.target.checked })}
-            />
-            Expanded JSearch
-          </label>
-          <p>
-            Search multiple IT specialties and continue in batches of up to 20
-            pages. A refresh can use the entire daily budget, including
-            scheduled runs.
-          </p>
-          <button
-            type="button"
-            className="btn"
-            onClick={() =>
-              set({
-                ...v,
-                JSearchExpanded: true,
-                JSearchDaily: 300,
-                JSearchPeriod: 10000,
-              })
-            }
-          >
-            Use 300 daily and 10,000 per 31 days
-          </button>
-          <p className="hint">
-            Check your plan before saving. This preset only changes local limits
-            and search mode.
-          </p>
-          {v.JSearchExpanded && (
-            <>
-              <p>
-                At 300 credits, JobForge targets 50 for local postings today,
-                100 for US postings today and 150 for history. Unused credits
-                move to other active searches. A typed location limits all
-                searches to that area.
-              </p>
-              <Fields
-                v={v}
-                set={set}
-                fields="JSearchTopics:Additional IT searches (one per line, up to 12):area"
+        <>
+          <JSearchLimits v={v} set={set} />
+          <div className="expandedPlan">
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={v.JSearchExpanded}
+                onChange={(e) =>
+                  set({ ...v, JSearchExpanded: e.target.checked })
+                }
               />
-              <p>
-                Leave Search jobs empty to rotate these topics and your default
-                keywords. Enter a keyword to search only that term.
-              </p>
-            </>
-          )}
-        </div>
+              Expanded JSearch
+            </label>
+            <p>
+              Search multiple IT specialties and continue in batches of up to 20
+              pages. A refresh can use the entire daily budget, including
+              scheduled runs.
+            </p>
+            {v.JSearchExpanded && (
+              <>
+                <p>
+                  JobForge targets half the available budget for today’s
+                  postings and half for history. Unused credits move to active
+                  searches. A typed location limits all searches to that area.
+                </p>
+                <Fields
+                  v={v}
+                  set={set}
+                  fields="JSearchTopics:Additional IT searches (one per line, up to 12):area"
+                />
+                <p>
+                  Leave Search jobs empty to rotate these topics and your
+                  default keywords. Enter a keyword to search only that term.
+                </p>
+              </>
+            )}
+          </div>
+        </>
       )}
-      <Fields
-        v={v}
-        set={set}
-        fields={
-          name +
-          "Daily:Daily limit:number|" +
-          name +
-          "Period:31-day limit:number" +
-          (name === "JSearch"
-            ? v.JSearchExpanded
+      {name === "JSearch" ? (
+        !v.JSearchExpanded && (
+          <Fields
+            v={v}
+            set={set}
+            fields={
+              "JSearchPages:JSearch pages per refresh:select:" +
+              Array.from({ length: 20 }, (_, i) => i + 1).join(",")
+            }
+          />
+        )
+      ) : (
+        <Fields
+          v={v}
+          set={set}
+          fields={
+            "AdzunaDaily:Daily limit:number|AdzunaPeriod:31-day limit:number|AdzunaPageSize:Adzuna results per request (1–500):number" +
+            (v.singleApiRequest
               ? ""
-              : "|JSearchPages:JSearch pages per refresh:select:" +
-                Array.from({ length: 20 }, (_, i) => i + 1).join(",")
-            : "|AdzunaPageSize:Adzuna results per request (1–500):number" +
-              (v.singleApiRequest
-                ? ""
-                : "|AdzunaPages:Adzuna pages per refresh:select:1,2,3,4,5"))
-        }
-      />
+              : "|AdzunaPages:Adzuna pages per refresh:select:1,2,3,4,5")
+          }
+        />
+      )}
       <p>
         {name === "JSearch"
           ? "Each page contains up to 10 jobs and costs one credit. JobForge reserves the requested credits before sending, including failed or short responses. Your remaining limits can reduce the batch."
@@ -2101,6 +2210,11 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
   const save = (
     <button
       className="btn primary"
+      disabled={
+        page === "Job Source Settings" &&
+        !hosted &&
+        (!validLimit(v.JSearchDaily) || !validLimit(v.JSearchPeriod))
+      }
       onClick={() => run(() => request("settings", v), "Settings saved")}
     >
       <Save />
