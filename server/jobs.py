@@ -54,7 +54,9 @@ class Settings(Input):
     scheduleApis: bool = False
     apiQuery: str = Field("information technology", min_length=1, max_length=150)
     apiLocation: str = Field("", max_length=150)
-    JSearchPages: int = Field(5, ge=1, le=5)
+    singleApiRequest: bool = True
+    JSearchPages: int = Field(5, ge=1, le=20)
+    AdzunaPageSize: int = Field(50, ge=1, le=500)
     AdzunaPages: int = Field(5, ge=1, le=5)
     JSearchDaily: int = Field(5, ge=0, le=10000)
     JSearchPeriod: int = Field(180, ge=0, le=100000)

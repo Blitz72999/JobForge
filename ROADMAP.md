@@ -71,3 +71,7 @@ Desktop JSearch cursor and Adzuna numbered searches use independent page and req
 ## Activity history
 
 Verified summary-only feed logging, browsing beyond 200 stored events, optional legacy import rows, and stable pagination while new activity arrives using disposable databases. Native Windows verification remains outstanding.
+
+## Single-request searches
+
+JSearch batches use the documented search-v2 num_pages parameter with a 20-page ceiling. Local limits reserve credits before transmission. Adzuna results_per_page defaults to 50 with a configurable local ceiling of 500. The public Adzuna schema specifies no maximum. Authenticated response sizes, account-specific limits and live billing remain unverified. Tests use simulated provider responses.

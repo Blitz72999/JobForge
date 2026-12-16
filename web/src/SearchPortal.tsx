@@ -246,11 +246,17 @@ export function SearchPortal({
             {f.location.trim() ||
               state.settings.apiLocation ||
               "the United States"}
-            . Maximum requests per refresh, subject to your usage limits —{" "}
-            {enabled
-              .map((name) => name + " " + state.settings[name + "Pages"])
-              .join(", ")}
-            .
+            .{" "}
+            {state.settings.singleApiRequest
+              ? "One request per enabled API. "
+              : "Automatic pagination is on. "}
+            {enabled.includes("JSearch") &&
+              `JSearch requests up to ${state.settings.JSearchPages * 10} jobs using up to ${state.settings.JSearchPages} credits. `}
+            {enabled.includes("Adzuna") &&
+              (state.settings.singleApiRequest
+                ? `Adzuna requests ${state.settings.AdzunaPageSize} results. `
+                : `Adzuna requests ${state.settings.AdzunaPageSize} results per page with a page limit of ${state.settings.AdzunaPages}. `)}
+            Usage limits apply.
           </p>
         )}
         <div className="filterGrid">

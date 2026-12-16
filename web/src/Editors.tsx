@@ -1653,7 +1653,9 @@ function SearchProvider({
       </label>
       <p className={info?.ready ? "mint" : ""}>
         {info?.ready ? "Credentials stored" : "Credentials required"} ·{" "}
-        {info?.today ?? 0} attempts today · {info?.period ?? 0} in 31 days
+        {info?.today ?? 0}{" "}
+        {name === "JSearch" ? "credits reserved" : "requests"} today ·{" "}
+        {info?.period ?? 0} in 31 days
       </p>
       <Fields
         v={v}
@@ -1663,12 +1665,20 @@ function SearchProvider({
           "Daily:Daily limit:number|" +
           name +
           "Period:31-day limit:number|" +
-          name +
-          "Pages:" +
-          name +
-          " pages per refresh:select:1,2,3,4,5"
+          (name === "JSearch"
+            ? "JSearchPages:JSearch pages per refresh:select:" +
+              Array.from({ length: 20 }, (_, i) => i + 1).join(",")
+            : "AdzunaPageSize:Adzuna results per request (1–500):number" +
+              (v.singleApiRequest
+                ? ""
+                : "|AdzunaPages:Adzuna pages per refresh:select:1,2,3,4,5"))
         }
       />
+      <p>
+        {name === "JSearch"
+          ? "Each page contains up to 10 jobs and costs one credit. JobForge reserves the requested credits before sending, including failed or short responses. Your remaining limits can reduce the batch."
+          : "JobForge requests 50 results by default. Your Adzuna plan may cap results or reject larger sizes. A smaller value can resolve a page-size error."}
+      </p>
       <Fields
         v={secret}
         set={edit}
@@ -2316,11 +2326,21 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
             />
             Also include enabled private APIs in automatic refreshes
           </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={v.singleApiRequest}
+              onChange={(e) =>
+                set({ ...v, singleApiRequest: e.target.checked })
+              }
+            />
+            One request per API per refresh
+          </label>
           <p>
-            Each page uses one request. Manual and scheduled refreshes stop at
-            the page or usage limit. Tests use one request. Local limits count
-            failed attempts too. Set either limit to zero to pause requests.
-            Check your provider dashboard for billing limits and other usage.
+            When checked, JSearch bundles pages and Adzuna returns one page.
+            Uncheck to follow additional pages in separate requests. This
+            applies to manual and scheduled refreshes. Tests use one page. Set
+            either usage limit to zero to pause a provider.
           </p>
         </section>
         {!state.preview &&

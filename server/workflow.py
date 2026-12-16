@@ -119,11 +119,18 @@ def discover(s, keyword="", scheduled=False, sector="", series="", location=""):
         try:
             if metered:
                 jobs, pages, more = private_search(line, s, keyword, location)
-                detail = (
-                    f" · {pages} page"
-                    + ("s" if pages != 1 else "")
-                    + (" · page limit reached" if more else "")
-                )
+                if s["singleApiRequest"]:
+                    detail = f" · 1 request · {len(jobs)} readable"
+                    if line == "JSearch":
+                        detail += f" · {pages} {'credit' if pages == 1 else 'credits'} reserved"
+                    if more:
+                        detail += " · more available"
+                else:
+                    detail = (
+                        f" · {pages} page"
+                        + ("s" if pages != 1 else "")
+                        + (" · page limit reached" if more else "")
+                    )
             else:
                 jobs = fetch(line, keyword)
         except IncompleteSearch as exc:

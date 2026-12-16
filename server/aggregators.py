@@ -46,7 +46,7 @@ def usage(db, name):
     return dict(today=history.get(date.today().isoformat(), 0), period=sum(history.values()))
 
 
-def reserve(name, s):
+def reserve(name, s, requested=1):
     # Persist before transmission, including failures that might be billable.
     with lock, Session.begin() as db:
         history = counts(db, name)
@@ -55,13 +55,21 @@ def reserve(name, s):
             raise SourceError("Daily request limit reached")
         if sum(history.values()) >= s[name + "Period"]:
             raise SourceError("31-day request limit reached")
-        history[day] = history.get(day, 0) + 1
+        units = min(
+            requested,
+            s[name + "Daily"] - history.get(day, 0),
+            s[name + "Period"] - sum(history.values()),
+        )
+        history[day] = history.get(day, 0) + units
         add(db, "usage_" + name, history)
+        return units
 
 
 def private_search(name, s, keyword, location, *, test=False):
-    """Each additional page needs its own reservation, including empty cursor pages."""
-    limit = 1 if test else s[name + "Pages"]
+    """Reserve credits before sending a batch. Never retry a billable request silently."""
+    single = test or s["singleApiRequest"]
+    limit = 1 if single else s[name + "Pages"]
+    requested = s["JSearchPages"] if name == "JSearch" and single and not test else 1
     jobs = []
     seen = set()
     cursors = set()
@@ -69,7 +77,10 @@ def private_search(name, s, keyword, location, *, test=False):
     values = credentials(name)
     for page in range(1, limit + 1):
         try:
-            batch, cursor, more = private_page(name, s, keyword, location, values, page, cursor)
+            units = reserve(name, s, requested)
+            batch, cursor, more = private_page(
+                name, s, keyword, location, values, page, cursor, units
+            )
         except SourceError as exc:
             if page == 1:
                 raise
@@ -88,10 +99,10 @@ def private_search(name, s, keyword, location, *, test=False):
             if cursor in cursors:
                 raise IncompleteSearch(jobs, f"Repeated cursor on page {page}. Pagination stopped.")
             cursors.add(cursor)
-    return jobs, page, more
+    return jobs, units if single else page, more
 
 
-def private_page(name, s, keyword, location, values, page, cursor):
+def private_page(name, s, keyword, location, values, page, cursor, units):
     term = keyword.strip() or s["apiQuery"]
     city = location.strip() or s["apiLocation"]
     headers = {"Accept": "application/json"}
@@ -99,18 +110,29 @@ def private_page(name, s, keyword, location, values, page, cursor):
         url = "https://api.openwebninja.com/jsearch/search-v2"
         params = {
             "query": term + " in " + (city or "United States"),
+            "num_pages": units,
         }
         if cursor:
             params["cursor"] = cursor
         headers["x-api-key"] = values[0]
     else:
         url = f"https://api.adzuna.com/v1/api/jobs/us/search/{page}"
-        params = {"app_key": values[0], "app_id": values[1], "what": term, "results_per_page": 30}
+        params = {
+            "app_key": values[0],
+            "app_id": values[1],
+            "what": term,
+            "results_per_page": s["AdzunaPageSize"],
+        }
         if city:
             params["where"] = city
-    reserve(name, s)
     try:
-        res = httpx.get(url, params=params, headers=headers, timeout=45, follow_redirects=False)
+        res = httpx.get(
+            url,
+            params=params,
+            headers=headers,
+            timeout=120 if units > 1 else 45,
+            follow_redirects=False,
+        )
     except httpx.TimeoutException:
         raise SourceError("Request timed out. Retry later or narrow the search.") from None
     except httpx.HTTPError:
@@ -130,6 +152,8 @@ def private_page(name, s, keyword, location, values, page, cursor):
             if code >= 500
             else "Unexpected provider response.",
         )
+        if name == "Adzuna" and code in (400, 422):
+            hint += " Try a smaller Adzuna page size in Job Source Settings."
         if name == "JSearch" and code in (401, 403):
             hint += " Use an OpenWeb Ninja key, not a RapidAPI key."
         raise SourceError(f"HTTP {code} · {hint}")
@@ -192,7 +216,10 @@ def private_page(name, s, keyword, location, values, page, cursor):
                     return jobs, token, True
         return jobs, "", False
     count = str(info.get("count", ""))
-    more = page * 30 < int(count) if count.isdecimal() and len(count) < 16 else len(records) == 30
+    size = s["AdzunaPageSize"]
+    more = (
+        page * size < int(count) if count.isdecimal() and len(count) < 16 else len(records) >= size
+    )
     return jobs, "", bool(records) and more
 
 

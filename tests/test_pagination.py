@@ -35,12 +35,15 @@ def query(monkeypatch):
             return handler(len(calls))
 
         monkeypatch.setattr(aggregators.httpx, "get", request)
+        options.setdefault("singleApiRequest", False)
         s = Settings(boards="", scheduleApis=scheduled, **{name: True}, **options).model_dump()
         report = workflow.discover(
             s, keyword="network", location="Boston", sector="Private", scheduled=scheduled
         )
         with Session() as db:
-            assert aggregators.usage(db, name)["today"] == len(calls)
+            assert aggregators.usage(db, name)["today"] == sum(
+                p.get("num_pages", 1) for _, p in calls
+            )
         return calls, report
 
     return run
@@ -71,15 +74,15 @@ def test_adzuna_last_page(query):
         "Adzuna",
         lambda i: httpx.Response(
             200,
-            json=dict(results=[adrow(k) for k in range((i - 1) * 30, min(i * 30, 61))], count=61),
+            json=dict(results=[adrow(k) for k in range((i - 1) * 50, min(i * 50, 101))], count=101),
         ),
     )
     assert [url.split("/")[-1] for url, _ in calls] == ["1", "2", "3"]
     assert all(
-        p["where"] == "Boston" and p["what"] == "network" and p["results_per_page"] == 30
+        p["where"] == "Boston" and p["what"] == "network" and p["results_per_page"] == 50
         for _, p in calls
     )
-    assert r["count"] == 61 and not r["errors"]
+    assert r["count"] == 101 and not r["errors"]
 
 
 def test_scheduled_depth(query):
@@ -159,3 +162,70 @@ def test_smart_offsets_before_it_filter(monkeypatch):
         {"content": [dict(id="22", name="Accountant")], "totalFound": 2},
     )
     assert len(jobs) == 1 and jobs[0].requisition == "123"
+
+
+def test_one_call_per_provider_with_full_batches(monkeypatch):
+    monkeypatch.setattr(aggregators.keyring, "get_password", lambda *_: "fixture-secret")
+    calls = []
+
+    def request(url, params, **kwargs):
+        calls.append(url)
+        if "openwebninja" in url:
+            assert params["num_pages"] == 20 and "cursor" not in params
+            return httpx.Response(
+                200,
+                json={
+                    "status": "OK",
+                    "data": {"jobs": [jrow(i) for i in range(200)], "cursor": "more"},
+                },
+            )
+        assert url.endswith("/search/1") and params["results_per_page"] == 50
+        return httpx.Response(200, json={"results": [adrow(i) for i in range(50)], "count": 400})
+
+    monkeypatch.setattr(aggregators.httpx, "get", request)
+    s = Settings(
+        boards="", JSearch=True, Adzuna=True, JSearchPages=20, JSearchDaily=20
+    ).model_dump()
+    report = workflow.discover(s, sector="Private")
+    assert len(calls) == 2 and report["count"] == 250 and not report["errors"]
+    assert all("1 request" in msg for msg in report["reports"])
+    with Session() as db:
+        assert aggregators.usage(db, "JSearch")["today"] == 20
+        assert aggregators.usage(db, "Adzuna")["today"] == 1
+
+
+@pytest.mark.parametrize("limit", ["JSearchDaily", "JSearchPeriod"])
+def test_batch_fits_remaining_budget(monkeypatch, limit):
+    monkeypatch.setattr(aggregators.keyring, "get_password", lambda *_: "fixture-secret")
+    calls = []
+
+    def request(url, params, **kwargs):
+        calls.append(params["num_pages"])
+        return httpx.Response(200, json={"data": {"jobs": [jrow(1)], "cursor": "continue"}})
+
+    monkeypatch.setattr(aggregators.httpx, "get", request)
+    s = Settings(boards="", JSearch=True, **{limit: 4}).model_dump()
+    aggregators.private_search("JSearch", s, "", "", test=True)
+    assert workflow.discover(s, sector="Private")["count"] == 1
+    assert "limit" in workflow.discover(s, sector="Private")["errors"][0]
+    assert calls == [1, 3]
+
+
+def test_one_call_custom_adzuna_page_size(query):
+    calls, r = query(
+        "Adzuna",
+        lambda i: httpx.Response(200, json=dict(results=[adrow(i)], count=950)),
+        scheduled=True,
+        singleApiRequest=True,
+        AdzunaPageSize=100,
+    )
+    assert len(calls) == 1 and calls[0][1]["results_per_page"] == 100
+    assert r["count"] == 1 and "more available" in r["reports"][0]
+
+
+def test_batch_failure_no_retries(query):
+    calls, r = query(
+        "JSearch", lambda i: httpx.Response(429, text="fixture-secret"), singleApiRequest=True
+    )
+    assert len(calls) == 1 and calls[0][1]["num_pages"] == 5
+    assert "HTTP 429" in r["errors"][0] and "fixture-secret" not in str(r)
