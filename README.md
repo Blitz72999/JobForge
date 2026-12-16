@@ -44,6 +44,12 @@ The Windows tray sends one summary after each manual or scheduled refresh that i
 
 You can close the browser tab and leave JobForge running in the tray. If alerts are missing, check **Activity Logs** for new imports and **Windows Settings → System → Notifications** for banner permissions and Do not disturb.
 
+## Federal experience and qualification evidence in 1.10.2
+
+**Federal Jobs → Experience** filters the level shown on each job card. JobForge looks for role seniority and general experience requirements. When only an advertised GS grade is available, JobForge labels its estimate and uses the lowest grade in a range. Its approximate bands are GS-1 through 7 for entry, 8 through 9 for junior, 10 through 11 for mid-level, 12 through 13 for senior and 14 through 15 for expert. These are search aids. Agencies determine eligibility, and a year of specialized service at a lower grade is a separate requirement. Check the qualification matrix and use **Review extracted fields** to correct the level.
+
+The matrix keeps competency numbers with their text. **Missing evidence** groups unmet qualifications under one heading per category. Commas, semicolons and lists of grades stay together. Individual technical skills are still checked separately. Match scores and counts may change. To update previously extracted values, click **Local mode** at the top right, then **Re-evaluate all jobs**. This uses stored descriptions and preserves manual corrections.
+
 ## Reviewing stored jobs in 1.10.0
 
 Open **Settings → Job Management** from your profile. To refresh a field after an extraction update, choose **Re-evaluate all jobs**. JobForge rechecks locally stored descriptions including IT specialty, experience level, appointment, travel, telework and relocation. It preserves your corrections and structured source values. **Re-evaluate missing fields** focuses on blanks, N/A and unknowns. Both refresh match ratings against your current profile without calling job providers. If a description lacks evidence, existing meaningful values remain. Unspecified travel still displays the default. Each pass reports how many jobs were checked, changed and skipped.

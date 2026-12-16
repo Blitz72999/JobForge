@@ -1,3 +1,9 @@
+import {
+  experienceLine,
+  identity,
+  requiredRows,
+  requirements,
+} from "./qualifications";
 import { letter } from "./letter";
 import catalog from "../../server/skills.json";
 import { type Data, type Job } from "./api";
@@ -58,20 +64,20 @@ export function normalize(input: Data) {
     if (u.hostname.endsWith("usajobs.gov")) j.source = "USAJOBS";
   }
   const text: string = j.description;
+  const prose = requirements(text);
+  j.experience ||= prose.filter(experienceLine).join("\n").slice(0, 4000);
   const find = (r: RegExp) => text.match(r)?.[1] || "";
   for (const [k, r] of Object.entries({
     required: /required|must have|minimum qualifications/i,
     preferred: /preferred|nice to have/i,
     specialized: /specialized experience/i,
-    experience: /\d+\+?\s+years?/i,
     education: /degree|bachelor|diploma/i,
     clearance: /clearance/i,
     citizenship: /citizen/i,
     eligibility: /eligib|hiring authority/i,
   })) {
     if (!j[k])
-      j[k] = text
-        .split(/\n|(?<=\.)\s+/)
+      j[k] = prose
         .filter((x) => r.test(x) && (k !== "required" || !/preferred/i.test(x)))
         .join("\n")
         .slice(0, 4000);
@@ -137,19 +143,33 @@ export function report(j: Job, p: Data, s: Data) {
     flags: string[] = [];
   if (required.length)
     scores.Skills = Math.round((100 * transferable.length) / required.length);
-  missing.push(...skillGaps.map((x) => "Skills · " + x));
+  const clauses = requiredRows(j);
+  const seen = new Set<string>();
   for (const label of ["Required", "Preferred", "Education", "Experience"]) {
-    const k = label.toLowerCase(),
-      req = items([j[k], label === "Required" ? j.specialized : ""].join("\n"));
+    const req =
+      label === "Required" ? clauses : requirements(j[label.toLowerCase()]);
+    if (label === "Experience" && !req.length)
+      req.push(...clauses.filter(experienceLine));
     if (!req.length) continue;
     scores[label] = Math.round(
       req.reduce((sum, x) => {
-        const value = proof.includes(x.toLowerCase()) ? 1 : overlap(x, proof);
-        if (value < 0.65) missing.push(label + " · " + x);
+        const comparison = identity(x);
+        const value = proof.includes(comparison)
+          ? 1
+          : overlap(comparison, proof);
+        if (value < 0.65 && !seen.has(comparison)) {
+          missing.push(label + " · " + x);
+          seen.add(comparison);
+        }
         return sum + value * 100;
       }, 0) / req.length,
     );
   }
+  missing.push(
+    ...skillGaps
+      .filter((x) => !seen.has(identity(x)))
+      .map((x) => "Skills · " + x),
+  );
   if (pay(j).length) scores.Salary = pay(j)[1] >= s.minimum ? 100 : 0;
   if (j.federal)
     flags.push(
@@ -165,6 +185,7 @@ export function report(j: Job, p: Data, s: Data) {
       )
     : null;
   return {
+    proseVersion: 1,
     score,
     scores,
     missing,
@@ -184,12 +205,11 @@ export function report(j: Job, p: Data, s: Data) {
 }
 export function matrix(j: Job, p?: Data) {
   const history = lines([p?.experience, p?.federal].join("\n"));
-  return lines([j.specialized, j.required].join("\n")).map((requirement) => {
+  return requiredRows(j).map((requirement) => {
+    const need = identity(requirement);
     const best =
-        history.sort(
-          (a, b) => overlap(requirement, b) - overlap(requirement, a),
-        )[0] || "",
-      score = overlap(requirement, best);
+        history.sort((a, b) => overlap(need, b) - overlap(need, a))[0] || "",
+      score = overlap(need, best);
     return {
       requirement,
       strength:

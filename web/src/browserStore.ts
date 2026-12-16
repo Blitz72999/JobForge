@@ -58,6 +58,11 @@ export async function localRequest(
   if (path === "progress") return { active: false };
   if (path === "state") {
     current = await loadWorkspace();
+    // Refresh legacy reports in memory until the next workspace save.
+    if (current.jobs.some((j) => j.report && !j.report.proseVersion)) {
+      for (const j of current.jobs)
+        j.report = report(j, current.profiles[0], current.settings);
+    }
     const { revisions, ...view } = current;
     return structuredClone(view);
   }

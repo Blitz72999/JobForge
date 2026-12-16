@@ -52,11 +52,15 @@ export function categories(j: Job) {
     found.push("Cybersecurity");
   return Array.from(new Set(["Information Technology", ...explicit, ...found]));
 }
-export function experience(j: Job) {
-  if (j.level) return j.level;
+export function experienceEstimate(j: Job) {
   const text = [j.experience, j.required, j.description, j.specialized].join(
     "\n",
   );
+  const federal =
+    j.federal ??
+    (j.sector
+      ? j.sector === "Federal"
+      : !!(j.grade || j.series || j.source === "USAJOBS"));
   const signals = [
     /entry.level|new grad|\bintern(ship)?\b/i,
     /junior|\bjr\b/i,
@@ -65,17 +69,86 @@ export function experience(j: Job) {
     /expert|principal|staff engineer|architect/i,
   ];
   const titleLevel = signals.findIndex((r) => r.test(j.title));
-  if (titleLevel >= 0) return levels[titleLevel];
+  if (titleLevel >= 0) return { level: levels[titleLevel] };
   if (/\bno (?:prior )?experience (?:is )?(?:needed|required)\b/i.test(text))
-    return levels[0];
-  const years = text.match(
-    /\b(\d{1,2})(?:\s*(?:[-–]|to)\s*\d+)?\+?\s*(?:years?|yrs?)\b(?=[^.;\n]{0,50}\b(?:experience|exp|working|in|of relevant|required)\b)/i,
-  );
-  if (years) return levels[Math.min(4, Math.floor(+years[1] / 2))];
+    return { level: levels[0] };
   const label = text.match(
     /\b(?:entry[- ]level|new graduate|junior|mid[- ]level|senior|expert)(?= (?:role|position|level|candidate|engineer|analyst|specialist))\b/i,
   )?.[0];
-  return label ? levels[signals.findIndex((r) => r.test(label))] || "" : "";
+  if (federal && label)
+    return { level: levels[signals.findIndex((r) => r.test(label))] };
+  // A year of equivalent lower-grade service is a qualification, not total
+  // career experience. Never turn that duration into an entry-level label.
+  const numbers = [
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+  ];
+  for (const match of text.matchAll(
+    /\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)(?:\s*\(\d+\))?(?:\s*(?:[-–]|to)\s*\d+)?\+?[ -]*(?:years?|yrs?)\b(?=[^.;\n]{0,50}\b(?:experience|exp|working|in|of relevant|required)\b)/gi,
+  )) {
+    const years = Number.isNaN(+match[1])
+      ? numbers.indexOf(match[1].toLowerCase())
+      : +match[1];
+    const context =
+      text
+        .slice(Math.max(0, match.index! - 32), match.index!)
+        .split(/[.;\n]/)
+        .at(-1) +
+      text.slice(match.index!, match.index! + 155).split(/[.;\n]/)[0];
+    if (
+      federal &&
+      (years === 1 ||
+        /speciali[sz]ed experience|equivalent to|lower grade|time.in.grade/i.test(
+          context,
+        ))
+    )
+      continue;
+    return { level: levels[Math.min(4, Math.floor(years / 2))] };
+  }
+  if (federal) {
+    // For pre-upgrade USAJOBS imports, the grade came from a structured
+    // feed field even though the old record has no sourceFields metadata.
+    const posted =
+      j.sourceFields?.includes("grade") ||
+      j.manualFields?.includes("grade") ||
+      (!j.sourceFields && j.source === "USAJOBS");
+    const titleGrade = j.title.match(/\bGS[- ]?(?:\d{4}-)?(\d{1,2})\b/i);
+    const candidates =
+      !posted && titleGrade
+        ? [+titleGrade[1]].filter((x) => x >= 1 && x <= 15)
+        : gs(j.grade);
+    const qualifying =
+      !posted &&
+      !titleGrade &&
+      candidates.length === 1 &&
+      [
+        ...(j.description || "").matchAll(
+          /\b(?:equivalent (?:to|in)|next lower|at least at|at the)\s+(?:the )?(?:grade )?GS[- ]?(\d{1,2})\b/gi,
+        ),
+      ].some((m) => +m[1] === candidates[0]);
+    if (candidates.length && !qualifying) {
+      const low = Math.min(...candidates);
+      const index =
+        low <= 7 ? 0 : low <= 9 ? 1 : low <= 11 ? 2 : low <= 13 ? 3 : 4;
+      return { level: levels[index], gradeBasis: "GS-" + low };
+    }
+  }
+  return {
+    level: label ? levels[signals.findIndex((r) => r.test(label))] || "" : "",
+  };
+}
+
+export function experience(j: Job) {
+  return j.level || experienceEstimate(j).level;
 }
 export function pay(j: Job) {
   if (/hour|per hr|\/hr|weekly|monthly/i.test(j.salary)) return [];
@@ -236,6 +309,7 @@ export function searchJobs(
       return false;
     if (f.distance && (!here || dist(j) > +f.distance)) return false;
     if (f.remote && tidy(j.mode) !== tidy(f.remote)) return false;
+    if (f.level && experience(j) !== f.level) return false;
     if (fed) {
       if (f.grade && !gs(j.grade).includes(+f.grade.slice(3))) return false;
       if (
@@ -279,7 +353,6 @@ export function searchJobs(
         )
       )
         return false;
-      if (f.level && experience(j) !== f.level) return false;
     }
     return true;
   });

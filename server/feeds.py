@@ -15,7 +15,12 @@ from .jobs import BOARD_NAMES, Job, it_role
 
 
 def plain(s):
-    return BeautifulSoup(html.unescape(s or ""), "html.parser").get_text("\n", strip=True)[:48000]
+    doc = BeautifulSoup(html.unescape(s or ""), "html.parser")
+    # Inline emphasis must not split a sentence into separate requirements.
+    for tag in doc.find_all(["p", "li", "div", "br", "h1", "h2", "h3", "h4", "tr"]):
+        tag.insert_before("\n")
+        tag.insert_after("\n")
+    return "\n".join(line.strip() for line in doc.get_text().splitlines() if line.strip())[:48000]
 
 
 TRAVEL = json.loads(Path(__file__).with_name("travel.json").read_text(encoding="utf8"))

@@ -115,3 +115,7 @@ Disposable desktop and browser fixtures cover re-evaluation, matching, repeat ru
 ## Tray shutdown in 1.10.1
 
 The tray uses a native submenu for cancellation or graceful shutdown. Tested the menu actions with pystray 0.19.5 using its dummy backend, the BAT stop signal with a temporary workspace and the in-app controls in Chromium. Verify Windows 11 mouse and keyboard interaction with the actual tray, especially with an active import. Native shell testing was unavailable on Linux.
+
+## Federal experience and qualification parsing in 1.10.2
+
+Checked desktop and browser fixtures for numbered competencies, punctuation, repeated qualification text, degree and service requirements, mixed grades, lower-grade references, manual overrides and separate skill matching. The experience bands are approximate. Irregular source layouts, incomplete excerpts and non-GS pay plans may require review. Live announcements and a native Windows upgrade were not tested.

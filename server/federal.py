@@ -1,17 +1,15 @@
-import re
-
 from .jobs import overlap
 from .materials import lines
+from .qualifications import identity, required_rows
 
 
 def matrix(j, p):
     history = lines(p.get("experience", "") + "\n" + p.get("federal", ""))
     result = []
-    for req in re.split(r"\n|(?<=\.)\s+", j["specialized"] + "\n" + j["required"]):
-        if not req.strip():
-            continue
-        best = max(history, key=lambda x: overlap(req, x), default="")
-        value = overlap(req, best)
+    for req in required_rows(j):
+        need = identity(req)
+        best = max(history, key=lambda x: overlap(need, x), default="")
+        value = overlap(need, best)
         result.append(
             dict(
                 requirement=req,

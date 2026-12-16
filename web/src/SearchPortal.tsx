@@ -401,6 +401,7 @@ export function SearchPortal({
           {fed ? (
             <>
               {choice("grade", "GS grade", grades)}
+              {choice("level", "Experience", [...levels, "N/A"], "All levels")}
               <label className="double">
                 Occupational series
                 <select
@@ -703,6 +704,9 @@ export function SearchPortal({
                     ? [
                         j.series,
                         j.grade,
+                        j.level &&
+                          j.level !== "N/A" &&
+                          (j.gradeBasis ? j.level + " (estimated)" : j.level),
                         j.schedule || j.employment,
                         j.appointment,
                         "Travel · " +

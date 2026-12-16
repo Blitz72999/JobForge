@@ -762,3 +762,63 @@ def test_job_management_and_posting_age(url):
         page.set_viewport_size({"width": 390, "height": 840})
         assert page.evaluate("document.documentElement.scrollWidth") <= 390
         b.close()
+
+
+def test_federal_experience_and_missing_evidence(url):
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=shutil.which("chromium"))
+        page = b.new_page()
+        page.set_default_timeout(5000)
+        page.goto(url)
+        page.evaluate("""async ()=>{
+          const post=async (kind,data)=>{
+            const r=await fetch("/api/"+kind,{method:"POST",headers:{"Content-Type":"application/json","X-JobForge":"1"},body:JSON.stringify(data)});
+            if(!r.ok) throw Error(await r.text());
+          };
+          await post("profile",{name:"Test", verified:true, experience:"Bookkeeping"});
+          const text="One year of specialized experience equivalent to GS-12 is required.";
+          const base={title:"IT Specialist",location:"Boston, MA",sector:"Federal",description:text};
+          await post("jobs",{...base,company:"Agency",grade:"GS-13",
+            specialized:text+"\\n8.\\nTeamwork- Build trust, cooperate, and collaborate; help others.\\n9. Technical Competence- Apply knowledge."});
+          await post("jobs",{...base,company:"Multiple grades",grade:"GS-09–GS-11"});
+          await post("jobs",{...base,company:"Lower grade reference only"});
+          await post("jobs",{...base,company:"Manual",grade:"GS-13",level:"Expert"});
+          await post("jobs",{...base,company:"Private",sector:"Private",description:"Required experience with routers, switches, or firewalls; familiarity with audits."});
+        }""")
+        page.reload()
+        page.locator(".local").click()
+        panel = page.locator(".jobManagement")
+        panel.get_by_text("Re-evaluate all jobs", exact=True).click()
+        expect(panel.get_by_role("status")).to_contain_text("5 jobs checked")
+        page.get_by_text("Federal Jobs", exact=True).first.click()
+        level = page.get_by_role("combobox", name="Experience", exact=True)
+        listing = page.locator(".listingMain")
+        for value, company in [
+            ("Junior", "Multiple grades"),
+            ("Expert", "Manual"),
+            ("N/A", "Lower grade reference only"),
+            ("Senior", "Agency"),
+        ]:
+            level.select_option(value)
+            expect(listing).to_have_count(1)
+            expect(listing).to_contain_text(company)
+        expect(listing).to_contain_text("Senior (estimated)")
+        listing.click()
+        dialog = page.get_by_role("dialog")
+        expect(
+            dialog.get_by_text("estimated from the lowest posted grade", exact=False)
+        ).to_be_visible()
+        expect(dialog.locator("section .inset b").filter(has_text="8. Teamwork")).to_have_count(1)
+        dialog.locator(".missingEvidence summary").click()
+        expect(dialog.locator(".missingEvidence li")).to_have_count(3)
+        expect(dialog.locator(".missingEvidence h3")).to_have_count(1)
+        page.keyboard.press("Escape")
+        page.get_by_text("Private Jobs", exact=True).first.click()
+        listing.click()
+        dialog.locator(".missingEvidence summary").click()
+        expect(
+            dialog.locator(".missingEvidence h3").filter(has_text="Required").locator("../ul/li")
+        ).to_have_text(
+            "Required experience with routers, switches, or firewalls; familiarity with audits."
+        )
+        b.close()

@@ -276,8 +276,25 @@ def test_browser_workspace(tmp_path):
             modal.get_by_label("Job description").fill(
                 "Linux required. GS-11. Series 2210. $95000. Travel required: Occasional travel."
             )
+            modal.get_by_text("Qualifications and federal fields").click()
+            modal.get_by_label("Specialized experience", exact=True).fill(
+                "8.\nTeamwork- Builds trust, cooperation, and pride; helps others.\n"
+                "9. Technical Competence- Applies specialized knowledge.\n"
+                "One year of specialized experience equivalent to GS-09 is required."
+            )
             modal.get_by_role("button", name="Add job").click()
             modal.get_by_text("Generate Application Package").wait_for()
+            modal.get_by_text(
+                "estimated from the lowest posted grade, GS-11", exact=False
+            ).wait_for()
+            modal.locator(".inset b").filter(has_text="8. Teamwork").wait_for()
+            modal.locator(".missingEvidence summary").click()
+            assert (
+                modal.locator(".missingEvidence li")
+                .filter(has_text="8. Teamwork- Builds trust, cooperation, and pride; helps others.")
+                .count()
+                == 1
+            )
             page.keyboard.press("Escape")
             click("Federal Jobs")
             page.locator(".listing").first.wait_for()

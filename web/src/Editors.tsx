@@ -143,7 +143,7 @@ const jobFields =
 const extras =
   "category:IT specialty:select:,N/A,Information Technology," +
   Object.keys(specialties).join(",") +
-  "|country:Country or country code|level:Experience level:select:,Entry level / new grad,Junior,Mid-level,Senior,Expert,N/A|schedule:Schedule:select:,Full-time,Part-time,Intermittent|appointment:Appointment:select:,Permanent,Temporary,Term,Seasonal,Contract,Internship,N/A|travel:Travel (e.g. 25%)|relocation:Relocation:select:,Authorized,Not authorized,N/A|telework:Telework:select:,Eligible,Not eligible,N/A|skills:Technical skills|requisition:Requisition ID|posted:Posted:date|deadline:Deadline:date|experience:Experience|education:Education|required:Required qualifications:area|preferred:Preferred qualifications:area|clearance:Clearance|citizenship:Citizenship|series:Federal series|grade:Grade|specialized:Specialized experience:area|substitution:Education substitution|eligibility:Hiring authorities and eligibility|assessment:Assessment|documents:Required documents";
+  "|country:Country or country code|level:Experience level:select:,Entry level / new grad,Junior,Mid-level,Senior,Expert,N/A|schedule:Schedule:select:,Full-time,Part-time,Intermittent|appointment:Appointment:select:,Permanent,Temporary,Term,Seasonal,Contract,Internship,N/A|travel:Travel (e.g. 25%)|relocation:Relocation:select:,Authorized,Not authorized,N/A|telework:Telework:select:,Eligible,Not eligible,N/A|skills:Technical skills|requisition:Requisition ID|posted:Posted:date|deadline:Deadline:date|experience:Experience:area|education:Education:area|required:Required qualifications:area|preferred:Preferred qualifications:area|clearance:Clearance|citizenship:Citizenship|series:Federal series|grade:Grade|specialized:Specialized experience:area|substitution:Education substitution|eligibility:Hiring authorities and eligibility|assessment:Assessment|documents:Required documents";
 export function AddJob({ run, open, sector }: Context & { sector: string }) {
   const [v, set] = useState<Data>({ sector });
   return (
@@ -557,6 +557,31 @@ function PackageReview({
   );
 }
 
+function MissingEvidence({ items }: { items: string[] }) {
+  const groups = new Map<string, string[]>();
+  for (const item of items) {
+    const i = item.indexOf(" · ");
+    const label = i < 0 ? "Other" : item.slice(0, i);
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label)!.push(i < 0 ? item : item.slice(i + 3));
+  }
+  return (
+    <details className="missingEvidence">
+      <summary>Missing evidence ({items.length})</summary>
+      {[...groups].map(([label, rows]) => (
+        <div key={label}>
+          <h3>{label}</h3>
+          <ul>
+            {rows.map((text, i) => (
+              <li key={i}>{text}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </details>
+  );
+}
+
 export function JobDetails({ job: j, state, go, run }: Context & { job: Job }) {
   const [v, set] = useState<Data>({
     status: j.status,
@@ -731,14 +756,7 @@ export function JobDetails({ job: j, state, go, run }: Context & { job: Job }) {
               {x}
             </p>
           ))}
-          {!!r.missing.length && (
-            <details>
-              <summary>Missing evidence ({r.missing.length})</summary>
-              {r.missing.map((x: string, i: number) => (
-                <p key={i}>{x}</p>
-              ))}
-            </details>
-          )}
+          {!!r.missing.length && <MissingEvidence items={r.missing} />}
           {j.analysis && (
             <>
               <h3>{j.analysis.method}</h3>
@@ -758,6 +776,15 @@ export function JobDetails({ job: j, state, go, run }: Context & { job: Job }) {
             {j.series} {j.grade} · Review the current announcement and agency
             page limit. Verify dates, hours per week, grade and eligibility.
           </p>
+          {j.level && j.level !== "N/A" && (
+            <p>
+              <b>Experience level · {j.level}</b>
+              {j.gradeBasis &&
+                " — estimated from the lowest posted grade, " +
+                  j.gradeBasis +
+                  ". Check the agency’s actual requirements below."}
+            </p>
+          )}
           {!matrix.length && (
             <p>
               No specialized requirements were identified. Review the original

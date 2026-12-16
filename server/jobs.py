@@ -12,6 +12,7 @@ from pydantic import Field, PrivateAttr, model_validator
 
 from .db import add, audit, rows
 from .profile import Input
+from .qualifications import experience_line, identity, required_rows, requirements
 from .skills import detect, listed
 
 STATUSES = [
@@ -226,9 +227,10 @@ class Job(Input):
                 setattr(self, k, m[m.lastindex or 0])
         if re.fullmatch(r"\d{1,2}/\d{1,2}/\d{4}", self.deadline):
             self.deadline = datetime.strptime(self.deadline, "%m/%d/%Y").date().isoformat()
-        lines = re.split(r"[\n•]+|(?<=\.)\s+", desc)
+        lines = requirements(desc)
+        if not self.experience:
+            self.experience = "\n".join(x for x in lines if experience_line(x))[:4000]
         for k, pattern in {
-            "experience": r"\d+\+?\s+years?",
             "education": "bachelor|degree|diploma",
             "required": "required|must have|minimum qualifications",
             "preferred": "preferred|nice to have",
@@ -515,27 +517,36 @@ def evidence(p):
 def match(j, p, s):
     if not p:
         return None
-    proof = evidence(p)
+    proof = evidence(p).casefold()
     verified = {k.casefold() for k in listed(p.get("skills", ""))}
     needed = listed(j["skills"])
     scores = {}
     missing = []
+    seen_missing = set()
+    required = required_rows(j)
     flags = []
     for label in ["Required", "Preferred", "Skills", "Experience", "Education"]:
-        reqs = items(j[label.lower()] + ("\n" + j["specialized"] if label == "Required" else ""))
         if label == "Skills":
             reqs = needed
+        elif label == "Required":
+            reqs = required
+        else:
+            reqs = requirements(j[label.lower()])
+            if label == "Experience" and not reqs:
+                reqs = [x for x in required if experience_line(x)]
         if not reqs:
             continue
         values = []
         for x in reqs:
+            comparison = identity(x)
             v = (
                 int(x.casefold() in verified)
                 if label == "Skills"
-                else (1 if x.lower() in proof.lower() else overlap(x, proof))
+                else (1 if comparison in proof else overlap(comparison, proof))
             )
             values.append(v)
-            if v < 0.65:
+            if v < 0.65 and comparison not in seen_missing:
+                seen_missing.add(comparison)
                 missing.append(label + " · " + x)
         scores[label] = round(100 * sum(values) / len(values))
     if salary(j) is not None:
@@ -543,7 +554,7 @@ def match(j, p, s):
     near = nearby(j, s)
     if near is not None:
         scores["Location"] = 100 if near else 0
-    for k in ["citizenship", "clearance", "eligibility", "specialized"]:
+    for k in ["citizenship", "clearance", "eligibility"]:
         if j[k]:
             flags.append("Confirm " + k + " · " + j[k])
     if (
@@ -551,7 +562,9 @@ def match(j, p, s):
         or not j.get("sector")
         and (j["series"] or j["grade"] or j["source"] == "USAJOBS")
     ):
-        flags.append("Review hiring path, grade, deadline and agency instructions manually.")
+        flags.append(
+            "Review hiring path, grade, specialized experience, deadline and agency instructions manually."
+        )
     if "Required" in scores and scores["Required"] < 65:
         flags.append("Some required evidence is missing")
     weights = s["weights"]

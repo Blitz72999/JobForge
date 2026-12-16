@@ -1803,3 +1803,6 @@ button.stat label {
 .jobManagement [role="group"] { border-top: 1px solid var(--line); padding-top: 12px }
 .jobManagement [role="status"]:not(:empty) { margin-top: 12px; color: var(--mint) }
 .discovery > .check { margin: 16px 0 0 }
+.missingEvidence h3 { font-size: 14px; margin: 16px 0 6px; color: var(--text) }
+.missingEvidence ul { padding-left: 20px; margin: 0; color: var(--sub) }
+.missingEvidence li { margin-bottom: 9px; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere }

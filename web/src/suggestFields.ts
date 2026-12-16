@@ -1,5 +1,5 @@
 import type { Job, Data } from "./api";
-import { categories, experience, specialties } from "./discovery";
+import { categories, experienceEstimate, specialties } from "./discovery";
 
 function specialty(j: Job, text: string) {
   const entries = Object.entries(specialties).reverse();
@@ -120,7 +120,20 @@ export function suggestFields(raw: Job): Job {
     }
   }
   if (!raw.category) fill("category", specialty(raw, text));
-  if (!raw.level) fill("level", experience(raw) || "N/A");
+  const reviewed =
+    raw.manualFields?.includes("level") ??
+    (raw.original && raw.original.level !== raw.level);
+  if (!reviewed && (!raw.level || raw.federal)) {
+    const estimate = experienceEstimate(raw);
+    if (!raw.level || raw.level === "N/A")
+      fill("level", estimate.level || "N/A");
+    if (
+      estimate.gradeBasis &&
+      estimate.level === j.level &&
+      !raw.sourceFields?.includes("level")
+    )
+      j.gradeBasis = estimate.gradeBasis;
+  }
   const appt = raw.appointment?.trim();
   fill(
     "appointment",
