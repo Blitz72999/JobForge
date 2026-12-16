@@ -39,6 +39,7 @@ WEIGHTS = {
 }
 
 
+STATE_NAMES = json.loads(Path(__file__).with_name("states.json").read_text(encoding="utf8"))
 IT_SERIES = json.loads(Path(__file__).with_name("series.json").read_text(encoding="utf8"))
 BOARD_NAMES = json.loads(Path(__file__).with_name("boards.json").read_text(encoding="utf8"))
 STARTER_BOARDS = "\n".join(BOARD_NAMES)
@@ -53,6 +54,8 @@ class Settings(Input):
     Adzuna: bool = False
     scheduleApis: bool = False
     apiQuery: str = Field("information technology", min_length=1, max_length=150)
+    homeState: str = ""
+    locationAsked: bool = False
     apiLocation: str = Field("", max_length=150)
     singleApiRequest: bool = True
     JSearchPages: int = Field(5, ge=1, le=20)
@@ -91,6 +94,8 @@ class Settings(Input):
             or not sum(self.weights.values())
         ):
             raise ValueError("Invalid weights")
+        if self.homeState and self.homeState not in STATE_NAMES:
+            raise ValueError("Choose a US state")
         if len(self.boards.splitlines()) > 20:
             raise ValueError("Max 20 feeds")
         if "cloud" in self.model.lower():
@@ -218,8 +223,8 @@ class Job(Input):
             self.schedule = self.employment
         for field, pat in {
             "grade": r"\bGS[- ]?\d{1,2}\b(?:\s*(?:-|–|to|/)\s*(?:GS[- ]?)?\d{1,2}\b)?",
-            "appointment": r"\b(permanent|temporary|term|seasonal)\b",
-            "travel": r"travel(?: required)?\s*[:\-]?\s*(?:up to )?(\d{1,3}\s*%|not required|none|occasional travel)",
+            "appointment": r"\b(permanent(?! (?:resident|residency))|temporary|seasonal|term(?=\s+(?:appointment|position|employment)))\b",
+            "travel": r"travel(?: required)?\s*[:\-]?\s*(?:up to )?(?:\d{1,3}\s*%?\s*(?:-|–|to)\s*)?(\d{1,3}\s*%|not required|none|occasional travel)",
             "relocation": r"relocation(?: expenses)?\s*[:\-]?\s*(not authorized|authorized|yes|no)\b",
             "telework": r"telework(?: eligible)?\s*[:\-]?\s*(not eligible|eligible|yes|no|n/a)\b",
         }.items():

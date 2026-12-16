@@ -1,15 +1,17 @@
-// Require explicit US evidence. A bare "Remote" or "London" is ambiguous.
+import stateNames from "../../server/states.json";
+export const stateOptions: Record<string, string> = stateNames;
 const states = new Set(
-  "alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|texas|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming|district of columbia|puerto rico|guam|american samoa|northern mariana islands|us virgin islands".split(
-    "|",
-  ),
+  Object.values(stateNames).map((name) => name.toLowerCase()),
 );
-const codes = new Set(
-  "AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC PR GU AS MP VI".split(
-    " ",
-  ),
-);
-
+const codes = new Set(Object.keys(stateNames));
+export function inState(location: string, code: string) {
+  const name = stateOptions[code];
+  return (
+    !!name &&
+    (new RegExp("\\b" + name + "\\b", "i").test(location) ||
+      new RegExp("\\b" + code + "\\b").test(location.replaceAll(".", "")))
+  );
+}
 export function usLocation(value = "", country = "") {
   if (country?.trim())
     return /^(us|usa|united states( of america)?|pr|gu|vi|mp|as|puerto rico|guam|american samoa|northern mariana islands|us virgin islands)$/i.test(

@@ -97,9 +97,11 @@ export function normalize(input: Data) {
   j.employment ||= find(/\b(full[- ]time|part[- ]time|internship|contract)\b/i);
   j.schedule ||= j.employment;
   j.mode ||= find(/\b(hybrid|on-?site|remote)\b/i);
-  j.appointment ||= find(/\b(permanent|temporary|seasonal|term)\b/i);
+  j.appointment ||= find(
+    /\b(permanent(?! (?:resident|residency))|temporary|seasonal|term(?=\s+(?:appointment|position|employment)))\b/i,
+  );
   j.travel ||= find(
-    /travel(?: required)?\s*[:\-]?\s*(?:up to )?(\d+\s*%|none|not required|occasional travel)/i,
+    /travel(?: required)?\s*[:\-]?\s*(?:up to )?(?:\d{1,3}\s*%?\s*(?:-|–|to)\s*)?(\d+\s*%|none|not required|occasional travel)/i,
   );
   j.relocation ||= find(
     /relocation(?: expenses)?\s*[:\-]?\s*(authorized|not authorized|yes|no)/i,

@@ -1,3 +1,4 @@
+import { PostingAge } from "./PostingAge";
 import { useState } from "react";
 import {
   BriefcaseBusiness,
@@ -139,6 +140,7 @@ export function JobList({
               ) : (
                 <small>Unscored</small>
               )}
+              <PostingAge posted={j.posted} />
             </span>
             <div className="actions">
               <button

@@ -30,7 +30,7 @@ export const ranges = ["0–2", "2–4", "4–6", "6–8", "8+"];
 export const grades = Array.from({ length: 15 }, (_, i) => "GS-" + (i + 1));
 export function categories(j: Job) {
   const title = j.title,
-    explicit = j.category ? [j.category] : [];
+    explicit = j.category && j.category !== "N/A" ? [j.category] : [];
   const found = Object.entries(specialties)
     .filter(([, re]) => re.test(title))
     .map(([name]) => name);
@@ -53,21 +53,28 @@ export function categories(j: Job) {
 }
 export function experience(j: Job) {
   if (j.level) return j.level;
-  const m = (j.experience + " " + j.description).match(
-    /\b(\d{1,2})(?:\s*[-–]\s*\d+)?\+?\s*(?:years?|yrs?)\b/i,
+  const text = [j.experience, j.required, j.description, j.specialized].join(
+    "\n",
   );
-  if (m) return levels[Math.min(4, Math.floor(+m[1] / 2))];
-  return (
-    levels[
-      [
-        /entry.level|new grad|intern/i,
-        /junior|\bjr\b/i,
-        /mid[- ]level/i,
-        /senior|\bsr\b/i,
-        /expert|principal|staff engineer|architect/i,
-      ].findIndex((r) => r.test(j.title))
-    ] || ""
+  const signals = [
+    /entry.level|new grad|\bintern(ship)?\b/i,
+    /junior|\bjr\b/i,
+    /mid[- ]level/i,
+    /senior|\bsr\b/i,
+    /expert|principal|staff engineer|architect/i,
+  ];
+  const titleLevel = signals.findIndex((r) => r.test(j.title));
+  if (titleLevel >= 0) return levels[titleLevel];
+  if (/\bno (?:prior )?experience (?:is )?(?:needed|required)\b/i.test(text))
+    return levels[0];
+  const years = text.match(
+    /\b(\d{1,2})(?:\s*(?:[-–]|to)\s*\d+)?\+?\s*(?:years?|yrs?)\b(?=[^.;\n]{0,50}\b(?:experience|exp|working|in|of relevant|required)\b)/i,
   );
+  if (years) return levels[Math.min(4, Math.floor(+years[1] / 2))];
+  const label = text.match(
+    /\b(?:entry[- ]level|new graduate|junior|mid[- ]level|senior|expert)(?= (?:role|position|level|candidate|engineer|analyst|specialist))\b/i,
+  )?.[0];
+  return label ? levels[signals.findIndex((r) => r.test(label))] || "" : "";
 }
 export function pay(j: Job) {
   if (/hour|per hr|\/hr|weekly|monthly/i.test(j.salary)) return [];
@@ -166,7 +173,9 @@ export function travelCode(j: Job) {
   if (Object.hasOwn(travelOptions, value)) return value;
   if (/not required|none|no travel|^no$/i.test(value)) return "0";
   if (/occasional/i.test(value)) return "1";
-  const num = value.match(/\b(\d{1,3})\s*(?:%|percent|$)/i);
+  const num =
+    value.match(/(?:-|–|\bto)\s*(\d{1,3})\s*(?:%|percent|$)/i) ||
+    value.match(/\b(\d{1,3})\s*(?:%|percent|$)/i);
   if (!num || +num[1] > 100) return "";
   const n = +num[1];
   return n === 0 ? "0" : n <= 25 ? "2" : n <= 50 ? "5" : n <= 75 ? "7" : "8";
@@ -246,7 +255,7 @@ export function searchJobs(
         ? "Authorized"
         : /^no|not authorized/i.test(j.relocation)
           ? "Not authorized"
-          : "";
+          : "N/A";
       if (f.relocation && relocation !== f.relocation) return false;
       const telework = /^yes|^eligible|^available/i.test(j.telework)
         ? "Eligible"
@@ -255,6 +264,8 @@ export function searchJobs(
           : "N/A";
       if (f.telework && f.telework !== telework) return false;
       const code = travelCode(j);
+      if (travelCounts && j.assumedTravel)
+        travelCounts.assumed = (travelCounts.assumed || 0) + 1;
       if (travelCounts) travelCounts[code] = (travelCounts[code] || 0) + 1;
       if (f.travelCodes.length && !f.travelCodes.includes(code)) return false;
     } else {

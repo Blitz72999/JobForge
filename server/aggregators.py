@@ -1,15 +1,18 @@
 """Opt-in, metered job searches. Credentials never enter the record store."""
 
+import hashlib
+import json
 from datetime import date, timedelta
 from threading import Lock
 from urllib.parse import unquote_plus, urlsplit
 
 import httpx
 import keyring
+from sqlalchemy import select
 
-from .db import Session, add, latest
+from .db import Record, Session, add, latest
 from .feeds import IncompleteSearch, plain
-from .jobs import Job
+from .jobs import STATE_NAMES, Job
 
 KEYS = {
     "JSearch": ("jsearch_key",),
@@ -65,51 +68,122 @@ def reserve(name, s, requested=1):
         return units
 
 
-def private_search(name, s, keyword, location, *, test=False):
-    """Reserve credits before sending a batch. Never retry a billable request silently."""
+def query_plan(name, s, keyword, location, nationwide=False, restart=False):
+    """Keep separate positions per provider, search and geographical scope."""
+    term = keyword.strip() or s["apiQuery"]
+    home = STATE_NAMES.get(s["homeState"], "")
+    place = "" if nationwide else (location.strip() or home or s["apiLocation"])
+    automatic = bool(home and not location.strip() and not nationwide)
+    size = s["AdzunaPageSize"] if name == "Adzuna" else 0
+    with Session() as db:
+        while True:
+            identity = json.dumps([name, term.casefold(), place.casefold(), size])
+            key = "search_" + hashlib.sha256(identity.encode()).hexdigest()
+            progress = {} if restart else latest(db, key)
+            if automatic and place and progress.get("done"):
+                place = ""
+                continue
+            break
+    return dict(key=key, term=term, place=place, local=automatic and bool(place), **progress)
+
+
+def plan_hint(name, plan):
+    label = plan["place"] or "United States"
+    if plan.get("paused"):
+        return f"{label} · continuation paused. Restart this search or choose another scope."
+    if plan.get("done"):
+        return f"{label} · end of results. Restart to check for new listings."
+    if name == "Adzuna":
+        return f"{label} · page {plan.get('page', 1)}"
+    return f"{label} · " + ("next batch" if plan.get("cursor") else "first batch")
+
+
+def save_progress(db, plan):
+    if "pending" not in plan:
+        return
+    # Commit the continuation in the same transaction as the corresponding jobs.
+    record = db.scalar(select(Record).where(Record.kind == plan["key"]))
+    if record:
+        record.body = plan["pending"]
+    else:
+        add(db, plan["key"], plan["pending"])
+
+
+def private_search(name, s, keyword, location, *, test=False, plan=None):
+    """Connection tests never consume or replace a saved search position."""
     single = test or s["singleApiRequest"]
     limit = 1 if single else s[name + "Pages"]
     requested = s["JSearchPages"] if name == "JSearch" and single and not test else 1
     jobs = []
     seen = set()
-    cursors = set()
-    cursor = ""
+    plan = plan if plan is not None else query_plan(name, s, keyword, location, restart=True)
+    cursor = plan.get("cursor", "")
+    # Detect cycles across scheduled runs without keeping old provider tokens.
+    fingerprints = list(plan.get("fingerprints", []))
+    cursors = list(plan.get("cursor_hashes", []))
     values = credentials(name)
-    for page in range(1, limit + 1):
+    for step in range(1, limit + 1):
+        page = plan.get("page", 1) + step - 1
         try:
             units = reserve(name, s, requested)
-            batch, cursor, more = private_page(
-                name, s, keyword, location, values, page, cursor, units
+            batch, next_cursor, more = private_page(
+                name, s, plan["term"], plan["place"], values, page, cursor, units
             )
         except SourceError as exc:
-            if page == 1:
+            if cursor and str(exc).startswith(("HTTP 400 ", "HTTP 410 ", "HTTP 422 ")):
+                plan["pending"] = {"paused": True}
+                raise IncompleteSearch(
+                    jobs, "Saved cursor rejected. Search paused. Restart to request fresh results."
+                ) from exc
+            if step == 1:
                 raise
             raise IncompleteSearch(jobs, f"Stopped before completing page {page}. {exc}") from exc
+        ids = sorted({job.requisition or job.url for job in batch})
+        fingerprint = hashlib.sha256(json.dumps(ids).encode()).hexdigest() if ids else ""
         before = len(jobs)
         for job in batch:
             key = job.requisition or job.url
             if key not in seen:
                 jobs.append(job)
                 seen.add(key)
-        if batch and len(jobs) == before:
+        if (batch and len(jobs) == before) or (fingerprint and fingerprint in fingerprints):
+            plan["pending"] = {"paused": True}
             raise IncompleteSearch(jobs, f"Repeated listings on page {page}. Pagination stopped.")
-        if not more or page == limit:
+        token_hash = hashlib.sha256(next_cursor.encode()).hexdigest() if next_cursor else ""
+        if more and token_hash and token_hash in cursors:
+            plan["pending"] = {"paused": True}
+            raise IncompleteSearch(jobs, f"Repeated cursor on page {page}. Pagination stopped.")
+        cursor = next_cursor
+        if token_hash:
+            cursors.append(token_hash)
+        if fingerprint:
+            fingerprints.append(fingerprint)
+        plan["pending"] = dict(
+            page=page + 1,
+            cursor=cursor,
+            cursor_hashes=cursors[-64:],
+            fingerprints=fingerprints[-64:],
+            done=not more,
+        )
+        if not more:
             break
-        if cursor:
-            if cursor in cursors:
-                raise IncompleteSearch(jobs, f"Repeated cursor on page {page}. Pagination stopped.")
-            cursors.add(cursor)
-    return jobs, units if single else page, more
+    return jobs, units if single else step, more
 
 
 def private_page(name, s, keyword, location, values, page, cursor, units):
-    term = keyword.strip() or s["apiQuery"]
-    city = location.strip() or s["apiLocation"]
+    term = keyword
+    city = location
     headers = {"Accept": "application/json"}
     if name == "JSearch":
         url = "https://api.openwebninja.com/jsearch/search-v2"
         params = {
-            "query": term + " in " + (city or "United States"),
+            "query": term
+            + " in "
+            + (
+                city + ", United States"
+                if city in STATE_NAMES.values()
+                else city or "United States"
+            ),
             "num_pages": units,
         }
         if cursor:

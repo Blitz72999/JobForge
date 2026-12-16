@@ -1,3 +1,4 @@
+import { PostingAge } from "./PostingAge";
 import boards from "../../server/boards.json";
 import { MasterPreview } from "./MasterPreview";
 import { useLayoutEffect, useEffect, useState, type ReactNode } from "react";
@@ -62,6 +63,9 @@ function Fields({ v, set, fields }: { fields: string } & Form) {
               />
             ) : type === "select" ? (
               <select {...p}>
+                {p.value && !options.split(",").includes(p.value) && (
+                  <option value={p.value}>{p.value}</option>
+                )}
                 {options.split(",").map((o) => (
                   <option key={o} value={o}>
                     {o || "Choose…"}
@@ -135,9 +139,9 @@ export function Modal({
 const jobFields =
   "sector:Sector:select:,Private,Federal|title:Job title *|company:Company *|location:Location|salary:Salary range|mode:Workplace:select:,Remote,Hybrid,On-site|employment:Employment type|url:Application URL:full|description:Job description:area";
 const extras =
-  "category:IT specialty:select:,Information Technology," +
+  "category:IT specialty:select:,N/A,Information Technology," +
   Object.keys(specialties).join(",") +
-  "|country:Country or country code|level:Experience level:select:,Entry level / new grad,Junior,Mid-level,Senior,Expert|schedule:Schedule:select:,Full-time,Part-time,Intermittent|appointment:Appointment:select:,Permanent,Temporary,Term,Seasonal|travel:Travel (e.g. 25%)|relocation:Relocation:select:,Authorized,Not authorized|telework:Telework:select:,Eligible,Not eligible,N/A|skills:Technical skills|requisition:Requisition ID|posted:Posted:date|deadline:Deadline:date|experience:Experience|education:Education|required:Required qualifications:area|preferred:Preferred qualifications:area|clearance:Clearance|citizenship:Citizenship|series:Federal series|grade:Grade|specialized:Specialized experience:area|substitution:Education substitution|eligibility:Hiring authorities and eligibility|assessment:Assessment|documents:Required documents";
+  "|country:Country or country code|level:Experience level:select:,Entry level / new grad,Junior,Mid-level,Senior,Expert,N/A|schedule:Schedule:select:,Full-time,Part-time,Intermittent|appointment:Appointment:select:,Permanent,Temporary,Term,Seasonal,Contract,Internship,N/A|travel:Travel (e.g. 25%)|relocation:Relocation:select:,Authorized,Not authorized,N/A|telework:Telework:select:,Eligible,Not eligible,N/A|skills:Technical skills|requisition:Requisition ID|posted:Posted:date|deadline:Deadline:date|experience:Experience|education:Education|required:Required qualifications:area|preferred:Preferred qualifications:area|clearance:Clearance|citizenship:Citizenship|series:Federal series|grade:Grade|specialized:Specialized experience:area|substitution:Education substitution|eligibility:Hiring authorities and eligibility|assessment:Assessment|documents:Required documents";
 export function AddJob({ run, open, sector }: Context & { sector: string }) {
   const [v, set] = useState<Data>({ sector });
   return (
@@ -687,6 +691,7 @@ export function JobDetails({ job: j, state, go, run }: Context & { job: Job }) {
             <h2 className="mint">
               {r.score == null ? "Unscored" : r.score + "% match"} ·{" "}
               {r.recommendation}
+              <PostingAge posted={j.posted} />
             </h2>
             <button
               className="link"
@@ -786,19 +791,38 @@ export function JobDetails({ job: j, state, go, run }: Context & { job: Job }) {
           return j[k] ? (
             <p key={k}>
               <b>{label}</b> · {j[k]}
+              {k === "travel" && j.assumedTravel
+                ? " (default, not listed)"
+                : ""}
             </p>
           ) : null;
         })}
       </details>
       <details>
         <summary>Review extracted fields</summary>
+        {Object.keys(j.originals || {}).length > 0 && (
+          <p className="hint">
+            Check suggested values against the posting. N/A means no clear
+            match.
+            {j.assumedTravel &&
+              " Travel defaults to Not required because the posting did not specify it."}
+          </p>
+        )}
         <Fields v={corrected} set={edit} fields={jobFields + "|" + extras} />
         <button
           className="btn"
           onClick={() =>
             run(
               () =>
-                request(path + "/correct", { ...corrected, source: j.source }),
+                request(path + "/correct", {
+                  ...corrected,
+                  ...Object.fromEntries(
+                    Object.entries(j.originals || {}).filter(
+                      ([k]) => corrected[k] === j[k],
+                    ),
+                  ),
+                  source: j.source,
+                }),
               "Requirements updated",
             )
           }
@@ -2310,8 +2334,9 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
           <h2>Private search defaults</h2>
           <p>
             When you refresh, the search and location fields override these
-            defaults. Only query and location information goes to the enabled
-            search APIs. Your resume stays local.
+            defaults. A saved home state takes priority over the default
+            location until you remove it. Only query and location information
+            goes to the enabled search APIs. Your resume stays local.
           </p>
           <Fields
             v={v}

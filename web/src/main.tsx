@@ -1,3 +1,5 @@
+import { suggestFields } from "./suggestFields";
+import { LocationPreference } from "./LocationPreference";
 import { usLocation } from "./usLocation";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -131,7 +133,10 @@ function App() {
     [sort, S] = useState("Best match"),
     [saved, V] = useState(false),
     [limit, I] = useState(25);
-  const refresh = async () => set(await request("state"));
+  const refresh = async () => {
+    const incoming: State = await request("state");
+    set({ ...incoming, jobs: incoming.jobs.map(suggestFields) });
+  };
   const run: Run = async (fn, msg, reload = true) => {
     B("Working…");
     E("");
@@ -447,6 +452,11 @@ function App() {
           </div>
           {discoveryPage && (
             <div className="toolbar countryFilter">
+              <LocationPreference
+                key={String(settings.locationAsked) + settings.homeState}
+                settings={settings}
+                run={run}
+              />
               <label className="check">
                 <input
                   type="checkbox"

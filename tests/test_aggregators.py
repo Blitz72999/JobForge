@@ -97,7 +97,10 @@ def test_api_sources(monkeypatch):
             and jobs[1]["skills"] == "Linux"
             and jobs[1]["country"] == "US"
         )
-        assert len(c.post(path).json()["errors"]) == 2 and len(requests) == 2
+        finished = c.post(path).json()
+        assert not finished["errors"] and len(finished["reports"]) == 2
+        assert all("end of results" in r for r in finished["reports"])
+        assert len(c.post(path + "&restart=true").json()["errors"]) == 2 and len(requests) == 2
         assert c.get("/api/providers").json()["JSearch"]["today"] == 1
         c.delete("/api/providers/JSearch").raise_for_status()
         assert not c.get("/api/providers").json()["JSearch"]["ready"]

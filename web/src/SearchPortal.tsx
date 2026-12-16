@@ -1,3 +1,5 @@
+import { inState, stateOptions } from "./usLocation";
+import { PostingAge } from "./PostingAge";
 import { useEffect, useState, useMemo } from "react";
 import {
   Bookmark,
@@ -98,11 +100,23 @@ export function SearchPortal({
       </label>
     );
   }
+  const [nationwide, wide] = useState(false);
+  const [next, showNext] = useState<Record<string, string>>({});
   const { results, counts } = useMemo(() => {
     const counts: Record<string, number> = {};
     const results = searchJobs(state.jobs, fed, f, map, counts);
+    if (
+      state.settings.homeState &&
+      !nationwide &&
+      !f.location &&
+      f.sort === "Newest"
+    ) {
+      const local = (j: Job) =>
+        Number(inState(j.location || "", state.settings.homeState));
+      results.sort((a, b) => local(b) - local(a));
+    }
     return { results, counts };
-  }, [state.jobs, fed, f, map]);
+  }, [state.jobs, fed, f, map, state.settings.homeState, nationwide]);
   const proposals = results
     .filter((j) => eligible(j) && j.report!.score >= minimum)
     .sort(rank)
@@ -116,13 +130,39 @@ export function SearchPortal({
     state.settings.boards
       .split("\n")
       .some((x: string) => x.trim() && !x.startsWith("USAJOBS "));
-  const source = async () => {
+  useEffect(() => {
+    if (!enabled.length) return;
+    let stale = false;
+    const timer = setTimeout(() => {
+      request(
+        "search/next?" +
+          new URLSearchParams({
+            keyword: f.q,
+            location: f.location,
+            nationwide: String(nationwide),
+          }),
+      )
+        .then((x) => {
+          if (!stale) showNext(x);
+        })
+        .catch(() => {
+          if (!stale) showNext({});
+        });
+    }, 250);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [state, f.q, f.location, nationwide, fed]);
+  const source = async (restart = false) => {
     loadingSet(true);
     B("Checking job feeds…");
     const result = await run(async () => {
       const query = new URLSearchParams({
         sector: fed ? "Federal" : "Private",
         keyword: f.q,
+        nationwide: String(nationwide && !fed),
+        restart: String(restart),
         location: f.location,
         series: /^(all|\d{4})$/.test(f.series) ? f.series : "",
       });
@@ -163,7 +203,13 @@ export function SearchPortal({
             <Bookmark />
             {fed ? "Shortlisted" : "Saved"}
           </button>
-          <button className="btn" onClick={() => update(defaults)}>
+          <button
+            className="btn"
+            onClick={() => {
+              wide(false);
+              update(defaults);
+            }}
+          >
             <RotateCcw />
             Reset
           </button>
@@ -176,7 +222,7 @@ export function SearchPortal({
               }
               onClick={
                 hosted || fed || hasBoards
-                  ? source
+                  ? () => source()
                   : () => go("Job Source Settings")
               }
             >
@@ -240,24 +286,66 @@ export function SearchPortal({
           </p>
         )}
         {enabled.length > 0 && (
-          <p className="hint">
-            Refresh feeds also queries {enabled.join(" and ")} for “
-            {f.q.trim() || state.settings.apiQuery}” in{" "}
-            {f.location.trim() ||
-              state.settings.apiLocation ||
-              "the United States"}
-            .{" "}
-            {state.settings.singleApiRequest
-              ? "One request per enabled API. "
-              : "Automatic pagination is on. "}
-            {enabled.includes("JSearch") &&
-              `JSearch requests up to ${state.settings.JSearchPages * 10} jobs using up to ${state.settings.JSearchPages} credits. `}
-            {enabled.includes("Adzuna") &&
-              (state.settings.singleApiRequest
-                ? `Adzuna requests ${state.settings.AdzunaPageSize} results. `
-                : `Adzuna requests ${state.settings.AdzunaPageSize} results per page with a page limit of ${state.settings.AdzunaPages}. `)}
-            Usage limits apply.
-          </p>
+          <div className="apiScope">
+            <div className="toolbar">
+              <label>
+                Search area
+                <select
+                  disabled={loading}
+                  value={nationwide ? "us" : "auto"}
+                  onChange={(e) => {
+                    const us = e.target.value === "us";
+                    wide(us);
+                    if (us) update({ location: "", distance: "" });
+                    showNext({});
+                  }}
+                >
+                  <option value="auto">
+                    {f.location ||
+                      (state.settings.homeState
+                        ? stateOptions[state.settings.homeState] +
+                          " first, then US"
+                        : state.settings.apiLocation || "Default location")}
+                  </option>
+                  <option value="us">United States now</option>
+                </select>
+              </label>
+              <button
+                className="link"
+                disabled={loading}
+                onClick={() => {
+                  if (
+                    confirm(
+                      "Start this search from the beginning for the enabled APIs? This uses your normal API credits.",
+                    )
+                  )
+                    source(true);
+                }}
+              >
+                Restart search
+              </button>
+            </div>
+            {Object.entries(next).map(([provider, hint]) => (
+              <div key={provider}>
+                <b>{provider}</b> · {hint}
+              </div>
+            ))}
+            <p className="hint">
+              Refresh feeds also queries {enabled.join(" and ")} for “
+              {f.q.trim() || state.settings.apiQuery}”. Refresh continues each
+              saved search.{" "}
+              {state.settings.singleApiRequest
+                ? "One request per enabled API. "
+                : "Automatic pagination is on. "}
+              {enabled.includes("JSearch") &&
+                `JSearch requests up to ${state.settings.JSearchPages * 10} jobs using up to ${state.settings.JSearchPages} credits. `}
+              {enabled.includes("Adzuna") &&
+                (state.settings.singleApiRequest
+                  ? `Adzuna requests ${state.settings.AdzunaPageSize} results. `
+                  : `Adzuna requests ${state.settings.AdzunaPageSize} results per page with a page limit of ${state.settings.AdzunaPages}. `)}
+              Usage limits apply.
+            </p>
+          </div>
         )}
         <div className="filterGrid">
           <div className="double">
@@ -340,10 +428,14 @@ export function SearchPortal({
                 "Temporary",
                 "Term",
                 "Seasonal",
+                "Contract",
+                "Internship",
+                "N/A",
               ])}
               {choice("relocation", "Relocation", [
                 "Authorized",
                 "Not authorized",
+                "N/A",
               ])}
               {choice("telework", "Telework", [
                 "Eligible",
@@ -362,7 +454,7 @@ export function SearchPortal({
               {choice(
                 "level",
                 "Experience",
-                levels,
+                [...levels, "N/A"],
                 "All levels",
                 levels.map((l, i) => l + " · " + ranges[i] + " years"),
               )}
@@ -376,7 +468,10 @@ export function SearchPortal({
                 type="search"
                 placeholder="City, state or ZIP"
                 value={f.location}
-                onChange={(e) => update({ location: e.target.value })}
+                onChange={(e) => {
+                  wide(false);
+                  update({ location: e.target.value });
+                }}
               />
             </label>
           </div>
@@ -415,8 +510,9 @@ export function SearchPortal({
               ))}
             </div>
             <p className="hint">
-              Select any combination of USAJOBS categories. Clear all to include
-              unlisted travel ({counts[""] || 0}).
+              “Not required” includes {counts.assumed || 0} postings with no
+              travel details. Clear all to include uncategorized travel (
+              {counts[""] || 0}).
               {f.travelCodes.length > 0 && (
                 <>
                   {" "}
@@ -518,7 +614,10 @@ export function SearchPortal({
                     {j.deadline ? "Closes " + j.deadline : "Deadline unknown"}
                   </small>
                 </span>
-                <span className="score">{j.report?.score}% match</span>
+                <span>
+                  <span className="score">{j.report?.score}% match</span>
+                  <PostingAge posted={j.posted} />
+                </span>
               </button>
             ))
           ) : (
@@ -572,7 +671,10 @@ export function SearchPortal({
                         j.schedule || j.employment,
                         j.appointment,
                         "Travel · " +
-                          (travelOptions[travelCode(j)] || "Unlisted"),
+                          (travelOptions[travelCode(j)] ||
+                            j.travel ||
+                            "Unlisted") +
+                          (j.assumedTravel ? " (default)" : ""),
                         j.telework && "Telework " + j.telework,
                         j.deadline && "Closes " + j.deadline,
                       ]
@@ -602,6 +704,7 @@ export function SearchPortal({
               ) : (
                 "Review"
               )}
+              <PostingAge posted={j.posted} />
             </button>
             <button
               className={"icon " + (j.saved ? "mint" : "")}

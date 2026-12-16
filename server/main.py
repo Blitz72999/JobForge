@@ -17,7 +17,7 @@ from pydantic import Field
 from sqlalchemy import delete, func, select
 
 from . import ai, screening
-from .aggregators import KEYS, SourceError, private_search, usage
+from .aggregators import KEYS, SourceError, plan_hint, private_search, query_plan, usage
 from .aggregators import credentials as read_keys
 from .db import ROOT, Record, Session, add, audit, get, latest, migrate, rows
 from .export import export
@@ -320,18 +320,40 @@ def progress():
     return ai.progress
 
 
+@app.get("/api/search/next")
+def next_search(
+    keyword: str = "", location: str = Query("", max_length=150), nationwide: bool = False, db=DB
+):
+    s = settings(db)
+    return {
+        name: plan_hint(name, query_plan(name, s, keyword, location, nationwide))
+        for name in ("JSearch", "Adzuna")
+        if s[name]
+    }
+
+
 @app.post("/api/search")
 def search(
     keyword: str = "",
     sector: str = Query("", pattern="^(Federal|Private)?$"),
     location: str = Query("", max_length=150),
     series: str = Query("", pattern=r"^(\d{4}|all)?$"),
+    nationwide: bool = False,
+    restart: bool = False,
     db=DB,
 ):
     s = settings(db)
     if not s["boards"].strip() and not (s["JSearch"] or s["Adzuna"]) and sector != "Federal":
         raise HTTPException(422, "Add a public board in Job sources.")
-    return discover(s, keyword, sector=sector, series=series, location=location)
+    return discover(
+        s,
+        keyword,
+        sector=sector,
+        series=series,
+        location=location,
+        nationwide=nationwide,
+        restart=restart,
+    )
 
 
 @app.post("/api/ext/open")

@@ -288,3 +288,73 @@ def test_activity_pages(url):
         nav.get_by_text("First").click()
         page.get_by_text("1–25 of 51 entries").wait_for()
         b.close()
+
+
+def test_state_age_and_suggestions(url):
+    from datetime import date, timedelta
+
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=shutil.which("chromium"))
+        page = b.new_page(
+            geolocation={"latitude": 42.36, "longitude": -71.06}, permissions=["geolocation"]
+        )
+        page.set_default_timeout(5000)
+        page.goto(url)
+        page.get_by_text("Use my location", exact=True).click()
+        expect(page.get_by_label("Home state")).to_have_value("MA")
+        page.get_by_text("Save state", exact=True).click()
+        expect(page.get_by_text("Massachusetts first", exact=True)).to_be_visible()
+        for i, age in enumerate([8, 7, None]):
+            job = dict(
+                title="Network Engineer",
+                sector="Private",
+                company=f"Agency {i}",
+                location="Boston, MA" if not i else "Dallas, TX",
+                posted=str(date.today() - timedelta(days=age)) if age else "",
+                description="4 years of experience. Fixed-term appointment. No relocation assistance. Hybrid work schedule. Up to 25% domestic travel."
+                if not i
+                else "Long-term planning.",
+            )
+            assert (
+                page.evaluate(
+                    """async j=>(await fetch('/api/jobs',{method:'POST',headers:{'X-JobForge':'1','Content-Type':'application/json'},body:JSON.stringify(j)})).status""",
+                    job,
+                )
+                == 200
+            )
+        page.reload()
+        expect(page.get_by_text("Massachusetts first", exact=True)).to_be_visible()
+        page.get_by_text("Private Jobs", exact=True).first.click()
+        expect(page.locator(".listingMain")).to_have_count(3)
+        expect(page.locator(".listing .postingAge")).to_have_count(1)
+        expect(page.locator(".listingMain").first).to_contain_text("Boston")
+        for i, values in enumerate(
+            [
+                ["Mid-level", "Term", "Not authorized", "Eligible", "25%"],
+                ["N/A"] * 4 + ["Not required"],
+            ]
+        ):
+            page.locator(".listingMain").nth(i).click()
+            form = (
+                page.locator("details")
+                .filter(has=page.get_by_text("Review extracted fields", exact=True))
+                .last
+            )
+            form.locator("summary").first.click()
+            expect(form.get_by_label("IT specialty")).to_have_value(
+                "Network Engineering & Administration"
+            )
+            for label, value in zip(
+                ["Experience level", "Appointment", "Relocation", "Telework", "Travel (e.g. 25%)"],
+                values,
+            ):
+                expect(
+                    form.get_by_role(
+                        "textbox" if label.startswith("Travel") else "combobox",
+                        name=label,
+                        exact=True,
+                    )
+                ).to_have_value(value)
+            if i == 0:
+                page.get_by_role("button", name="Close", exact=True).click()
+        b.close()

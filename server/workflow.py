@@ -1,10 +1,10 @@
 import time
 from datetime import date
-from threading import Event, RLock, Thread
+from threading import Event, Lock, RLock, Thread
 
 from fastapi import HTTPException
 
-from .aggregators import SourceError, private_search
+from .aggregators import SourceError, plan_hint, private_search, query_plan, save_progress
 from .db import Session, add, audit, latest, now, rows
 from .feeds import IncompleteSearch, fetch, smart_details
 from .jobs import BOARD_NAMES, IT_SERIES, OLD_BOARDS, STATUSES, Settings, ingest, it_role, match
@@ -93,7 +93,28 @@ def generate(db, r, opt):
     save_draft(db, r, dict(d, profileId=version.id))
 
 
-def discover(s, keyword="", scheduled=False, sector="", series="", location=""):
+search_lock = Lock()
+
+
+def discover(
+    s,
+    keyword="",
+    scheduled=False,
+    sector="",
+    series="",
+    location="",
+    nationwide=False,
+    restart=False,
+):
+    if not search_lock.acquire(blocking=False):
+        return {"count": 0, "errors": ["Another search is running. Try again when it finishes."]}
+    try:
+        return _discover(s, keyword, scheduled, sector, series, location, nationwide, restart)
+    finally:
+        search_lock.release()
+
+
+def _discover(s, keyword, scheduled, sector, series, location, nationwide, restart):
     new = 0
     errors = []
     reports = []
@@ -116,9 +137,14 @@ def discover(s, keyword="", scheduled=False, sector="", series="", location=""):
         return {"count": 0, "errors": ["Enable a source in Job Source Settings."]}
     for line, metered in sources:
         detail = ""
+        plan = None
         try:
             if metered:
-                jobs, pages, more = private_search(line, s, keyword, location)
+                plan = query_plan(line, s, keyword, location, nationwide, restart)
+                if plan.get("done") or plan.get("paused"):
+                    reports.append(line + " · " + plan_hint(line, plan))
+                    continue
+                jobs, pages, more = private_search(line, s, keyword, location, plan=plan)
                 if s["singleApiRequest"]:
                     detail = f" · 1 request · {len(jobs)} readable"
                     if line == "JSearch":
@@ -162,6 +188,11 @@ def discover(s, keyword="", scheduled=False, sector="", series="", location=""):
         before = new
         eligible = 0
         with mutex, Session.begin() as db:
+            if plan:
+                save_progress(db, plan)
+                detail = " · " + plan_hint(line, plan) + detail
+                if plan.get("pending", {}).get("done"):
+                    detail += " · US next" if plan["local"] else " · end of results"
             existing = list(rows(db, "job"))
             for job in jobs:
                 j = job.model_dump()

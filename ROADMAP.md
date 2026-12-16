@@ -75,3 +75,7 @@ Verified summary-only feed logging, browsing beyond 200 stored events, optional 
 ## Single-request searches
 
 JSearch batches use the documented search-v2 num_pages parameter with a 20-page ceiling. Local limits reserve credits before transmission. Adzuna results_per_page defaults to 50 with a configurable local ceiling of 500. The public Adzuna schema specifies no maximum. Authenticated response sizes, account-specific limits and live billing remain unverified. Tests use simulated provider responses.
+
+## State-first discovery and posting review
+
+Use fixture tests for saved progress, state and nationwide scope, API credit limits and local field suggestions. Native Windows geolocation, provider-specific cursor lifetime, pagination on changing live results and actual billing remain unverified. State detection is an approximate nearest-ZIP suggestion. Manual selection is available. Field suggestions are local heuristics and can miss unusual wording.
