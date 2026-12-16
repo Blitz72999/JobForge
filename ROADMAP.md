@@ -83,3 +83,7 @@ Use fixture tests for saved progress, state and nationwide scope, API credit lim
 ## Daily JSearch discovery
 
 Fixture coverage includes five-page batches, separate daily and historical continuations, date rollover, reserved history credits, partial failures, state transitions, credit caps and duplicate handling. Actual provider billing, cursor lifetime, the precise boundary of JSearch’s today filter and native Windows behavior remain unverified. A completed daily search may miss listings posted later that day until a restart or historical refresh.
+
+## Expanded JSearch
+
+Tests cover a simulated 3,000-listing import, local and national allocation, rollover, quota pacing, empty and repeated batches, partial failures and the credit dashboard. The duplicate candidate index is checked against the previous comparison logic. Native Windows performance with long-running searches and large historical databases remains unverified. The interface still loads saved jobs in memory. Actual provider billing, time windows and cursor longevity require live account verification.

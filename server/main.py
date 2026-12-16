@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 from sqlalchemy import delete, func, select
 
-from . import ai, screening
+from . import ai, expanded, screening
 from .aggregators import KEYS, SourceError, plan_hint, private_search, query_plan, usage
 from .aggregators import credentials as read_keys
 from .db import ROOT, Record, Session, add, audit, get, latest, migrate, rows
@@ -320,13 +320,20 @@ def progress():
     return ai.progress
 
 
+@app.get("/api/search/budget")
+def search_budget(db=DB):
+    return expanded.budget(db, settings(db))
+
+
 @app.get("/api/search/next")
 def next_search(
     keyword: str = "", location: str = Query("", max_length=150), nationwide: bool = False, db=DB
 ):
     s = settings(db)
     return {
-        name: plan_hint(name, query_plan(name, s, keyword, location, nationwide))
+        name: expanded.hint(s, keyword, location, nationwide)
+        if name == "JSearch" and s["JSearchExpanded"]
+        else plan_hint(name, query_plan(name, s, keyword, location, nationwide))
         for name in ("JSearch", "Adzuna")
         if s[name]
     }

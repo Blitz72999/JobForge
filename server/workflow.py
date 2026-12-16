@@ -14,8 +14,19 @@ from .aggregators import (
     save_progress,
 )
 from .db import Session, add, audit, latest, now, rows
+from .expanded import ExpandedSearch
 from .feeds import IncompleteSearch, fetch, smart_details
-from .jobs import BOARD_NAMES, IT_SERIES, OLD_BOARDS, STATUSES, Settings, ingest, it_role, match
+from .jobs import (
+    BOARD_NAMES,
+    IT_SERIES,
+    OLD_BOARDS,
+    STATUSES,
+    JobIndex,
+    Settings,
+    ingest,
+    it_role,
+    match,
+)
 from .materials import Options, compose
 
 mutex = RLock()
@@ -146,8 +157,14 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
     for line, metered in sources:
         detail = ""
         plan = None
+        expanded = None
         try:
-            if metered:
+            if line == "JSearch" and s["JSearchExpanded"]:
+                expanded = ExpandedSearch(s, keyword, location, nationwide, restart)
+                jobs = expanded.run()
+                detail = " · " + expanded.report()
+                errors.extend("JSearch · " + e for e in expanded.errors)
+            elif metered:
                 plan = query_plan(line, s, keyword, location, nationwide, restart)
                 if "recent" in plan:
                     jobs = recent_first(s, plan)
@@ -199,6 +216,8 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
         before = new
         eligible = 0
         with mutex, Session.begin() as db:
+            if expanded:
+                expanded.save(db)
             if plan:
                 save_progress(db, plan)
                 if "recent" in plan:
@@ -207,7 +226,7 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
                     detail = " · " + plan_hint(line, plan) + detail
                     if plan.get("pending", {}).get("done"):
                         detail += " · US next" if plan["local"] else " · end of results"
-            existing = list(rows(db, "job"))
+            existing = JobIndex(rows(db, "job")) if jobs else None
             for job in jobs:
                 j = job.model_dump()
                 if not it_role(j):

@@ -1715,3 +1715,18 @@ button.stat label {
 .apiScope label {max-width:100%}
 .postingAge {display:block;width:fit-content;margin:5px 0 0;border-radius:5px;padding:4px 6px;color:var(--amber);background:#eea33518;font-size:11px;font-weight:600;line-height:1.3}
 .listing .link:has(.postingAge){display:grid;justify-items:center}
+
+.creditPanel {padding:18px 22px;margin:0 0 var(--gap);min-width:0}
+.creditPanel .between {flex-wrap:wrap;gap:8px}
+.creditPanel h2 {margin:0;font-size:16px}
+.creditPanel p,.creditGrid small {font-size:12px;color:var(--sub);line-height:1.5}
+.creditPanel p {margin:14px 0 0}
+.creditGrid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:16px 28px;margin-top:14px}
+.creditGrid strong {display:block;font-size:24px;line-height:1.5;font-variant-numeric:tabular-nums}
+.creditGrid progress {display:block;appearance:none;width:100%;height:5px;border:0;border-radius:6px;overflow:hidden;margin:4px 0 8px;background:var(--line);color:var(--mint)}
+.creditGrid progress::-webkit-progress-bar {background:var(--line)}
+.creditGrid progress::-webkit-progress-value {background:var(--mint)}
+.creditGrid progress::-moz-progress-bar {background:var(--mint)}
+.expandedPlan {background:var(--input);padding:16px;border-radius:10px;margin:14px 0}
+.expandedPlan .fields {grid-template-columns:minmax(0,1fr)}
+.expandedPlan textarea {min-height:180px}

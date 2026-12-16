@@ -1,0 +1,80 @@
+import { useEffect, useState } from "react";
+import { request, type Data } from "./api";
+
+export function SearchCredits({
+  settings,
+  busy = false,
+  manage,
+}: {
+  settings: Data;
+  busy?: boolean;
+  manage?: () => void;
+}) {
+  const [usage, show] = useState<Data>();
+  useEffect(() => {
+    let active = true;
+    async function update() {
+      try {
+        const result = await request("search/budget");
+        if (active) show(result);
+      } catch {
+        if (active) show(undefined);
+      }
+    }
+    update();
+    const timer = setInterval(update, busy ? 3000 : 30000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [busy, settings]);
+  if (!usage) return null;
+  const num = (n: number) => n.toLocaleString("en-US");
+  return (
+    <section className="card creditPanel" aria-label="JSearch credits">
+      <div className="between">
+        <h2>JSearch credits</h2>
+        {manage && (
+          <button className="link" onClick={manage}>
+            Manage limits
+          </button>
+        )}
+      </div>
+      <div className="creditGrid">
+        <div>
+          <small>Available today</small>
+          <strong>{num(usage.remaining)}</strong>
+          <progress
+            aria-label="Today’s usage"
+            max={usage.allowance || 1}
+            value={usage.today}
+          />
+          <small>
+            {num(usage.today)} reserved · {num(usage.allowance)} budget
+          </small>
+        </div>
+        <div>
+          <small>Remaining in 31 days</small>
+          <strong>{num(usage.periodRemaining)}</strong>
+          <progress
+            aria-label="31-day usage"
+            max={settings.JSearchPeriod || 1}
+            value={usage.period}
+          />
+          <small>
+            {num(usage.period)} reserved · {num(settings.JSearchPeriod)} limit
+          </small>
+        </div>
+        <div>
+          <small>Projected 31-day use</small>
+          <strong>{num(usage.projected)}</strong>
+          <small>At today’s full budget</small>
+        </div>
+      </div>
+      <p>
+        JobForge estimates from local reservations. Check your provider for
+        actual billing.
+      </p>
+    </section>
+  );
+}

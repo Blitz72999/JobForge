@@ -1,3 +1,4 @@
+import { SearchCredits } from "./SearchCredits";
 import { PostingAge } from "./PostingAge";
 import { useState } from "react";
 import {
@@ -16,7 +17,7 @@ import {
   House,
   Blend,
 } from "lucide-react";
-import { day, rank, type Job, type State } from "./api";
+import { hosted, day, rank, type Job, type State } from "./api";
 
 function Logo({ company: c }: { company: string }) {
   const logos: Record<string, React.ReactNode> = {
@@ -470,6 +471,12 @@ export function Overview({
           },
         )}
       </div>
+      {!hosted && state.settings.JSearch && (
+        <SearchCredits
+          settings={state.settings}
+          manage={() => go("Job Source Settings")}
+        />
+      )}
       <div className="charts">
         <section className="card activity">
           <div className="between">

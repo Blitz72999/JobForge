@@ -362,3 +362,34 @@ def test_state_age_and_suggestions(url):
             if i == 0:
                 page.get_by_role("button", name="Close", exact=True).click()
         b.close()
+
+
+def test_expanded_budget_settings(url):
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=shutil.which("chromium"))
+        page = b.new_page()
+        page.set_default_timeout(5000)
+
+        def desktop(route):
+            result = route.fetch()
+            route.fulfill(response=result, json={**result.json(), "preview": False})
+
+        page.route("**/api/state", desktop)
+        page.goto(url)
+        page.get_by_text("Job Source Settings", exact=True).click()
+        page.get_by_label("Include JSearch in private searches").check()
+        expect(page.get_by_label("Expanded JSearch")).not_to_be_checked()
+        page.get_by_text("Use 300 daily and 10,000 per 31 days", exact=True).click()
+        expect(page.get_by_label("Expanded JSearch")).to_be_checked()
+        assert "cybersecurity" in page.get_by_label("Additional IT searches").input_value()
+        expect(page.get_by_label("JSearch pages per refresh")).to_have_count(0)
+        page.get_by_text("Save settings", exact=True).last.click()
+        page.get_by_text("Settings saved", exact=True).wait_for()
+        page.get_by_text("Overview", exact=True).first.click()
+        panel = page.locator(".creditPanel")
+        for value in ["300", "10,000", "9,300"]:
+            expect(panel.get_by_text(value, exact=True)).to_be_visible()
+        for width in [1280, 390, 320]:
+            page.set_viewport_size({"width": width, "height": 860})
+            assert page.evaluate("document.documentElement.scrollWidth") <= width
+        b.close()

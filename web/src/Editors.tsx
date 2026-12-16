@@ -1681,6 +1681,60 @@ function SearchProvider({
         {name === "JSearch" ? "credits reserved" : "requests"} today ·{" "}
         {info?.period ?? 0} in 31 days
       </p>
+      {name === "JSearch" && (
+        <div className="expandedPlan">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={v.JSearchExpanded}
+              onChange={(e) => set({ ...v, JSearchExpanded: e.target.checked })}
+            />
+            Expanded JSearch
+          </label>
+          <p>
+            Search multiple IT specialties and continue in batches of up to 20
+            pages. A refresh can use the entire daily budget, including
+            scheduled runs.
+          </p>
+          <button
+            type="button"
+            className="btn"
+            onClick={() =>
+              set({
+                ...v,
+                JSearchExpanded: true,
+                JSearchDaily: 300,
+                JSearchPeriod: 10000,
+              })
+            }
+          >
+            Use 300 daily and 10,000 per 31 days
+          </button>
+          <p className="hint">
+            Check your plan before saving. This preset only changes local limits
+            and search mode.
+          </p>
+          {v.JSearchExpanded && (
+            <>
+              <p>
+                At 300 credits, JobForge targets 50 for local postings today,
+                100 for US postings today and 150 for history. Unused credits
+                move to other active searches. A typed location limits all
+                searches to that area.
+              </p>
+              <Fields
+                v={v}
+                set={set}
+                fields="JSearchTopics:Additional IT searches (one per line, up to 12):area"
+              />
+              <p>
+                Leave Search jobs empty to rotate these topics and your default
+                keywords. Enter a keyword to search only that term.
+              </p>
+            </>
+          )}
+        </div>
+      )}
       <Fields
         v={v}
         set={set}
@@ -1688,11 +1742,13 @@ function SearchProvider({
           name +
           "Daily:Daily limit:number|" +
           name +
-          "Period:31-day limit:number|" +
+          "Period:31-day limit:number" +
           (name === "JSearch"
-            ? "JSearchPages:JSearch pages per refresh:select:" +
-              Array.from({ length: 20 }, (_, i) => i + 1).join(",")
-            : "AdzunaPageSize:Adzuna results per request (1–500):number" +
+            ? v.JSearchExpanded
+              ? ""
+              : "|JSearchPages:JSearch pages per refresh:select:" +
+                Array.from({ length: 20 }, (_, i) => i + 1).join(",")
+            : "|AdzunaPageSize:Adzuna results per request (1–500):number" +
               (v.singleApiRequest
                 ? ""
                 : "|AdzunaPages:Adzuna pages per refresh:select:1,2,3,4,5"))
@@ -1718,7 +1774,7 @@ function SearchProvider({
           View {name} plans and limits ↗
         </a>
       </p>
-      {name === "JSearch" && (
+      {name === "JSearch" && !v.JSearchExpanded && (
         <>
           <label className="check">
             <input
@@ -2420,12 +2476,12 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
                 set({ ...v, singleApiRequest: e.target.checked })
               }
             />
-            {v.JSearchRecentFirst
+            {v.JSearchRecentFirst || v.JSearchExpanded
               ? "One Adzuna request per refresh"
               : "One request per API per refresh"}
           </label>
           <p>
-            {v.JSearchRecentFirst
+            {v.JSearchRecentFirst || v.JSearchExpanded
               ? "JSearch uses its own daily and historical batches. When checked, Adzuna returns one page."
               : "When checked, JSearch bundles pages and Adzuna returns one page."}
             Uncheck to follow additional pages in separate requests. This

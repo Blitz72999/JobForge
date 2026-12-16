@@ -58,6 +58,11 @@ class Settings(Input):
     locationAsked: bool = False
     apiLocation: str = Field("", max_length=150)
     singleApiRequest: bool = True
+    JSearchExpanded: bool = False
+    JSearchTopics: str = Field(
+        "cybersecurity\nIT operations\nIT service desk\nnetwork engineer\npenetration tester\nsecurity engineer\nsecurity operations analyst\nsystems administrator",
+        max_length=2000,
+    )
     JSearchRecentFirst: bool = True
     JSearchHistoryReserve: int = Field(0, ge=0, le=20)
     JSearchPages: int = Field(5, ge=1, le=20)
@@ -96,6 +101,9 @@ class Settings(Input):
             or not sum(self.weights.values())
         ):
             raise ValueError("Invalid weights")
+        topics = [x for x in self.JSearchTopics.splitlines() if x.strip()]
+        if len(topics) > 12 or any(len(x) > 150 for x in topics):
+            raise ValueError("Use up to 12 JSearch topics of 150 characters each")
         if self.homeState and self.homeState not in STATE_NAMES:
             raise ValueError("Choose a US state")
         if len(self.boards.splitlines()) > 20:
@@ -271,9 +279,53 @@ def same(a, b):
     )
 
 
+class JobIndex:
+    """Narrow candidates to rows that could satisfy same(), preserving their order."""
+
+    def __init__(self, records):
+        self.buckets = {}
+        self.size = 0
+        for row in records:
+            self.append(row)
+
+    @staticmethod
+    def keys(j):
+        company = key(j["company"])
+        if j["url"]:
+            yield ("url", j["url"])
+            yield ("path", company, j["url"].split("?")[0].rstrip("/").lower())
+        if j["requisition"]:
+            yield ("id", company, key(j["requisition"]))
+        yield ("role", company, key(j["title"]), key(j["location"]))
+
+    @staticmethod
+    def group(j):
+        return j["source"].split(" · ")[0] if j["requisition"] else None
+
+    def append(self, row):
+        group = self.group(row.body)
+        for k in self.keys(row.body):
+            self.buckets.setdefault(k, {}).setdefault(group, []).append((self.size, row))
+        self.size += 1
+
+    def candidates(self, j):
+        group = self.group(j)
+        found = {}
+        for k in self.keys(j):
+            for other, records in self.buckets.get(k, {}).items():
+                # With two IDs, same() only falls back to title/location across
+                # different sources. Exact URLs and matching IDs are separate keys.
+                if group is not None and other is not None:
+                    if k[0] == "path" or (k[0] == "role" and (group == other or not j["location"])):
+                        continue
+                found.update(records)
+        return (found[i] for i in sorted(found))
+
+
 def ingest(db, job, existing=None):
     j = job.model_dump()
-    for other in existing if existing is not None else rows(db, "job"):
+    candidates = existing.candidates(j) if isinstance(existing, JobIndex) else existing
+    for other in candidates if candidates is not None else rows(db, "job"):
         if same(j, other.body):
             return other, False
     row = add(

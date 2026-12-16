@@ -1,3 +1,4 @@
+import { SearchCredits } from "./SearchCredits";
 import { inState, stateOptions } from "./usLocation";
 import { PostingAge } from "./PostingAge";
 import { useEffect, useState, useMemo } from "react";
@@ -287,6 +288,9 @@ export function SearchPortal({
         )}
         {enabled.length > 0 && (
           <div className="apiScope">
+            {enabled.includes("JSearch") && (
+              <SearchCredits settings={state.settings} busy={loading} />
+            )}
             <div className="toolbar">
               <label>
                 Search area
@@ -334,12 +338,19 @@ export function SearchPortal({
               Refresh feeds also queries {enabled.join(" and ")} for “
               {f.q.trim() || state.settings.apiQuery}”. Refresh continues each
               saved search.{" "}
-              {enabled.includes("JSearch") && state.settings.JSearchRecentFirst
-                ? "JSearch checks today’s jobs in batches of up to five pages, then uses remaining credits for one history request. "
-                : state.settings.singleApiRequest
-                  ? "One request per enabled API. "
-                  : "Automatic pagination is on. "}
+              {enabled.includes("JSearch") && state.settings.JSearchExpanded
+                ? "Expanded JSearch can use the full remaining daily budget in one refresh. " +
+                  (f.q.trim()
+                    ? "Only your typed keyword will be used. "
+                    : "Saved IT topics are included. ")
+                : enabled.includes("JSearch") &&
+                    state.settings.JSearchRecentFirst
+                  ? "JSearch checks today’s jobs in batches of up to five pages, then uses remaining credits for one history request. "
+                  : state.settings.singleApiRequest
+                    ? "One request per enabled API. "
+                    : "Automatic pagination is on. "}
               {enabled.includes("JSearch") &&
+                !state.settings.JSearchExpanded &&
                 `JSearch requests up to ${state.settings.JSearchPages * 10} jobs using up to ${state.settings.JSearchPages} credits. `}
               {enabled.includes("Adzuna") &&
                 (state.settings.singleApiRequest
