@@ -2,13 +2,13 @@
 
 import hashlib
 import json
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from threading import Lock
 from urllib.parse import unquote_plus, urlsplit
 
 import httpx
 import keyring
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from .db import Record, Session, add, latest
 from .feeds import IncompleteSearch, plain
@@ -49,6 +49,38 @@ def usage(db, name):
     return dict(today=history.get(date.today().isoformat(), 0), period=sum(history.values()))
 
 
+def week_usage(history):
+    start = (date.today() - timedelta(days=6)).isoformat()
+    return sum(n for day, n in history.items() if day >= start)
+
+
+def trial_usage(db):
+    # Each Adzuna reservation has always created one record per call. Count
+    # even expired reservations, since the activation trial does not renew.
+    return db.scalar(select(func.count()).where(Record.kind == "usage_Adzuna"))
+
+
+def check_adzuna(db, s, history):
+    if s["AdzunaPlan"] == "Free" and trial_usage(db) >= 25:
+        raise SourceError("Adzuna trial limit reached (25 total calls)")
+    if week_usage(history) >= s["AdzunaWeek"]:
+        raise SourceError("7-day request limit reached")
+    # Check the timestamp of the Nth last call, including tests and other
+    # refreshes, so restarting the app cannot reset a minute's allowance.
+    limit = s["AdzunaMinute"]
+    if not limit:
+        raise SourceError("Adzuna requests paused")
+    oldest = db.scalar(
+        select(Record.stamp)
+        .where(Record.kind == "usage_Adzuna")
+        .order_by(Record.id.desc())
+        .offset(limit - 1)
+        .limit(1)
+    )
+    if oldest and datetime.fromisoformat(oldest) > datetime.now(UTC) - timedelta(minutes=1):
+        raise SourceError("Adzuna minute limit reached. Resume in a minute.")
+
+
 def reserve(name, s, requested=1):
     # Persist before transmission, including failures that might be billable.
     with lock, Session.begin() as db:
@@ -58,6 +90,8 @@ def reserve(name, s, requested=1):
             raise SourceError("Daily request limit reached")
         if sum(history.values()) >= s[name + "Period"]:
             raise SourceError("31-day request limit reached")
+        if name == "Adzuna":
+            check_adzuna(db, s, history)
         units = min(
             requested,
             s[name + "Daily"] - history.get(day, 0),
@@ -75,7 +109,7 @@ def query_plan(name, s, keyword, location, nationwide=False, restart=False):
     place = "" if nationwide else (location.strip() or home or s["apiLocation"])
     automatic = bool(home and not location.strip() and not nationwide)
     size = s["AdzunaPageSize"] if name == "Adzuna" else 0
-    daily = name == "JSearch" and s["JSearchRecentFirst"]
+    daily = s[name + "RecentFirst"]
     day = date.today().isoformat()
     with Session() as db:
         while True:
@@ -85,7 +119,13 @@ def query_plan(name, s, keyword, location, nationwide=False, restart=False):
             saved = latest(db, key + "_today") if daily and not restart else {}
             recent = saved if saved.get("day") == day else {}
             # A history reserve can finish local history ahead of today's results.
-            if automatic and place and progress.get("done") and not recent.get("cursor"):
+            if (
+                automatic
+                and place
+                and progress.get("done")
+                and not recent.get("cursor")
+                and not (name == "Adzuna" and daily and available(recent))
+            ):
                 place = ""
                 continue
             break
@@ -107,11 +147,14 @@ def plan_hint(name, plan):
                 return "paused"
             if scope.get("done"):
                 return complete
+            if name == "Adzuna" and scope.get("page"):
+                return f"page {scope['page']}"
             return "continue" if scope.get("cursor") else initial
 
         today = status(recent, "checked", "new search")
         history = status(plan, "complete", "first batch")
-        return f"{label} · Today {today} · History {history}"
+        interval = "Past day" if name == "Adzuna" else "Today"
+        return f"{label} · {interval} {today} · History {history}"
     if plan.get("paused"):
         return f"{label} · continuation paused. Restart this search or choose another scope."
     if plan.get("done"):
@@ -208,12 +251,12 @@ def available(plan):
     return not (plan.get("paused") or plan.get("done"))
 
 
-def recent_first(s, plan):
-    """Run today's batches and one all-dates continuation inside a shared page budget."""
+def recent_first(s, plan, name="JSearch"):
+    """Split a refresh between recent postings and all-dates history."""
     with Session() as db:
-        used = usage(db, "JSearch")
+        used = usage(db, name)
     remaining = min(
-        s["JSearchPages"], s["JSearchDaily"] - used["today"], s["JSearchPeriod"] - used["period"]
+        s[name + "Pages"], s[name + "Daily"] - used["today"], s[name + "Period"] - used["period"]
     )
     recent = plan["recent"]
     if not available(recent) and not available(plan):
@@ -221,10 +264,10 @@ def recent_first(s, plan):
     if remaining <= 0:
         raise SourceError(
             "Daily request limit reached"
-            if used["today"] >= s["JSearchDaily"]
+            if used["today"] >= s[name + "Daily"]
             else "31-day request limit reached"
         )
-    floor = min(s["JSearchHistoryReserve"], remaining) if available(plan) else 0
+    floor = min(s[name + "HistoryReserve"], remaining) if available(plan) else 0
     jobs = {}
     for scope, holdback in [(recent, floor), (plan, 0)]:
         if not available(scope) or remaining <= holdback:
@@ -232,14 +275,16 @@ def recent_first(s, plan):
         is_today = scope is recent
         while remaining > holdback:
             pages = min(5, remaining - holdback) if is_today else remaining
-            options = {**s, "singleApiRequest": True, "JSearchPages": pages}
+            if name == "Adzuna":
+                pages = 1
+            options = {**s, "singleApiRequest": True, name + "Pages": pages}
             # Use the same pagination and loop checks for each request, including
             # the cursor just returned within this refresh.
             step = {**scope, **scope.get("pending", {})}
             for key in ("reserved", "pending", "recent"):
                 step.pop(key, None)
             try:
-                batch, _, more = private_search("JSearch", options, "", "", plan=step)
+                batch, _, more = private_search(name, options, "", "", plan=step)
             except (SourceError, IncompleteSearch) as error:
                 for job in getattr(error, "jobs", []):
                     jobs.setdefault(job.requisition or job.url, job)
@@ -261,28 +306,31 @@ def recent_first(s, plan):
                 plan["pending"] = {}
             for job in batch:
                 jobs.setdefault(job.requisition or job.url, job)
-            if not is_today or not more or step["reserved"] < pages:
+            if (not is_today and name == "JSearch") or not more or step["reserved"] < pages:
                 break
     return list(jobs.values())
 
 
-def batch_report(plan):
+def batch_report(plan, name="JSearch"):
     recent = plan["recent"]
     calls = recent.get("calls", 0) + plan.get("calls", 0)
     label = plan["place"] or "United States"
     message = f"{label} · {calls} request{'s' if calls != 1 else ''} · credits reserved for today’s jobs {recent.get('spent', 0)}, history {plan.get('spent', 0)}"
-    for title, scope in (("Today", recent), ("History", plan)):
+    if name == "Adzuna":
+        message = f"{label} · {calls} requests · past day {recent.get('spent', 0)} · history {plan.get('spent', 0)}"
+    for title, scope in (("Today" if name == "JSearch" else "Past day", recent), ("History", plan)):
         progress = scope.get("pending", scope)
         if progress.get("paused"):
             message += f" · {title} paused"
         elif progress.get("done"):
             message += f" · {title} complete"
-        elif progress.get("cursor"):
+        elif progress.get("cursor") or progress.get("page"):
             message += f" · {title} has more"
     if (
         plan["local"]
         and plan.get("pending", plan).get("done")
         and not recent.get("pending", recent).get("cursor")
+        and (name == "JSearch" or not available(recent.get("pending", recent)))
     ):
         message += " · US next"
     return message
@@ -317,6 +365,8 @@ def private_page(name, s, keyword, location, values, page, cursor, units, *, tod
             "what": term,
             "results_per_page": s["AdzunaPageSize"],
         }
+        if today:
+            params.update(max_days_old=1, sort_by="date", sort_dir="down")
         if city:
             params["where"] = city
     try:

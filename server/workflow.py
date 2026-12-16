@@ -160,15 +160,15 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
         plan = None
         expanded = None
         try:
-            if line == "JSearch" and s["JSearchExpanded"]:
-                expanded = ExpandedSearch(s, keyword, location, nationwide, restart)
+            if metered and s[line + "Expanded"]:
+                expanded = ExpandedSearch(s, keyword, location, nationwide, restart, line)
                 jobs = expanded.run()
                 detail = " · " + expanded.report()
-                errors.extend("JSearch · " + e for e in expanded.errors)
+                errors.extend(line + " · " + e for e in expanded.errors)
             elif metered:
                 plan = query_plan(line, s, keyword, location, nationwide, restart)
                 if "recent" in plan:
-                    jobs = recent_first(s, plan)
+                    jobs = recent_first(s, plan, line)
                 else:
                     if plan.get("done") or plan.get("paused"):
                         reports.append(line + " · " + plan_hint(line, plan))
@@ -222,7 +222,7 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
             if plan:
                 save_progress(db, plan)
                 if "recent" in plan:
-                    detail = " · " + batch_report(plan)
+                    detail = " · " + batch_report(plan, line)
                 else:
                     detail = " · " + plan_hint(line, plan) + detail
                     if plan.get("pending", {}).get("done"):

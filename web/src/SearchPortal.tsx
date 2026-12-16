@@ -289,9 +289,14 @@ export function SearchPortal({
         )}
         {enabled.length > 0 && (
           <div className="apiScope">
-            {enabled.includes("JSearch") && (
-              <SearchCredits settings={state.settings} busy={loading} />
-            )}
+            {enabled.map((name) => (
+              <SearchCredits
+                key={name}
+                name={name}
+                settings={state.settings}
+                busy={loading}
+              />
+            ))}
             <div className="toolbar">
               <label>
                 Search area
@@ -347,16 +352,21 @@ export function SearchPortal({
                 : enabled.includes("JSearch") &&
                     state.settings.JSearchRecentFirst
                   ? "JSearch checks today’s jobs in batches of up to five pages, then uses remaining credits for one history request. "
-                  : state.settings.singleApiRequest
-                    ? "One request per enabled API. "
-                    : "Automatic pagination is on. "}
+                  : ""}
               {enabled.includes("JSearch") &&
                 !state.settings.JSearchExpanded &&
                 `JSearch requests up to ${state.settings.JSearchPages * 10} jobs using up to ${state.settings.JSearchPages} credits. `}
               {enabled.includes("Adzuna") &&
-                (state.settings.singleApiRequest
-                  ? `Adzuna requests ${state.settings.AdzunaPageSize} results. `
-                  : `Adzuna requests ${state.settings.AdzunaPageSize} results per page with a page limit of ${state.settings.AdzunaPages}. `)}
+                (state.settings.AdzunaExpanded
+                  ? "Expanded Adzuna can use today’s remaining budget on recent and older postings. " +
+                    (f.q.trim()
+                      ? "Only your typed keyword will be used. "
+                      : "Saved IT topics are included. ")
+                  : state.settings.AdzunaRecentFirst
+                    ? `Adzuna checks the past day first and requests up to ${state.settings.AdzunaPages} pages including history. `
+                    : state.settings.singleApiRequest
+                      ? `Adzuna requests ${state.settings.AdzunaPageSize} results. `
+                      : `Adzuna requests ${state.settings.AdzunaPageSize} results per page with a page limit of ${state.settings.AdzunaPages}. `)}
               Usage limits apply.
             </p>
           </div>

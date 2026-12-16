@@ -321,8 +321,8 @@ def progress():
 
 
 @app.get("/api/search/budget")
-def search_budget(db=DB):
-    return expanded.budget(db, settings(db))
+def search_budget(name: Literal["JSearch", "Adzuna"] = "JSearch", db=DB):
+    return expanded.budget(db, settings(db), name)
 
 
 @app.get("/api/search/next")
@@ -331,8 +331,8 @@ def next_search(
 ):
     s = settings(db)
     return {
-        name: expanded.hint(s, keyword, location, nationwide)
-        if name == "JSearch" and s["JSearchExpanded"]
+        name: expanded.hint(s, keyword, location, nationwide, name)
+        if s[name + "Expanded"]
         else plan_hint(name, query_plan(name, s, keyword, location, nationwide))
         for name in ("JSearch", "Adzuna")
         if s[name]

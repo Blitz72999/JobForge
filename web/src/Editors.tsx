@@ -1738,6 +1738,122 @@ function JSearchLimits({ v, set }: Form) {
   );
 }
 
+const adzunaFields = [
+  ["AdzunaDaily", "daily budget"],
+  ["AdzunaPeriod", "31-day limit"],
+  ["AdzunaWeek", "7-day limit"],
+  ["AdzunaMinute", "per-minute limit"],
+] as const;
+function validAdzuna(v: Data) {
+  return adzunaFields.every(([key]) => validLimit(v[key]));
+}
+function AdzunaLimits({ v, set }: Form) {
+  const mode = v.AdzunaPlan;
+  const editable = mode === "Custom" || mode === "Pro";
+  const options = {
+    Free: "5 daily\n25 trial calls total",
+    Access: "160 daily\n5,000 per 31 days",
+    Pro: "Use your Pro limits",
+    Custom: "Set request limits",
+  };
+  function choose(next: string) {
+    if (next === mode) {
+      if (next === "Access" || next === "Pro")
+        set({ ...v, AdzunaExpanded: true });
+      return;
+    }
+    const updated: Data = { ...v, AdzunaPlan: next };
+    if (editable && validAdzuna(v))
+      updated["Adzuna" + mode + "Limits"] = adzunaFields.map(([key]) => v[key]);
+    const values =
+      next === "Free"
+        ? [5, 25, 25, 5]
+        : next === "Access"
+          ? [160, 5000, 2000, 50]
+          : (updated["Adzuna" + next + "Limits"] ??
+            (next === "Pro" ? [0, 0, 0, 0] : [5, 180, 2000, 50]));
+    adzunaFields.forEach(([key], i) => {
+      updated[key] = values[i];
+    });
+    updated.AdzunaExpanded =
+      next === "Access" ||
+      next === "Pro" ||
+      (next === "Custom" && v.AdzunaExpanded);
+    if (next === "Free") updated.AdzunaRecentFirst = false;
+    set(updated);
+  }
+  return (
+    <div className="jsearchLimits">
+      <h3>Adzuna request limits</h3>
+      <div
+        className="budgetChoices"
+        role="group"
+        aria-label="Adzuna request limits"
+      >
+        {Object.entries(options).map(([name, desc]) => (
+          <button
+            key={name}
+            type="button"
+            aria-pressed={name === mode}
+            onClick={() => choose(name)}
+          >
+            <b>
+              {name === "Access"
+                ? "API Access · £8"
+                : name === "Pro"
+                  ? "Pro · £30"
+                  : name}
+              {mode === name && <Check size={16} aria-hidden="true" />}
+            </b>
+            <span>{desc}</span>
+          </button>
+        ))}
+      </div>
+      {editable && (
+        <div className="fields">
+          {adzunaFields.map(([key, label]) => (
+            <label key={key}>
+              Adzuna {label}
+              <input
+                type="number"
+                min="0"
+                max={Number.MAX_SAFE_INTEGER}
+                step="1"
+                value={v[key]}
+                aria-invalid={!validLimit(v[key])}
+                onChange={(e) =>
+                  set({
+                    ...v,
+                    [key]: e.target.value === "" ? "" : Number(e.target.value),
+                  })
+                }
+              />
+            </label>
+          ))}
+        </div>
+      )}
+      {!validAdzuna(v) ? (
+        <p role="alert">Enter whole numbers of requests, zero or higher.</p>
+      ) : (
+        <p className="hint">
+          {mode === "Free"
+            ? "For pending activation. Counts all Adzuna calls recorded in this workspace, including connection tests. The 25 calls do not reset."
+            : mode === "Access"
+              ? "Paced at 160 of 500 daily requests, up to 4,960 in 31 days. Limits also apply at 50 per minute and 2,000 per week."
+              : (mode === "Pro"
+                  ? "Enter all four limits from your Adzuna Pro account. "
+                  : "") +
+                (adzunaFields.some(([key]) => !v[key])
+                  ? "Adzuna is paused while any limit is zero."
+                  : "Expanded search paces requests across 31 days.")}{" "}
+          Save settings to apply. Changing buttons keeps usage and does not
+          change your subscription.
+        </p>
+      )}
+    </div>
+  );
+}
+
 function SearchProvider({
   name,
   v,
@@ -1789,69 +1905,107 @@ function SearchProvider({
         {name === "JSearch" ? "credits reserved" : "requests"} today ·{" "}
         {info?.period ?? 0} in 31 days
       </p>
-      {name === "JSearch" && (
-        <>
-          <JSearchLimits v={v} set={set} />
-          <div className="expandedPlan">
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={v.JSearchExpanded}
-                onChange={(e) =>
-                  set({ ...v, JSearchExpanded: e.target.checked })
-                }
-              />
-              Expanded JSearch
-            </label>
+      {name === "JSearch" ? (
+        <JSearchLimits v={v} set={set} />
+      ) : (
+        <AdzunaLimits v={v} set={set} />
+      )}
+      <div className="expandedPlan">
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={v[name + "Expanded"]}
+            onChange={(e) =>
+              set({ ...v, [name + "Expanded"]: e.target.checked })
+            }
+          />
+          Expanded {name}
+        </label>
+        <p>
+          {name === "JSearch"
+            ? "Search multiple IT specialties in batches of up to 20 pages."
+            : "Rotate IT specialties one page per request. A full £8 plan refresh takes at least three minutes."}{" "}
+          A refresh can use the entire daily budget, including scheduled runs.
+        </p>
+        {v[name + "Expanded"] && (
+          <>
             <p>
-              Search multiple IT specialties and continue in batches of up to 20
-              pages. A refresh can use the entire daily budget, including
-              scheduled runs.
+              JobForge targets half the available budget for{" "}
+              {name === "JSearch"
+                ? "today’s postings"
+                : "postings from the past day"}{" "}
+              and half for history. Unused requests move to active searches. A
+              typed location limits all searches to that area.
             </p>
-            {v.JSearchExpanded && (
-              <>
-                <p>
-                  JobForge targets half the available budget for today’s
-                  postings and half for history. Unused credits move to active
-                  searches. A typed location limits all searches to that area.
-                </p>
-                <Fields
-                  v={v}
-                  set={set}
-                  fields="JSearchTopics:Additional IT searches (one per line, up to 12):area"
+            <Fields
+              v={v}
+              set={set}
+              fields={
+                name +
+                "Topics:" +
+                (name === "JSearch"
+                  ? "Additional IT searches"
+                  : "Adzuna IT searches") +
+                " (one per line, up to 12):area"
+              }
+            />
+            <p>
+              Leave Search jobs empty to rotate these topics and your default
+              keywords. Enter a keyword to search only that term.
+            </p>
+          </>
+        )}
+      </div>
+      {name === "Adzuna" && (
+        <>
+          <Fields
+            v={v}
+            set={set}
+            fields="AdzunaPageSize:Adzuna results per request (1–500):number"
+          />
+          {!v.AdzunaExpanded && (
+            <>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={v.AdzunaRecentFirst}
+                  onChange={(e) =>
+                    set({ ...v, AdzunaRecentFirst: e.target.checked })
+                  }
                 />
-                <p>
-                  Leave Search jobs empty to rotate these topics and your
-                  default keywords. Enter a keyword to search only that term.
-                </p>
-              </>
-            )}
-          </div>
+                Prioritize Adzuna postings from the past day
+              </label>
+              {v.AdzunaRecentFirst && (
+                <>
+                  <p>
+                    Recent pages restart daily. Keep some requests for older
+                    results even when there are many new listings.
+                  </p>
+                  <Fields
+                    v={v}
+                    set={set}
+                    fields="AdzunaHistoryReserve:Adzuna requests to reserve for history per refresh (0–20):number"
+                  />
+                </>
+              )}
+            </>
+          )}
         </>
       )}
-      {name === "JSearch" ? (
-        !v.JSearchExpanded && (
+      {!v[name + "Expanded"] &&
+        (name === "JSearch" || v.AdzunaRecentFirst || !v.singleApiRequest) && (
           <Fields
             v={v}
             set={set}
             fields={
-              "JSearchPages:JSearch pages per refresh:select:" +
+              name +
+              "Pages:" +
+              name +
+              " pages per refresh:select:" +
               Array.from({ length: 20 }, (_, i) => i + 1).join(",")
             }
           />
-        )
-      ) : (
-        <Fields
-          v={v}
-          set={set}
-          fields={
-            "AdzunaDaily:Daily limit:number|AdzunaPeriod:31-day limit:number|AdzunaPageSize:Adzuna results per request (1–500):number" +
-            (v.singleApiRequest
-              ? ""
-              : "|AdzunaPages:Adzuna pages per refresh:select:1,2,3,4,5")
-          }
-        />
-      )}
+        )}
       <p>
         {name === "JSearch"
           ? "Each page contains up to 10 jobs and costs one credit. JobForge reserves the requested credits before sending, including failed or short responses. Your remaining limits can reduce the batch."
@@ -2202,7 +2356,9 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
       disabled={
         page === "Job Source Settings" &&
         !hosted &&
-        (!validLimit(v.JSearchDaily) || !validLimit(v.JSearchPeriod))
+        (!validLimit(v.JSearchDaily) ||
+          !validLimit(v.JSearchPeriod) ||
+          !validAdzuna(v))
       }
       onClick={() => run(() => request("settings", v), "Settings saved")}
     >
@@ -2571,25 +2727,28 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
             />
             Also include enabled private APIs in automatic refreshes
           </label>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={v.singleApiRequest}
-              onChange={(e) =>
-                set({ ...v, singleApiRequest: e.target.checked })
-              }
-            />
-            {v.JSearchRecentFirst || v.JSearchExpanded
-              ? "One Adzuna request per refresh"
-              : "One request per API per refresh"}
-          </label>
+          {(!(v.AdzunaExpanded || v.AdzunaRecentFirst) ||
+            !(v.JSearchExpanded || v.JSearchRecentFirst)) && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={v.singleApiRequest}
+                onChange={(e) =>
+                  set({ ...v, singleApiRequest: e.target.checked })
+                }
+              />
+              {v.JSearchRecentFirst || v.JSearchExpanded
+                ? "One Adzuna request per refresh"
+                : v.AdzunaRecentFirst || v.AdzunaExpanded
+                  ? "One JSearch request per refresh"
+                  : "One request per API per refresh"}
+            </label>
+          )}
           <p>
-            {v.JSearchRecentFirst || v.JSearchExpanded
-              ? "JSearch uses its own daily and historical batches. When checked, Adzuna returns one page."
-              : "When checked, JSearch bundles pages and Adzuna returns one page."}
-            Uncheck to follow additional pages in separate requests. This
-            applies to manual and scheduled refreshes. Tests use one page. Set
-            either usage limit to zero to pause a provider.
+            Expanded searches and recent-first searches use their own page
+            budgets. For standard searches, uncheck the single-request option to
+            follow additional pages. Tests use one request and leave saved
+            positions unchanged.
           </p>
         </section>
         {!state.preview &&

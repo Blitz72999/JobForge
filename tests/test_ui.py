@@ -1,6 +1,7 @@
 """Headless end-to-end workflow using a disposable database and a fixture job."""
 
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -540,4 +541,70 @@ def test_job_picker_and_document_history(url):
         click("Use a general answer")
         expect(page.locator(".selectedPosting")).to_contain_text("General answer")
         assert not errors
+        b.close()
+
+
+def test_adzuna_plans_and_dashboard(url):
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=shutil.which("chromium"))
+        page = b.new_page()
+        page.set_default_timeout(6000)
+
+        def desktop(route):
+            result = route.fetch()
+            route.fulfill(response=result, json={**result.json(), "preview": False})
+
+        page.route("**/api/state", desktop)
+        page.goto(url)
+        sources = page.get_by_text("Job Source Settings", exact=True)
+        sources.click()
+        group = page.get_by_role("group", name="Adzuna request limits")
+        paid = group.get_by_role("button", name="API Access")
+        pro = group.get_by_role("button", name="Pro ·")
+        free = group.get_by_role("button", name="Free")
+        custom = group.get_by_role("button", name="Custom")
+        save = page.get_by_text("Save settings", exact=True).last
+        daily = page.get_by_label("Adzuna daily budget")
+        expect(custom).to_have_attribute("aria-pressed", "true")
+        daily.fill("12")
+        pro.click()
+        expect(daily).to_have_value("0")
+        daily.fill("-1")
+        expect(save).to_be_disabled()
+        daily.fill("350")
+        page.get_by_label("Adzuna 31-day limit").fill("12000")
+        page.get_by_label("Adzuna 7-day limit").fill("3000")
+        page.get_by_label("Adzuna per-minute limit").fill("80")
+        free.click()
+        expect(page.get_by_label("Expanded Adzuna")).not_to_be_checked()
+        expect(daily).to_have_count(0)
+        paid.click()
+        expect(page.get_by_label("Expanded Adzuna")).to_be_checked()
+        expect(page.get_by_label("Expanded JSearch")).not_to_be_checked()
+        expect(page.get_by_label("Include Adzuna in private searches")).not_to_be_checked()
+        expect(page.get_by_label("Adzuna IT searches")).to_have_value(re.compile("cybersecurity"))
+        page.get_by_label("Include Adzuna in private searches").check()
+        save.click()
+        page.get_by_text("Settings saved", exact=True).wait_for()
+        page.reload()
+        panel = page.get_by_role("region", name="Adzuna requests")
+        for amount in ["160", "5,000", "4,960"]:
+            expect(panel.get_by_text(amount, exact=True)).to_be_visible()
+        page.get_by_text("Private Jobs", exact=True).first.click()
+        expect(panel).to_be_visible()
+        expect(page.get_by_text("Expanded Adzuna can use", exact=False)).to_be_visible()
+        sources.click()
+        expect(paid).to_have_attribute("aria-pressed", "true")
+        pro.click()
+        expect(daily).to_have_value("350")
+        expect(page.get_by_label("Adzuna per-minute limit")).to_have_value("80")
+        custom.click()
+        expect(daily).to_have_value("12")
+        page.get_by_label("Expanded Adzuna").uncheck()
+        page.get_by_label("Prioritize Adzuna postings").check()
+        page.get_by_label("Adzuna pages per refresh").select_option("20")
+        page.get_by_label("Adzuna requests to reserve").fill("4")
+        for width in [1280, 390, 320]:
+            page.set_viewport_size({"width": width, "height": 860})
+            assert page.evaluate("document.documentElement.scrollWidth") <= width
         b.close()

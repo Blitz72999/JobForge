@@ -50,6 +50,10 @@ OLD_BOARDS = {key for key in BOARD_NAMES if key.startswith("Greenhouse ")}
 CreditLimit = Annotated[int, Field(ge=0, le=2**53 - 1)]
 
 
+IT_TOPICS = "cybersecurity\nIT operations\nIT service desk\nnetwork engineer\npenetration tester\nsecurity engineer\nsecurity operations analyst\nsystems administrator"
+AdzunaLimits = tuple[CreditLimit, CreditLimit, CreditLimit, CreditLimit]
+
+
 class Settings(Input):
     pausedFeeds: list[Literal["Greenhouse", "Lever", "Ashby", "SmartRecruiters", "USAJOBS"]] = (
         Field(default_factory=list)
@@ -63,20 +67,26 @@ class Settings(Input):
     apiLocation: str = Field("", max_length=150)
     singleApiRequest: bool = True
     JSearchExpanded: bool = False
-    JSearchTopics: str = Field(
-        "cybersecurity\nIT operations\nIT service desk\nnetwork engineer\npenetration tester\nsecurity engineer\nsecurity operations analyst\nsystems administrator",
-        max_length=2000,
-    )
+    JSearchTopics: str = Field(IT_TOPICS, max_length=2000)
+    AdzunaTopics: str = Field(IT_TOPICS, max_length=2000)
+    AdzunaExpanded: bool = False
+    AdzunaRecentFirst: bool = False
+    AdzunaHistoryReserve: int = Field(0, ge=0, le=20)
     JSearchRecentFirst: bool = True
     JSearchHistoryReserve: int = Field(0, ge=0, le=20)
     JSearchPages: int = Field(5, ge=1, le=20)
     AdzunaPageSize: int = Field(50, ge=1, le=500)
-    AdzunaPages: int = Field(5, ge=1, le=5)
+    AdzunaPages: int = Field(5, ge=1, le=20)
     JSearchDaily: CreditLimit = 5
     JSearchPeriod: CreditLimit = 180
     JSearchCustomLimits: tuple[CreditLimit, CreditLimit] | None = None
-    AdzunaDaily: int = Field(5, ge=0, le=10000)
-    AdzunaPeriod: int = Field(180, ge=0, le=100000)
+    AdzunaPlan: Literal["Free", "Access", "Pro", "Custom"] = "Custom"
+    AdzunaDaily: CreditLimit = 5
+    AdzunaPeriod: CreditLimit = 180
+    AdzunaWeek: CreditLimit = 2000
+    AdzunaMinute: CreditLimit = 50
+    AdzunaCustomLimits: AdzunaLimits | None = None
+    AdzunaProLimits: AdzunaLimits | None = None
     autoFeeds: bool = True
     roles: str = ROLES
     base: str = "Peekskill, NY"
@@ -106,9 +116,14 @@ class Settings(Input):
             or not sum(self.weights.values())
         ):
             raise ValueError("Invalid weights")
-        topics = [x for x in self.JSearchTopics.splitlines() if x.strip()]
-        if len(topics) > 12 or any(len(x) > 150 for x in topics):
-            raise ValueError("Use up to 12 JSearch topics of 150 characters each")
+        for name in ("JSearch", "Adzuna"):
+            topics = [x for x in getattr(self, name + "Topics").splitlines() if x.strip()]
+            if len(topics) > 12 or any(len(x) > 150 for x in topics):
+                raise ValueError(f"Use up to 12 {name} topics of 150 characters each")
+        if self.AdzunaPlan in {"Free", "Access"}:
+            trial = self.AdzunaPlan == "Free"
+            self.AdzunaDaily, self.AdzunaPeriod = (5, 25) if trial else (160, 5000)
+            self.AdzunaWeek, self.AdzunaMinute = (25, 5) if trial else (2000, 50)
         if self.homeState and self.homeState not in STATE_NAMES:
             raise ValueError("Choose a US state")
         if len(self.boards.splitlines()) > 20:

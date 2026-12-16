@@ -473,12 +473,17 @@ export function Overview({
           },
         )}
       </div>
-      {!hosted && state.settings.JSearch && (
-        <SearchCredits
-          settings={state.settings}
-          manage={() => go("Job Source Settings")}
-        />
-      )}
+      {!hosted &&
+        ["JSearch", "Adzuna"]
+          .filter((name) => state.settings[name])
+          .map((name) => (
+            <SearchCredits
+              key={name}
+              name={name}
+              settings={state.settings}
+              manage={() => go("Job Source Settings")}
+            />
+          ))}
       <div className="charts">
         <section className="card activity">
           <div className="between">

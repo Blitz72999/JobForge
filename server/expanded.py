@@ -1,22 +1,31 @@
-"""Multi-query JSearch discovery using the same credit ledger and cursors as regular searches."""
+"""Multi-query discovery using each provider’s own ledger and saved search positions."""
 
 import time
 from collections import deque
 from datetime import date, timedelta
 
-from .aggregators import SourceError, available, counts, private_search, query_plan, save_progress
+from .aggregators import (
+    SourceError,
+    available,
+    counts,
+    private_search,
+    query_plan,
+    save_progress,
+    trial_usage,
+    week_usage,
+)
 from .db import Session
 from .feeds import IncompleteSearch
 from .jobs import STATE_NAMES
 
 
-def budget(db, s):
+def budget(db, s, name="JSearch"):
     today = date.today()
-    history = counts(db, "JSearch")
+    history = counts(db, name)
     used = history.get(today.isoformat(), 0)
     total = sum(history.values())
-    cap = s["JSearchPeriod"]
-    daily = s["JSearchDaily"]
+    cap = s[name + "Period"]
+    daily = s[name + "Daily"]
     # For every future rolling window, account for past reservations still
     # inside that window. Find the largest sustainable daily allowance.
     pace = daily
@@ -24,10 +33,19 @@ def budget(db, s):
     for days in range(1, 32):
         pace = min(pace, (cap - past) // days)
         past -= history.get((today - timedelta(days=31 - days)).isoformat(), 0)
-    if not s["JSearchExpanded"]:
+    if not s[name + "Expanded"]:
         pace = daily
     pace = max(1 if daily and cap > total - used else 0, pace)
+    extra = {}
+    if name == "Adzuna":
+        week = week_usage(history)
+        extra["week"] = week
+        pace = min(pace, max(0, s["AdzunaWeek"] - week + used)) if s["AdzunaMinute"] else 0
+        if s["AdzunaPlan"] == "Free":
+            total = max(total, trial_usage(db))
+            pace = min(daily, max(0, cap - total + used))
     return dict(
+        **extra,
         today=used,
         period=total,
         allowance=pace,
@@ -37,11 +55,11 @@ def budget(db, s):
     )
 
 
-def terms(s, keyword):
+def terms(s, keyword, name="JSearch"):
     if keyword.strip():
         return [keyword.strip()]
     unique = {}
-    for term in [s["apiQuery"], *s["JSearchTopics"].splitlines()]:
+    for term in [s["apiQuery"], *s[name + "Topics"].splitlines()]:
         if term.strip():
             unique.setdefault(term.strip().casefold(), term.strip())
     return list(unique.values())
@@ -57,18 +75,25 @@ def areas(s, location, nationwide):
     return [s["apiLocation"]]
 
 
-def hint(s, keyword, location, nationwide):
-    count = len(terms(s, keyword))
+def hint(s, keyword, location, nationwide, name="JSearch"):
+    count = len(terms(s, keyword, name))
     places = " and ".join(place or "United States" for place in areas(s, location, nationwide))
-    return f"{places} · {count} search term{'s' if count != 1 else ''} · up to 20 pages per request"
+    size = (
+        "up to 20 pages per request"
+        if name == "JSearch"
+        else f"{s['AdzunaPageSize']} results requested per page"
+    )
+    return f"{places} · {count} search term{'s' if count != 1 else ''} · {size}"
 
 
 class ExpandedSearch:
-    def __init__(self, s, keyword, location, nationwide, restart):
-        self.settings = {**s, "singleApiRequest": True, "JSearchRecentFirst": True}
+    def __init__(self, s, keyword, location, nationwide, restart, name="JSearch"):
+        self.name = name
+        self.settings = {**s, "singleApiRequest": True, name + "RecentFirst": True}
+        self.interval = 0.21 if name == "JSearch" else 60 / max(1, s["AdzunaMinute"]) + 0.02
         self.day = date.today()
         with Session() as db:
-            self.left = budget(db, s)["remaining"]
+            self.left = budget(db, s, name)["remaining"]
         self.calls = 0
         self.spent = [0, 0, 0]
         self.jobs = {}
@@ -77,14 +102,16 @@ class ExpandedSearch:
         self.stopped = False
         self.groups = [deque(), deque(), deque()]
         self.plans = []
+        self.parents = {}
         # Rotate the starting specialty daily so limited budgets also reach later terms.
-        queries = terms(s, keyword)
+        queries = terms(s, keyword, name)
         offset = self.day.toordinal() % len(queries)
         places = areas(s, location, nationwide)
         for term in queries[offset:] + queries[:offset]:
             for place in places:
-                plan = query_plan("JSearch", self.settings, term, place, not place, restart)
+                plan = query_plan(name, self.settings, term, place, not place, restart)
                 self.plans.append(plan)
+                self.parents[plan["recent"]["key"]] = plan
                 if available(plan["recent"]):
                     self.groups[0 if place else 1].append(plan["recent"])
                 if available(plan):
@@ -100,9 +127,13 @@ class ExpandedSearch:
         # Local today, US today, history. Unused allocations move forward,
         # then back to still-active daily searches when history runs out.
         initial = self.left
-        local = initial // 6 if self.groups[1] else initial // 2
+        recent = initial // 2
+        local = initial // 6 if self.groups[1] else recent
+        if self.name == "Adzuna":
+            # Even a small request allowance should check recent postings first.
+            recent, local = max(1, recent), max(1, local)
         self.consume(0, local)
-        self.consume(1, initial // 2 - self.spent[0])
+        self.consume(1, recent - self.spent[0])
         self.consume(2, self.left)
         self.consume(0, self.left)
         self.consume(1, self.left)
@@ -112,14 +143,14 @@ class ExpandedSearch:
         queue = self.groups[index]
         while queue and allocation > 0 and self.left > 0 and not self.stopped:
             scope = queue.popleft()
-            pages = min(20, allocation, self.left)
+            pages = min(20, allocation, self.left) if self.name == "JSearch" else 1
             step = {**scope, **scope.get("pending", {})}
             if "pending" in scope and not scope["pending"].get("empty"):
                 step.pop("empty", None)
             for key in ("pending", "recent", "reserved"):
                 step.pop(key, None)
             if self.last_call is not None:
-                time.sleep(max(0, 0.21 - (time.monotonic() - self.last_call)))
+                time.sleep(max(0, self.interval - (time.monotonic() - self.last_call)))
             if date.today() != self.day:
                 self.stopped = True
                 self.errors.append("Day changed. Refresh to use the new daily budget.")
@@ -127,7 +158,7 @@ class ExpandedSearch:
             self.last_call = time.monotonic()
             try:
                 batch, _, more = private_search(
-                    "JSearch", {**self.settings, "JSearchPages": pages}, "", "", plan=step
+                    self.name, {**self.settings, self.name + "Pages": pages}, "", "", plan=step
                 )
             except (SourceError, IncompleteSearch) as exc:
                 batch = getattr(exc, "jobs", [])
@@ -147,6 +178,12 @@ class ExpandedSearch:
                 )
             if "pending" in step:
                 scope["pending"] = step["pending"]
+                if index != 2 and self.name == "Adzuna" and not step["pending"].get("paused"):
+                    # A restart may exhaust the available calls on recent pages.
+                    # Clear the old history position only once a new page succeeds.
+                    parent = self.parents[scope["key"]]
+                    if parent["restart"] and "pending" not in parent:
+                        parent["pending"] = {}
                 if more and not batch:
                     scope["pending"]["empty"] = True
                 if index != 2:
@@ -171,6 +208,8 @@ class ExpandedSearch:
             if not any(self.groups)
             else "daily budget used"
         )
+        if self.name == "Adzuna":
+            return f"{self.calls} requests · local past day {local} · US past day {us} · history {history} · {status}"
         return (
             f"{self.calls} requests · {sum(self.spent)} credits reserved · "
             f"local today {local} · US today {us} · history {history} · {status}"

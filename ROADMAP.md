@@ -95,3 +95,7 @@ Tested Free, Pro and Custom selection, restoring a saved custom pair after reloa
 ## Job selection and document history in 1.6.0
 
 Fixture tests exercise direct job actions, independent studio selection, prioritized search, pagination, draft preservation and archived text. The browser stores revisions locally from this version forward. Older browser revisions that were overwritten are unavailable. Native Windows testing and performance with very large revision histories remain open.
+
+## Adzuna discovery in 1.7.0
+
+Tests simulate a paced 160-request day, independent usage, trial exhaustion across older records, rate limits, state and national searches, specialty rotation, daily rollover, history reservations, repeated pages, restart, recovery and the Windows controls in Chromium. Verify native Windows operation and authenticated response sizes, billing periods and live data coverage separately. Pro limits require manual entry. The 25-call activation allowance is treated as a one-time local cap. Usage outside this database cannot be observed.
