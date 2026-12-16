@@ -13,3 +13,5 @@ dist/
 *.pid
 work/
 .ruff_cache/
+
+/JobForge.lnk

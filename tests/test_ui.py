@@ -608,3 +608,48 @@ def test_adzuna_plans_and_dashboard(url):
             page.set_viewport_size({"width": width, "height": 860})
             assert page.evaluate("document.documentElement.scrollWidth") <= width
         b.close()
+
+
+def test_desktop_controls(url):
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=shutil.which("chromium"))
+        page = b.new_page()
+        page.set_default_timeout(5000)
+        page.goto(url)
+        page.get_by_text("Overview", exact=True).first.wait_for()
+        power = page.get_by_role("button", name="Stop JobForge", exact=True)
+        expect(power).to_have_count(0)
+        actions = []
+
+        def state(route):
+            data = route.fetch().json()
+            route.fulfill(json={**data, "preview": False, "desktop": {"startup": not actions}})
+
+        def handle(route):
+            actions.append(route.request.post_data_json)
+            route.fulfill(
+                json={"stopping": True} if route.request.url.endswith("stop") else actions[-1]
+            )
+
+        page.route("**/api/state", state)
+        page.route("**/api/desktop/*", handle)
+        page.reload()
+        page.locator(".local").click()
+        start = page.get_by_label("Start JobForge with Windows")
+        expect(start).to_be_checked()
+        start.uncheck()
+        page.get_by_text("Automatic startup disabled", exact=True).wait_for()
+        expect(start).not_to_be_checked()
+        power.click()
+        modal = page.get_by_role("dialog")
+        modal.get_by_text("Cancel", exact=True).click()
+        assert actions == [{"enabled": False}]
+        for width in (1440, 1024, 390, 320):
+            page.set_viewport_size({"width": width, "height": 850})
+            expect(power).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth") <= width
+        power.click()
+        modal.get_by_role("button", name="Stop JobForge", exact=True).click()
+        page.get_by_text("Shutdown requested", exact=True).wait_for()
+        assert actions == [{"enabled": False}, {}]
+        b.close()

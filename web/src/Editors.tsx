@@ -2303,6 +2303,7 @@ function ActivityLogs({ history }: { history: Data[] }) {
 }
 
 export function Settings({ state, run, page, go }: Context & { page: string }) {
+  const [startupPending, changeStartup] = useState<boolean>();
   const [v, set] = useState(state.settings),
     [models, M] = useState<string[]>([]),
     [token, P] = useState(""),
@@ -2795,6 +2796,41 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
         {save}
       </section>
       <section className="card pane">
+        {!hosted && state.desktop && (
+          <>
+            <h2>Windows startup</h2>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={startupPending ?? !!state.desktop.startup}
+                disabled={
+                  state.desktop.startup === null || startupPending !== undefined
+                }
+                onChange={async (e) => {
+                  const enabled = e.target.checked;
+                  changeStartup(enabled);
+                  await run(
+                    () => request("desktop/startup", { enabled }),
+                    enabled
+                      ? "JobForge will start at sign-in"
+                      : "Automatic startup disabled",
+                  );
+                  changeStartup(undefined);
+                }}
+              />
+              Start JobForge with Windows
+            </label>
+            <p>
+              {state.desktop.startup === null
+                ? "Windows Startup folder unavailable. Check folder permissions."
+                : "Applies immediately. JobForge starts in the system tray when you sign in. Click its icon to open the app, or close this tab to leave scheduled searches running."}
+            </p>
+            <p>
+              Use the power button at the top right or right-click the tray icon
+              to stop JobForge.
+            </p>
+          </>
+        )}
         <h2>Workspace data</h2>
         <p>
           {state.preview

@@ -39,4 +39,25 @@ if (!(Test-Path 'web\dist\index.html')) {
 }
 & $Python -m alembic upgrade head
 Assert-Exit 'Database migration'
-Write-Host 'Setup complete. START_JOBFORGE.bat handles local Ollama setup.'
+$Windowless = Join-Path $PSScriptRoot '.venv\Scripts\pythonw.exe'
+if (!(Test-Path -LiteralPath $Windowless)) { throw 'A Windows Python installation with pythonw.exe is required.' }
+$Shell = New-Object -ComObject WScript.Shell
+function New-JobForgeShortcut([string]$Path, [string]$Arguments) {
+    $Shortcut = $Shell.CreateShortcut($Path)
+    $Shortcut.TargetPath = $Windowless
+    $Shortcut.WorkingDirectory = $PSScriptRoot
+    $Shortcut.Arguments = $Arguments
+    $Shortcut.IconLocation = (Join-Path $PSScriptRoot '.venv\JobForge.ico') + ',0'
+    $Shortcut.Description = 'JobForge personal job search'
+    $Shortcut.Save()
+}
+New-JobForgeShortcut (Join-Path $PSScriptRoot '.venv\JobForge.background.lnk') '-m server.launch --background'
+& $Python -m server.desktop
+Assert-Exit 'Windows startup configuration'
+New-JobForgeShortcut (Join-Path $PSScriptRoot 'JobForge.lnk') '-m server.launch'
+New-JobForgeShortcut (Join-Path ([Environment]::GetFolderPath('Programs')) 'JobForge.lnk') '-m server.launch'
+Write-Host 'Preparing local Ollama. After setup, use JobForge from the Start menu.'
+& $Python -m server.local_setup
+Assert-Exit 'Local model setup'
+New-Item -Path '.venv\desktop-ready' -ItemType File -Force | Out-Null
+Write-Host 'Setup complete. Use the JobForge shortcut for windowless launches.'

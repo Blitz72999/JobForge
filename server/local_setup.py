@@ -23,7 +23,7 @@ def executable():
     return shutil.which("ollama.exe")
 
 
-def start_service():
+def start_service(interactive=True):
     try:
         return ai.models()
     except httpx.ConnectError:
@@ -32,9 +32,12 @@ def start_service():
     env = dict(os.environ, OLLAMA_HOST="127.0.0.1:11434", OLLAMA_NO_CLOUD="1")
     if not exe:
         winget = shutil.which("winget.exe")
-        if winget and input(
-            "Install Ollama with Windows Package Manager? [y/N] "
-        ).lower().strip() in ("y", "yes"):
+        if (
+            interactive
+            and winget
+            and input("Install Ollama with Windows Package Manager? [y/N] ").lower().strip()
+            in ("y", "yes")
+        ):
             subprocess.run(
                 [winget, "install", "--id", "Ollama.Ollama", "--exact", "--source", "winget"],
                 check=True,
@@ -62,16 +65,16 @@ def start_service():
     raise RuntimeError("Ollama did not start")
 
 
-def prepare():
+def prepare(interactive=True):
     with Session() as db:
         selected = settings(db)["model"]
         first = not latest(db, "ollama_setup")
     if not first and not selected:
         return
     model = selected or DEFAULT
-    available = start_service()
+    available = start_service(interactive)
     if model not in available:
-        if not first or model not in ai.PRESETS:
+        if not interactive or not first or model not in ai.PRESETS:
             print("Selected model missing. Check AI Model Settings to install or switch models.")
             return
         size = "4.7" if model == DEFAULT else "1.9"
@@ -88,12 +91,12 @@ def prepare():
     print(f"Local model ready: {model}")
 
 
-def main():
+def main(interactive=True):
     if os.getenv("JOBFORGE_OLLAMA") == "0":
         return
     try:
         migrate()
-        prepare()
+        prepare(interactive)
     except (
         OSError,
         subprocess.SubprocessError,
@@ -108,7 +111,7 @@ def main():
         print(
             "Check space and connectivity. Install Ollama from https://ollama.com/download/windows"
         )
-        print("if needed, then restart JobForge or use AI Model Settings.")
+        print("if needed, then use AI Model Settings or rerun setup.")
 
 
 if __name__ == "__main__":

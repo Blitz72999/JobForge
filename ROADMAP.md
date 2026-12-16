@@ -99,3 +99,7 @@ Fixture tests exercise direct job actions, independent studio selection, priorit
 ## Adzuna discovery in 1.7.0
 
 Tests simulate a paced 160-request day, independent usage, trial exhaustion across older records, rate limits, state and national searches, specialty rotation, daily rollover, history reservations, repeated pages, restart, recovery and the Windows controls in Chromium. Verify native Windows operation and authenticated response sizes, billing periods and live data coverage separately. Pro limits require manual entry. The 25-call activation allowance is treated as a one-time local cap. Usage outside this database cannot be observed.
+
+## Windows background startup in 1.8.0
+
+Tested desktop-only API boundaries, shortcut replacement and opt-out with temporary files, duplicate-launch handling, simulated tray actions, noninteractive Ollama startup, responsive Chromium controls and a real loopback server draining a scheduled database write. Verify first-run PowerShell setup, Start menu and sign-in shortcuts, Win32 tray behavior, duplicate launch locking and shutdown during a long import on Windows 11. Closing a browser tab leaves the server running. Windows logoff and forced shutdown can interrupt active work.

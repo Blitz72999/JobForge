@@ -1,0 +1,185 @@
+"""Windowless startup, desktop-only controls, and orderly shutdown using local fixtures."""
+
+import sys
+import threading
+import time
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import httpx
+import pytest
+import uvicorn
+from fastapi.testclient import TestClient
+
+from server import ai, desktop, launch, local_setup, main
+from server.db import Session, add, latest
+
+
+@pytest.fixture
+def shortcuts(tmp_path, monkeypatch):
+    link = tmp_path / "JobForge (background).lnk"
+    template = tmp_path / "background.lnk"
+    template.write_bytes(b"template")
+    monkeypatch.setattr(desktop, "startup_link", lambda: link)
+    monkeypatch.setattr(desktop, "TEMPLATE", template)
+    monkeypatch.setattr(desktop, "OPT_OUT", tmp_path / ".no-windows-startup")
+    return link
+
+
+def test_shortcut_install_upgrade_opt_out(shortcuts, tmp_path, monkeypatch):
+    monkeypatch.setattr(desktop, "ROOT", tmp_path)
+    (tmp_path / ".venv").mkdir()
+    assert not desktop.enabled()
+    desktop.install()
+    assert (tmp_path / ".venv" / "JobForge.ico").is_file()
+    assert desktop.enabled() and shortcuts.read_bytes() == b"template"
+    desktop.TEMPLATE.write_bytes(b"upgraded")
+    desktop.set_startup(True)
+    assert shortcuts.read_bytes() == b"upgraded"
+    desktop.TEMPLATE.unlink()
+    with pytest.raises(OSError):
+        desktop.set_startup(True)
+    assert shortcuts.read_bytes() == b"upgraded"
+    desktop.set_startup(False)
+    desktop.install()
+    assert desktop.OPT_OUT.exists() and not desktop.enabled()
+
+
+def test_desktop_controls(shortcuts, monkeypatch):
+    stopping = threading.Event()
+    monkeypatch.setattr(main.app.state, "desktop_stop", stopping, raising=False)
+    with TestClient(main.app, base_url="http://localhost:3000") as c:
+        c.get("/")
+        assert c.post("/api/desktop/stop").status_code == 403
+        c.headers["X-JobForge"] = "1"
+        assert (
+            c.post("/api/desktop/stop", headers={"Origin": "https://example.org"}).status_code
+            == 403
+        )
+        for env in ("DEMO", "PREVIEW"):
+            with monkeypatch.context() as patch:
+                patch.setattr(main, env, True if env == "DEMO" else "preview")
+                assert c.get("/api/state").json()["desktop"] is None
+                assert c.post("/api/desktop/stop").status_code == 403
+                assert c.post("/api/desktop/startup", json={"enabled": True}).status_code == 403
+        assert not stopping.is_set()
+        for flag in (True, False):
+            assert c.post("/api/desktop/startup", json={"enabled": flag}).is_success
+            assert c.get("/api/state").json()["desktop"]["startup"] is flag
+        assert c.post("/api/desktop/stop").status_code == 202
+        assert stopping.is_set()
+
+
+def test_no_desktop_actions_without_launcher():
+    with TestClient(main.app, base_url="http://localhost:3000") as c:
+        c.get("/")
+        c.headers["X-JobForge"] = "1"
+        assert c.get("/api/state").json()["desktop"] is None
+        assert c.post("/api/desktop/stop").status_code == 403
+        assert c.post("/api/desktop/startup", json={"enabled": True}).status_code == 403
+
+
+def test_silent_start_never_installs(monkeypatch):
+    monkeypatch.setattr(local_setup, "executable", lambda: None)
+    monkeypatch.setattr(local_setup.shutil, "which", lambda exe: "winget.exe")
+    monkeypatch.setattr(ai, "models", Mock(side_effect=httpx.ConnectError("offline")))
+    monkeypatch.setattr("builtins.input", lambda *_: pytest.fail("unexpected terminal prompt"))
+    monkeypatch.setattr(ai, "install", lambda *_: pytest.fail("unexpected download"))
+    local_setup.main(interactive=False)
+    monkeypatch.setattr(ai, "models", lambda: [])
+    local_setup.main(interactive=False)
+
+
+def test_tray_open_and_confirm_stop(monkeypatch):
+    menu = SimpleNamespace(
+        Icon=lambda name, icon, title, items: items,
+        Menu=lambda *items: items,
+        MenuItem=lambda label, callback, **kw: callback,
+    )
+    monkeypatch.setitem(sys.modules, "pystray", menu)
+    monkeypatch.setattr(desktop, "message", Mock(side_effect=[False, True]))
+    stopping = threading.Event()
+    show = Mock()
+    open_item, stop = desktop.tray(show, stopping)
+    open_item()
+    stop()
+    assert not stopping.is_set()
+    stop()
+    assert stopping.is_set()
+    open_item()
+    show.assert_called_once()
+
+
+def test_reopen_existing_instance(tmp_path, monkeypatch):
+    opened = tmp_path / ".open"
+    monkeypatch.setattr(launch, "HOME", tmp_path)
+    monkeypatch.setattr(launch, "reopen", opened)
+    monkeypatch.setenv("JOBFORGE_OPEN", "1")
+    with (tmp_path / ".launcher.lock").open("a+b") as handle:
+        launch.claim(handle)
+        launch.main(["--background"])
+        assert not opened.exists()
+        launch.main([])
+        assert opened.exists()
+
+
+def test_real_server_drains_scheduled_work(tmp_path, monkeypatch):
+    # Real Uvicorn on a local ephemeral port. Stand in only for the native shell
+    # and scheduled fetch to exercise a database commit during shutdown.
+    stopping = threading.Event()
+    finishing = threading.Event()
+    complete = threading.Event()
+    opened = threading.Event()
+    server = uvicorn.Server(uvicorn.Config(main.app, host="127.0.0.1", port=0, log_config=None))
+    monkeypatch.setattr(main.app.state, "desktop_stop", stopping, raising=False)
+    monkeypatch.setattr(desktop, "enabled", lambda: False)
+    monkeypatch.setattr(launch, "signal", tmp_path / ".stop")
+    monkeypatch.setattr(launch, "reopen", tmp_path / ".open")
+    monkeypatch.setattr(launch, "open_browser", opened.set)
+
+    def scheduler(stop):
+        def work():
+            if stop.wait(10):
+                finishing.set()
+                if complete.wait(10):
+                    with Session.begin() as db:
+                        add(db, "test_commit", {"saved": True})
+
+        thread = threading.Thread(target=work)
+        thread.start()
+        return thread
+
+    monkeypatch.setattr(main, "start_scheduler", scheduler)
+    finished = threading.Event()
+    watcher = threading.Thread(target=launch.monitor, args=(server, stopping, finished, False))
+    runner = threading.Thread(target=server.run)
+    watcher.start()
+    runner.start()
+    try:
+        for _ in range(150):
+            if server.started:
+                break
+            time.sleep(0.03)
+        assert server.started and not opened.is_set()
+        launch.reopen.touch()
+        assert opened.wait(3)
+        port = server.servers[0].sockets[0].getsockname()[1]
+        with httpx.Client(
+            base_url=f"http://127.0.0.1:{port}",
+            headers={"Host": "localhost:3000", "X-JobForge": "1"},
+            trust_env=False,
+        ) as client:
+            client.get("/").raise_for_status()
+            assert client.post("/api/desktop/stop", json={}).json() == {"stopping": True}
+        assert finishing.wait(3)
+        runner.join(0.5)
+        assert runner.is_alive()
+    finally:
+        stopping.set()
+        complete.set()
+        runner.join(5)
+        finished.set()
+        watcher.join(2)
+    assert not runner.is_alive() and not watcher.is_alive()
+    with Session() as db:
+        assert latest(db, "test_commit") == {"saved": True}

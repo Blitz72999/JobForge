@@ -6,6 +6,7 @@ import secrets
 import zipfile
 from contextlib import asynccontextmanager
 from datetime import date
+from threading import Event
 from typing import Literal
 from urllib.parse import urlparse
 
@@ -16,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 from sqlalchemy import delete, func, select
 
-from . import ai, expanded, screening
+from . import ai, desktop, expanded, screening
 from .aggregators import KEYS, SourceError, plan_hint, private_search, query_plan, usage
 from .aggregators import credentials as read_keys
 from .db import ROOT, Record, Session, add, audit, get, latest, migrate, rows
@@ -50,13 +51,24 @@ async def lifespan(app):
 
         with Session.begin() as db:
             seed(db)
-    stop = None if DEMO or PREVIEW else start_scheduler()
-    yield
-    if stop:
+    stop = desktop_stop() or Event()
+    worker = None if DEMO or PREVIEW else start_scheduler(stop)
+    try:
+        yield
+    finally:
+        # Uvicorn drains HTTP requests. Wait for any scheduled import and its
+        # database transaction as well before removing the tray icon.
         stop.set()
+        if worker:
+            worker.join()
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+
+def desktop_stop():
+    if not DEMO and not PREVIEW:
+        return getattr(app.state, "desktop_stop", None)
 
 
 def session():
@@ -110,6 +122,34 @@ async def protect(req: Request, call_next):
     return res
 
 
+class StartupOption(Input):
+    enabled: bool
+
+
+@app.post("/api/desktop/startup")
+def set_windows_startup(option: StartupOption):
+    stop = desktop_stop()
+    if stop is None or stop.is_set():
+        raise HTTPException(403, "Only available in the Windows launcher.")
+    try:
+        desktop.set_startup(option.enabled)
+    except OSError as exc:
+        raise HTTPException(
+            503,
+            "Could not update the Windows Startup shortcut. Check folder permissions or rerun setup.",
+        ) from exc
+    return {"enabled": option.enabled}
+
+
+@app.post("/api/desktop/stop", status_code=202)
+def stop_desktop():
+    stop = desktop_stop()
+    if stop is None:
+        raise HTTPException(403, "Only available in the Windows launcher.")
+    stop.set()
+    return {"stopping": True}
+
+
 @app.get("/api/activity")
 def activity(
     page: int = Query(1, ge=1),
@@ -146,6 +186,7 @@ def state(db=DB):
     ]
     return dict(
         demo=DEMO,
+        desktop={"startup": desktop.enabled()} if desktop_stop() is not None else None,
         preview=bool(PREVIEW),
         settings=s,
         statuses=STATUSES,

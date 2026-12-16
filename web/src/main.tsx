@@ -29,6 +29,7 @@ import {
   Download,
   Upload,
   Bell,
+  Power,
   Sun,
   Moon,
   Menu,
@@ -130,6 +131,7 @@ const subtitles: Record<string, string> = {
 };
 function App() {
   const [state, set] = useState<State>(),
+    [stopping, setStopping] = useState(false),
     [page, pageSet] = useState("Overview"),
     [dialog, setDialog] = useState(""),
     [id, pick] = useState(0),
@@ -236,6 +238,7 @@ function App() {
   useEffect(() => {
     if (
       hosted ||
+      stopping ||
       !state ||
       dialog ||
       busy ||
@@ -250,7 +253,23 @@ function App() {
       } catch {}
     }, 20000);
     return () => clearInterval(t);
-  }, [state, page, dialog, busy]);
+  }, [state, page, dialog, busy, stopping]);
+  if (stopping)
+    return (
+      <div className="splash" role="status">
+        <img src="/mark.svg" width="42" alt="" />
+        <h1>Shutdown requested</h1>
+        <p>
+          You can close this tab. JobForge will finish active work before it
+          exits.
+        </p>
+        <p>
+          Wait for the tray icon to disappear before updating or moving
+          JobForge.
+        </p>
+        <p>To restart, open JobForge from the Windows Start menu.</p>
+      </div>
+    );
   if (!state)
     return (
       <div className="splash">
@@ -432,6 +451,17 @@ function App() {
               <Bell />
               {!!notices.length && <i />}
             </button>
+            {!hosted && state.desktop && (
+              <button
+                className="icon stopJobForge"
+                title="Stop JobForge"
+                aria-label="Stop JobForge"
+                disabled={!!busy}
+                onClick={() => setDialog("Stop JobForge?")}
+              >
+                <Power />
+              </button>
+            )}
           </div>
         </header>
         <main>
@@ -679,7 +709,39 @@ function App() {
       </div>
       {dialog && (
         <Modal title={dialog} close={() => setDialog("")}>
-          {dialog === "Add job" ? (
+          {dialog === "Stop JobForge?" && !hosted && state.desktop ? (
+            <>
+              <p>
+                Save any edits in all JobForge tabs first. Active work will
+                finish, then scheduled searches will pause until JobForge starts
+                again. Ollama will stay running.
+              </p>
+              <p>
+                To keep searches running in the background, cancel and close
+                just this tab.
+              </p>
+              <div className="toolbar">
+                <button autoFocus className="btn" onClick={() => setDialog("")}>
+                  Cancel
+                </button>
+                <button
+                  className="btn danger"
+                  disabled={!!busy}
+                  onClick={async () => {
+                    const result = await run(
+                      () => request("desktop/stop", {}),
+                      "",
+                      false,
+                    );
+                    if (result?.stopping) setStopping(true);
+                  }}
+                >
+                  <Power />
+                  Stop JobForge
+                </button>
+              </div>
+            </>
+          ) : dialog === "Add job" ? (
             <AddJob
               {...context}
               sector={

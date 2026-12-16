@@ -29,6 +29,7 @@ export interface State {
   statuses: string[];
   demo: boolean;
   preview: boolean;
+  desktop?: { startup: boolean | null } | null;
   paired: boolean;
 }
 export async function request(

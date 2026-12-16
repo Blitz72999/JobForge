@@ -1785,3 +1785,8 @@ button.stat label {
   .listing .link {white-space:normal}
   .jobRow .actions {gap:0}
 }
+
+.stopJobForge:hover, .stopJobForge:focus-visible {
+  color: #fc8389;
+  background: #fa6b711a;
+}

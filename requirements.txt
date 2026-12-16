@@ -10,3 +10,5 @@ reportlab>=4.4,<5
 beautifulsoup4>=4.13,<5
 keyring>=25,<27
 zipcodes>=3,<4
+pystray==0.19.5; sys_platform == "win32"
+Pillow>=10; sys_platform == "win32"

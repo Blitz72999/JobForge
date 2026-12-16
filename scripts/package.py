@@ -30,6 +30,7 @@ with zipfile.ZipFile(out) as z:
             "web/dist/index.html",
             "extension/manifest.json",
             "server/launch.py",
+            "server/desktop.py",
             "server/local_setup.py",
             "server/master.py",
             "server/resume_style.json",

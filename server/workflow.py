@@ -302,6 +302,8 @@ def schedule(stop: Event):
                     continue
                 if time.time() - latest(db, "run").get("time", 0) < s["interval"] * 3600:
                     continue
+                if stop.is_set():
+                    return
                 add(db, "run", {"time": time.time()})
             discover(s, scheduled=True)
         except Exception:
@@ -309,7 +311,7 @@ def schedule(stop: Event):
                 audit(db, "Scheduled discovery interrupted. Check settings.")
 
 
-def start_scheduler():
-    stop = Event()
-    Thread(target=schedule, args=(stop,), daemon=True).start()
-    return stop
+def start_scheduler(stop: Event):
+    worker = Thread(target=schedule, args=(stop,), daemon=True)
+    worker.start()
+    return worker
