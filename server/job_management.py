@@ -1,0 +1,201 @@
+"""Local maintenance for imported postings. No feed requests or credit changes."""
+
+from hashlib import sha256
+from typing import Literal
+
+from fastapi import HTTPException
+from pydantic import Field
+from sqlalchemy import delete, select
+
+from .db import Record, audit, rows
+from .jobs import Job
+from .profile import Input
+
+FEEDS = {"JSearch", "Adzuna", "USAJOBS", "Greenhouse", "Lever", "Ashby", "SmartRecruiters"}
+SUGGESTED = ("category", "level", "appointment", "relocation", "telework", "travel")
+DERIVED = SUGGESTED + (
+    "skills",
+    "experience",
+    "education",
+    "preferred",
+    "required",
+    "specialized",
+    "eligibility",
+    "clearance",
+    "citizenship",
+    "assessment",
+    "documents",
+    "substitution",
+    "grade",
+    "series",
+    "employment",
+    "schedule",
+    "mode",
+    "salary",
+    "deadline",
+)
+
+
+class Review(Input):
+    mode: Literal["missing", "all"]
+    # Group identical display classifications so large imports need only a list of IDs.
+    suggestions: dict[
+        Literal["category", "level", "appointment", "relocation", "telework", "travel"],
+        dict[str, list[int]],
+    ] = Field(default_factory=dict)
+
+
+class Reset(Input):
+    confirm: Literal["RESET"]
+    token: str
+
+
+def missing(value):
+    return (value or "").strip().casefold() in {
+        "",
+        "n/a",
+        "na",
+        "unknown",
+        "unlisted",
+        "not listed",
+    }
+
+
+def corrected(j):
+    if "manualFields" in j:
+        return set(j["manualFields"])
+    return {k for k, v in j.get("original", {}).items() if v != j.get(k)}
+
+
+def protected(j):
+    keys = corrected(j)
+    if "sourceFields" in j:
+        # USAJOBS can supply travel in a separate lookup after validation.
+        if j["source"] == "USAJOBS":
+            keys.add("travel")
+        return keys.union(j["sourceFields"])
+    # Old records did not distinguish structured feed data from extracted text.
+    source = j["source"].split(" · ")[0]
+    if source == "USAJOBS":
+        keys.update(
+            (
+                "appointment",
+                "travel",
+                "telework",
+                "relocation",
+                "grade",
+                "series",
+                "documents",
+                "eligibility",
+                "specialized",
+            )
+        )
+    if source in {"JSearch", "SmartRecruiters"}:
+        keys.add("required")
+    keys.update(("salary", "employment", "schedule", "mode", "deadline"))
+    return keys
+
+
+def review(db, request):
+    by_job = {}
+    for field, groups in request.suggestions.items():
+        for value, ids in groups.items():
+            if not missing(value) and len(value) <= 100:
+                for job_id in ids:
+                    by_job.setdefault(job_id, {})[field] = value
+    changed = total = skipped = 0
+    for row in rows(db, "job"):
+        j = row.body
+        total += 1
+        manual = corrected(j)
+        locked = protected(j)
+        refresh = {
+            k
+            for k in DERIVED
+            if k not in manual
+            and (missing(j.get(k)) or (request.mode == "all" and k not in locked))
+        }
+        if not refresh:
+            continue
+        values = {k: j[k] for k in Job.model_fields if k in j and k not in refresh}
+        try:
+            found = Job(**values).model_dump()
+        except ValueError:
+            # A malformed legacy posting must not abort the entire workspace.
+            skipped += 1
+            continue
+        found.update(by_job.get(row.id, {}))
+        updates = {
+            k: found[k]
+            for k in refresh
+            if not missing(found[k]) and found[k].casefold() != j.get(k, "").casefold()
+        }
+        if updates:
+            # Snapshot user edits before automatic changes so a second pass stays idempotent.
+            row.body = dict(j, **updates, manualFields=sorted(manual), analysis=None)
+            changed += 1
+    label = "missing fields" if request.mode == "missing" else "all fields"
+    message = f"Re-evaluated {label} · {total} jobs checked · {changed} updated · {skipped} skipped"
+    audit(db, message)
+    return dict(total=total, changed=changed, skipped=skipped, message=message)
+
+
+def reset(db, confirmation=None):
+    linked = set(
+        db.scalars(
+            select(Record.body["job"].as_integer()).where(Record.kind.in_(("revision", "answer")))
+        )
+    )
+    # Legacy individual imports could be identified by a feed URL. Their audit
+    # record was written immediately after the job in the same transaction.
+    linked.update(
+        db.scalars(
+            select(Record.id - 1).where(
+                Record.kind == "activity",
+                Record.body["message"].as_string() == "Individual posting added",
+            )
+        )
+    )
+    remove = []
+    kept = 0
+    for row in rows(db, "job"):
+        job = row.body
+        source = job["source"].split(" · ")[0]
+        legacy_import = source in FEEDS and (
+            job.get("requisition") or source in {"JSearch", "Adzuna"}
+        )
+        imported = not job.get("manualEntry", not legacy_import)
+        if (
+            imported
+            and row.id not in linked
+            and job.get("status") == "Discovered"
+            and not any(
+                job.get(k)
+                for k in (
+                    "saved",
+                    "drafts",
+                    "answers",
+                    "applied",
+                    "submitted",
+                    "followup",
+                    "notes",
+                    "history",
+                    "original",
+                    "manualFields",
+                )
+            )
+        ):
+            remove.append(row)
+        else:
+            kept += 1
+    token = sha256(repr([(r.id, r.stamp) for r in remove]).encode()).hexdigest()
+    if confirmation is None:
+        return dict(remove=len(remove), kept=kept, token=token)
+    if confirmation.token != token:
+        raise HTTPException(409, "Your job list changed. Preview the reset again.")
+    for row in remove:
+        db.delete(row)
+    db.execute(delete(Record).where(Record.kind.startswith("search_", autoescape=True)))
+    message = f"Reset search progress · {len(remove)} jobs removed · {kept} kept"
+    audit(db, message)
+    return dict(removed=len(remove), kept=kept, message=message)

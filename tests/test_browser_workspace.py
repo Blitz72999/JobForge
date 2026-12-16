@@ -332,6 +332,21 @@ def test_browser_workspace(tmp_path):
             page.get_by_text(
                 "SentinelOne · 1 IT jobs found · 0 new · 1 already imported", exact=True
             ).wait_for()
+            click("Settings")
+            click("Re-evaluate missing fields")
+            page.locator(".jobManagement [role=status]").filter(
+                has_text="8 jobs checked"
+            ).wait_for()
+            click("Re-evaluate all jobs")
+            page.locator(".jobManagement [role=status]").filter(has_text="all fields").wait_for()
+            click("Reset job database")
+            page.get_by_text("Remove 6 jobs and keep 2?", exact=True).wait_for()
+            click("Confirm reset")
+            page.get_by_text("Reset job database · 6 jobs removed · 2 kept", exact=True).wait_for()
+            page.reload()
+            click("Private Jobs")
+            page.locator(".listing").first.wait_for()
+            assert page.locator(".listing").count() == 1
             assert not errors
         except Exception:
             print(errors, page.locator("body").inner_text()[-650:])

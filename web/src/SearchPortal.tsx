@@ -512,6 +512,14 @@ export function SearchPortal({
             </label>
           )}
         </div>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={!!f.hideOld}
+            onChange={(e) => update({ hideOld: e.target.checked ? "yes" : "" })}
+          />
+          Hide jobs over 1 week old
+        </label>
         {fed && (
           <fieldset className="travelOptions">
             <legend>Are you willing to travel?</legend>

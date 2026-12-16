@@ -44,6 +44,14 @@ The Windows tray sends one summary after each manual or scheduled refresh that i
 
 You can close the browser tab and leave JobForge running in the tray. If alerts are missing, check **Activity Logs** for new imports and **Windows Settings → System → Notifications** for banner permissions and Do not disturb.
 
+## Reviewing stored jobs in 1.10.0
+
+Open **Settings → Job Management** from your profile. To refresh a field after an extraction update, choose **Re-evaluate all jobs**. JobForge rechecks locally stored descriptions including IT specialty, experience level, appointment, travel, telework and relocation. It preserves your corrections and structured source values. **Re-evaluate missing fields** focuses on blanks, N/A and unknowns. Both refresh match ratings against your current profile without calling job providers. If a description lacks evidence, existing meaningful values remain. Unspecified travel still displays the default. Each pass reports how many jobs were checked, changed and skipped.
+
+**Reset job database** previews how many jobs would be removed and kept. **Confirm reset** permanently removes untouched feed imports. JobForge retains saved or manually added jobs, edits, notes, application history, documents, answers, profiles and settings. On Windows it clears JSearch and Adzuna search progress and preserves credentials, credit usage and scheduling. The next manual or scheduled search starts over and can spend credits and rediscover old jobs. Back up your data first. The browser and Windows app keep separate workspaces.
+
+In **Private Jobs** or **Federal Jobs**, check **Hide jobs over 1 week old**. Each search page remembers its own choice for the tab. Postings exactly seven days old and postings without a valid date stay visible. Use **Reset** on the search page to clear filters. Filtering leaves the Application Tracker and imports unchanged.
+
 ## Choosing a job and reopening documents in 1.6.0
 
 Click the **sparkles** on a job card to tailor a resume, write a cover letter, save the job or generate a package. **Generate package** uses Balanced mode for missing documents and keeps saved drafts. When both documents exist, choose **Review package**.

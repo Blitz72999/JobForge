@@ -1,3 +1,4 @@
+import { oldPostingAge } from "./PostingAge";
 import series from "../../server/series.json";
 import travelCodes from "../../server/travel.json";
 import { day, rank, type Job } from "./api";
@@ -163,6 +164,7 @@ export const defaults = {
   level: "",
   sort: "Newest",
   saved: "",
+  hideOld: "",
   remote: "",
 };
 export type Filters = typeof defaults;
@@ -195,6 +197,7 @@ export function searchJobs(
   const matches = jobs.filter((j) => {
     if (
       !!j.federal !== fed ||
+      (f.hideOld && oldPostingAge(j.posted)) ||
       (f.saved && !j.saved && j.status !== "Shortlisted")
     )
       return false;

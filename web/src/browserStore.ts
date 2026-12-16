@@ -1,3 +1,4 @@
+import { manualFields, resetPreview, reviewLocal } from "./jobReview";
 import { type Job, type Data, type State, day } from "./api";
 import { compose, normalize, report, matrix } from "./localMatch";
 import { readResume, download, exportDraft } from "./browserFiles";
@@ -72,7 +73,11 @@ export async function localRequest(
   const feeds = path.startsWith("search?")
     ? await pullBoards(current.jobs)
     : null;
-  const state = structuredClone(feeds ? await loadWorkspace() : current),
+  const state = structuredClone(
+      feeds || path.startsWith("job-management/")
+        ? await loadWorkspace()
+        : current,
+    ),
     profile = state.profiles[0],
     id = Date.now();
   const url = new URL("/" + path, location.origin),
@@ -116,6 +121,31 @@ export async function localRequest(
     await record("state", state);
     current = state;
     return value;
+  }
+  if (kind === "job-management") {
+    if (n === "review" && ["all", "missing"].includes(body.mode)) {
+      const all = body.mode === "all";
+      let changed = 0,
+        skipped = 0;
+      for (const j of state.jobs) {
+        try {
+          if (reviewLocal(j, all)) changed++;
+        } catch {
+          skipped++;
+          continue;
+        }
+        recalc(j);
+      }
+      const message = `Re-evaluated ${all ? "all fields" : "missing fields"} · ${state.jobs.length} jobs checked · ${changed} updated · ${skipped} skipped`;
+      return write({ message }, [message]);
+    }
+    const { remove, kept, token, ids } = resetPreview(state);
+    if (n === "preview") return { remove, kept, token };
+    if (n !== "reset" || body?.confirm !== "RESET" || body.token !== token)
+      throw Error("Your job list changed. Preview the reset again.");
+    state.jobs = state.jobs.filter((j) => !ids.has(j.id));
+    const message = `Reset job database · ${remove} jobs removed · ${kept} kept`;
+    return write({ message }, [message]);
   }
   if (kind === "import") {
     const file = body.get("file"),
@@ -212,6 +242,9 @@ export async function localRequest(
       return false;
     const newJob = {
       ...row,
+      manualEntry: !feeds,
+      sourceFields:
+        row.sourceFields ?? Object.keys(body).filter((k) => !!body[k]),
       id: jobId,
       stamp: stamp(),
       drafts: {},
@@ -266,8 +299,16 @@ export async function localRequest(
       return write();
     }
     if (op === "correct") {
+      const changes = normalize(body);
+      const edits = manualFields(job);
       job.original ??= structuredClone(job);
-      Object.assign(job, normalize(body));
+      job.manualFields = Array.from(
+        new Set([
+          ...edits,
+          ...Object.keys(changes).filter((k) => changes[k] !== (job[k] ?? "")),
+        ]),
+      );
+      Object.assign(job, changes);
       recalc(job);
       return write();
     }

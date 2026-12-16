@@ -107,3 +107,7 @@ Tested desktop-only API boundaries, shortcut replacement and opt-out with tempor
 ## Windows job notifications in 1.9.0
 
 Fixture tests cover combined manual and scheduled search summaries, duplicate and category suppression, settings changes during searches, older workspaces, tray loss and preference persistence through the UI. Verify native banner delivery with the Windows 11 notification settings on the target computer. Windows can suppress alerts under Do not disturb.
+
+## Job management and posting age in 1.10.0
+
+Disposable desktop and browser fixtures cover re-evaluation, matching, repeat runs, manual edits, structured data, protected records, stale reset confirmation, credit history and both age filters. Older records lack complete field provenance. The app conservatively retains likely source values and ambiguous manual imports. Verify performance with a large personal database and native Windows upgrade separately. No live feeds or personal data were used in these tests.

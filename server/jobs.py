@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 import zipcodes
-from pydantic import Field, model_validator
+from pydantic import Field, PrivateAttr, model_validator
 
 from .db import add, audit, rows
 from .profile import Input
@@ -137,6 +137,7 @@ class Settings(Input):
 
 
 class Job(Input):
+    _provided: set[str] = PrivateAttr(default_factory=set)
     country: str = ""
     sector: Literal["", "Private", "Federal"] = ""
     schedule: str = ""
@@ -175,6 +176,7 @@ class Job(Input):
 
     @model_validator(mode="after")
     def normalize(self):
+        self._provided = {k for k in self.model_fields_set if getattr(self, k)}
         if self.url:
             u = urlsplit(self.url)
             if (
@@ -356,6 +358,8 @@ def ingest(db, job, existing=None):
         "job",
         dict(
             j,
+            manualEntry=existing is None,
+            sourceFields=sorted(job._provided),
             status="Discovered",
             saved=False,
             notes="",

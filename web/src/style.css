@@ -1799,3 +1799,7 @@ button.stat label {
 }
 .jobAlerts .alertSectors .check {margin: 0}
 .jobAlerts .alertSectors .check:has(input:disabled) {color: var(--muted)}
+.jobManagement .toolbar { flex-wrap: wrap; gap: 10px }
+.jobManagement [role="group"] { border-top: 1px solid var(--line); padding-top: 12px }
+.jobManagement [role="status"]:not(:empty) { margin-top: 12px; color: var(--mint) }
+.discovery > .check { margin: 16px 0 0 }

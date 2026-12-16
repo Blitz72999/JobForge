@@ -204,6 +204,7 @@ export async function pullBoards(existing: Job[]) {
                 title,
                 requisition,
                 ...details,
+                sourceFields: Object.keys(details).filter((k) => !!details[k]),
               }),
             );
             counts.set(company, counts.get(company)! + 1);

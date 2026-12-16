@@ -1,3 +1,4 @@
+import { JobManagement } from "./JobManagement";
 import { JobSelect } from "./JobTools";
 import { PostingAge } from "./PostingAge";
 import boards from "../../server/boards.json";
@@ -2370,6 +2371,7 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
   if (hosted && page === "Settings")
     return (
       <div className="two">
+        <JobManagement run={run} jobs={state.jobs} />
         <section className="card pane">
           <h2>Browser workspace</h2>
           <p>
@@ -2766,6 +2768,7 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
     );
   return (
     <div className="two">
+      <JobManagement run={run} jobs={state.jobs} />
       <section className="card pane">
         <h2>Workflow</h2>
         <Select

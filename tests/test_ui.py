@@ -705,3 +705,60 @@ def test_windows_notification_settings(url):
             page.set_viewport_size({"width": width, "height": 850})
             assert page.evaluate("document.documentElement.scrollWidth") <= width
         b.close()
+
+
+def test_job_management_and_posting_age(url):
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=shutil.which("chromium"))
+        page = b.new_page()
+        page.set_default_timeout(5500)
+        page.goto(url)
+        page.evaluate("""async ()=>{
+          for (const sector of ["Federal","Private"]) {
+            for(const age of [7,8,null,"invalid"]) {
+              const d=new Date();
+              d.setDate(d.getDate()-age);
+              const posted=age==="invalid"?"2025-02-31":age?d.toLocaleDateString("sv-SE"):"";
+              const response=await fetch("/api/jobs",{method:"POST",
+                headers:{"X-JobForge":"1","Content-Type":"application/json"},
+                body:JSON.stringify({company:sector+age,title:"Senior Network Engineer",sector,posted,
+                description:"This is a fixed-term position. Relocation assistance is offered. Work from home. Up to 15% domestic travel.",location:"Boston, MA"})});
+              if(!response.ok)throw Error(await response.text());
+            }
+          }
+        }""")
+        page.reload()
+        listing = page.locator(".listing")
+        toggle = page.get_by_label("Hide jobs over 1 week old")
+        for sector in ("Private", "Federal"):
+            page.get_by_text(sector + " Jobs", exact=True).first.click()
+            expect(listing).to_have_count(4)
+            expect(listing.locator(".postingAge")).to_have_count(1)
+            toggle.check()
+            expect(listing).to_have_count(3)
+            expect(listing.locator(".postingAge")).to_have_count(0)
+        page.get_by_text("Private Jobs", exact=True).first.click()
+        expect(toggle).to_be_checked()
+        page.get_by_text("Reset", exact=True).first.click()
+        expect(listing).to_have_count(4)
+        page.locator(".local").click()
+        panel = page.locator(".jobManagement")
+        panel.get_by_text("Re-evaluate missing fields", exact=True).click()
+        expect(panel.get_by_role("status")).to_contain_text("8 updated")
+        data = page.evaluate("""async()=> (await (await fetch('/api/state',
+          {headers:{'X-JobForge':'1'}})).json()).jobs""")
+        for j in data:
+            assert (
+                j["category"] == "Network Engineering & Administration" and j["level"] == "Senior"
+            )
+            assert j["travel"] == "15%" and j["appointment"].title() == "Term"
+            assert j["telework"] == "Eligible" and j["relocation"] == "Authorized"
+        panel.get_by_text("Re-evaluate all jobs", exact=True).click()
+        expect(panel.get_by_role("status")).to_contain_text("0 updated")
+        panel.get_by_text("Reset job database").click()
+        expect(panel).to_contain_text("Remove 0 jobs and keep 8?")
+        panel.get_by_text("Cancel").click()
+        expect(panel.get_by_text("Confirm reset")).to_have_count(0)
+        page.set_viewport_size({"width": 390, "height": 840})
+        assert page.evaluate("document.documentElement.scrollWidth") <= 390
+        b.close()

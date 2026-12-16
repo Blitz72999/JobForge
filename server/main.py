@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 from sqlalchemy import delete, func, select
 
-from . import ai, desktop, expanded, screening
+from . import ai, desktop, expanded, job_management, screening
 from .aggregators import KEYS, SourceError, plan_hint, private_search, query_plan, usage
 from .aggregators import credentials as read_keys
 from .db import ROOT, Record, Session, add, audit, get, latest, migrate, rows
@@ -34,6 +34,7 @@ from .workflow import (
     mutex,
     profile,
     save_draft,
+    search_lock,
     settings,
     start_scheduler,
 )
@@ -421,6 +422,32 @@ def create(j: Job):
         return row.id
 
 
+def maintain(action, *args):
+    if not search_lock.acquire(blocking=False):
+        raise HTTPException(409, "Wait for the current job search to finish and try again.")
+    try:
+        with mutex, Session.begin() as db:
+            db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            return action(db, *args)
+    finally:
+        search_lock.release()
+
+
+@app.post("/api/job-management/review")
+def review_jobs(request: job_management.Review):
+    return maintain(job_management.review, request)
+
+
+@app.post("/api/job-management/preview")
+def preview_reset():
+    return maintain(job_management.reset)
+
+
+@app.post("/api/job-management/reset")
+def reset_jobs(request: job_management.Reset):
+    return maintain(job_management.reset, request)
+
+
 class Shortlist(Input):
     ids: list[int] = Field(min_length=1, max_length=50)
 
@@ -446,7 +473,15 @@ def correct(id: int, job: Job, db=DB):
     if any(same(new, other.body) for other in rows(db, "job") if other.id != id):
         raise HTTPException(409, "This would duplicate another job.")
     original = r.body.get("original") or {k: r.body.get(k, "") for k in new}
-    r.body = {**r.body, **new, "original": original, "analysis": None}
+    manual = job_management.corrected(r.body)
+    manual.update(k for k, v in new.items() if v != r.body.get(k, ""))
+    r.body = {
+        **r.body,
+        **new,
+        "original": original,
+        "analysis": None,
+        "manualFields": sorted(manual),
+    }
     audit(db, "Job details reviewed")
 
 
