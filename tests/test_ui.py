@@ -449,3 +449,95 @@ def test_free_and_custom_jsearch_budgets(url):
         s = settings()
         assert (s["JSearchDaily"], s["JSearchPeriod"]) == (6400, 200000)
         b.close()
+
+
+def test_job_picker_and_document_history(url):
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=shutil.which("chromium"))
+        page = b.new_page()
+        page.set_default_timeout(5000)
+        page.goto(url)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.evaluate("""async ()=>{
+            const post=async (name,data)=>{
+                const result=await fetch('/api/'+name,{method:'POST',headers:{'X-JobForge':'1','Content-Type':'application/json'},body:JSON.stringify(data)});
+                if(!result.ok)throw Error(await result.text());
+                return result.json()
+            };
+            await post('profile',{name:'Test Person',verified:true,skills:'Linux'});
+            for(let i=0;i<23;i++){
+                const id=await post('jobs',{company:'Employer '+i,title:'IT Specialist',description:'Linux required.',location:i===0?'Albany, NY':'Boston, MA',requisition:'REF-'+i,sector:i===0?'Federal':'Private'});
+                if(i===0)await post('jobs/'+id,{saved:true});
+                if(i===1)await post('jobs/'+id+'/generate',{});
+            }
+        }""")
+        page.reload()
+
+        def click(name):
+            page.get_by_text(name, exact=True).first.click()
+
+        click("Resume Studio")
+        rows = page.locator(".pickerRow")
+        expect(rows).to_have_count(10)
+        expect(rows.first).to_contain_text("Employer 0")
+        expect(rows.nth(1)).to_contain_text("Employer 1 ·")
+        click("All jobs")
+        click("Next")
+        click("Next")
+        expect(rows).to_have_count(3)
+        click("Saved jobs")
+        expect(rows).to_have_count(1)
+        click("In progress")
+        expect(rows).to_have_count(1)
+        click("All jobs")
+        page.get_by_label("Job sector").select_option("Federal")
+        expect(rows).to_have_count(1)
+        page.get_by_role("searchbox", name="Search by job").fill("Albany REF-0")
+        rows.first.click()
+        expect(page.locator(".selectedPosting")).to_contain_text("Employer 0")
+        expect(page.get_by_label("Resume template")).to_have_value("Federal resume")
+        click("Change job")
+        click("Recently viewed")
+        expect(rows.first).to_contain_text("Employer 0")
+        click("Cover Letter Studio")
+        expect(page.locator(".selectedPosting")).to_have_count(0)
+        click("Private Jobs")
+        listing = page.locator(".listing").filter(has_text="Employer 1 ·")
+        listing.locator(".jobActions").click()
+        modal = page.get_by_role("dialog")
+        modal.get_by_text("Tailor resume", exact=True).click()
+        expect(page.locator(".selectedPosting")).to_contain_text("Employer 1 ·")
+        editor = page.get_by_label("Draft", exact=True)
+        old = editor.input_value()
+        editor.fill("Reviewed text for this position.")
+        click("Save draft")
+        page.get_by_text("Draft saved", exact=True).wait_for()
+        click("Private Jobs")
+        listing.locator(".jobActions").click()
+        modal.get_by_text("Generate package", exact=True).click()
+        modal.get_by_text("0 of 2 approved").wait_for()
+        page.keyboard.press("Escape")
+        click("Document History")
+        expect(rows).to_have_count(3)
+        page.get_by_label("Generated on").fill("2000-01-01")
+        expect(rows).to_have_count(0)
+        page.get_by_label("Generated on").fill("")
+        page.get_by_role("searchbox", name="Search by job").fill("Employer REF-1")
+        page.get_by_label("Document type").select_option("Resume")
+        expect(rows).to_have_count(2)
+        click("View version")
+        expect(page.locator(".documentLog pre")).to_have_text(old)
+        click("Close preview")
+        click("Open draft")
+        expect(editor).to_have_value("Reviewed text for this position.")
+        click("Answer Library")
+        click("Select a job")
+        page.get_by_role("searchbox", name="Search by job").fill("REF-0")
+        rows.first.click()
+        expect(page.locator(".selectedPosting")).to_contain_text("Albany")
+        click("Change job")
+        click("Use a general answer")
+        expect(page.locator(".selectedPosting")).to_contain_text("General answer")
+        assert not errors
+        b.close()

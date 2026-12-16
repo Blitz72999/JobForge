@@ -490,8 +490,33 @@ def revise(id: int, d: Revision, db=DB):
     if not old:
         raise HTTPException(404, "Generate a draft first")
     save_draft(
-        db, r, {**old, **d.model_dump(), "edited": old.get("edited") or d.text != old["text"]}
+        db,
+        r,
+        {
+            **old,
+            **d.model_dump(),
+            "generatedAt": old.get("generatedAt") or old.get("updated"),
+            "edited": old.get("edited") or d.text != old["text"],
+        },
     )
+
+
+@app.get("/api/documents")
+def documents(db=DB):
+    # The history list needs dates and job references only. Fetch text on demand.
+    fields = ("job", "kind", "updated", "generatedAt", "approved")
+    query = (
+        select(Record.id, *(Record.body[field].label(field) for field in fields))
+        .where(Record.kind == "revision")
+        .order_by(Record.id.desc())
+    )
+    return [dict(row) for row in db.execute(query).mappings()]
+
+
+@app.get("/api/documents/{id}")
+def read_revision(id: int, db=DB):
+    draft = get(db, "revision", id).body
+    return {"text": draft["text"]}
 
 
 @app.get("/api/jobs/{id}/export")

@@ -57,7 +57,17 @@ export async function localRequest(
   if (path === "progress") return { active: false };
   if (path === "state") {
     current = await loadWorkspace();
-    return structuredClone(current);
+    const { revisions, ...view } = current;
+    return structuredClone(view);
+  }
+  if (path === "documents")
+    return (current.revisions ?? []).map(({ text, ...info }) => info);
+  if (path.startsWith("documents/")) {
+    const revision = current.revisions?.find(
+      (r) => r.id === Number(path.split("/")[1]),
+    );
+    if (!revision) throw Error("This version is unavailable.");
+    return { text: revision.text };
   }
   const feeds = path.startsWith("search?")
     ? await pullBoards(current.jobs)
@@ -143,6 +153,7 @@ export async function localRequest(
     Object.assign(empty, {
       demo: false,
       jobs: [],
+      revisions: [],
       profiles: [],
       files: [],
       activity: [],
@@ -272,9 +283,25 @@ export async function localRequest(
       throw Error(
         "Upload and verify your master resume to tailor this posting.",
       );
+    function archive(kind: string) {
+      const previous = job!.drafts[kind];
+      if (!previous) return;
+      const versions = (state.revisions ??= []);
+      versions.push({
+        id: versions.length + 1,
+        job: job!.id,
+        kind,
+        updated: previous.updated,
+        generatedAt: previous.generatedAt,
+        approved: previous.approved,
+        text: previous.text,
+      });
+    }
     if (op === "revision") {
       if (!body.text?.trim()) throw Error("Draft cannot be empty.");
+      archive(body.kind);
       job.drafts[body.kind] = {
+        generatedAt: job.drafts[body.kind]?.updated,
         ...job.drafts[body.kind],
         ...body,
         updated: stamp(),
@@ -303,8 +330,11 @@ export async function localRequest(
           op === "generate" ||
           url.searchParams.get("replace") === "true" ||
           !job.drafts[v.kind]
-        )
-          job.drafts[v.kind] = await compose(job, profile, v);
+        ) {
+          const draft = await compose(job, profile, v);
+          archive(v.kind);
+          job.drafts[v.kind] = { ...draft, generatedAt: draft.updated };
+        }
       if (["Discovered", "Shortlisted", "Preparing"].includes(job.status))
         status(job, op === "prepare" ? "Ready for review" : "Preparing");
       return write();

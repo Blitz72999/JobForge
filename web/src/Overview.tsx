@@ -1,3 +1,4 @@
+import { ActionsButton } from "./JobTools";
 import { SearchCredits } from "./SearchCredits";
 import { PostingAge } from "./PostingAge";
 import { useState } from "react";
@@ -144,6 +145,7 @@ export function JobList({
               <PostingAge posted={j.posted} />
             </span>
             <div className="actions">
+              <ActionsButton job={j} open={open} />
               <button
                 className={"icon " + (j.saved ? "mint" : "")}
                 aria-label={j.saved ? "Remove bookmark" : "Bookmark job"}

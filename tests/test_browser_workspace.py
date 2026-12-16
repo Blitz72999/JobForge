@@ -227,6 +227,21 @@ def test_browser_workspace(tmp_path):
                     assert any("Jordan Example" in x.text for x in Document(file).paragraphs)
                 if fmt == "PDF":
                     assert file.read_bytes().startswith(b"%PDF")
+            click("Resume Studio")
+            page.locator(".pickerRow").first.wait_for()
+            fits()
+            click("Document History")
+            page.locator(".pickerRow").first.wait_for()
+            fits()
+            click("View version")
+            page.wait_for_function(
+                "document.querySelector('.documentLog pre')?.textContent.includes('Fixture Inc')"
+            )
+            click("Close preview")
+            page.locator(".pickerRow").filter(has_text="Cover letter").filter(
+                has_text="Open draft"
+            ).click()
+            page.get_by_text("Cover letter · Approved").wait_for()
             page.evaluate("""async()=>{const req=indexedDB.open("JobForgePrivate")
              await new Promise(resolve=>req.onsuccess=resolve)
              const tx=req.result.transaction("records","readwrite"), store=tx.objectStore("records")

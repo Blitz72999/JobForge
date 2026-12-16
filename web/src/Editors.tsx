@@ -1,3 +1,4 @@
+import { JobSelect } from "./JobTools";
 import { PostingAge } from "./PostingAge";
 import boards from "../../server/boards.json";
 import { MasterPreview } from "./MasterPreview";
@@ -935,31 +936,6 @@ export function JobDetails({ job: j, state, go, run }: Context & { job: Job }) {
     </>
   );
 }
-function JobSelect({
-  jobs,
-  value,
-  set,
-  blank = false,
-}: {
-  jobs: Job[];
-  value?: number;
-  set: (n: number) => void;
-  blank?: boolean;
-}) {
-  return (
-    <label>
-      Job
-      <select value={value ?? 0} onChange={(e) => set(+e.target.value)}>
-        {blank && <option value={0}>General answer</option>}
-        {jobs.map((j) => (
-          <option key={j.id} value={j.id}>
-            {j.title} · {j.company}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
 function comparison(original: string, text: string, side: boolean) {
   return diffWordsWithSpace(original, text).map((p, i) =>
     (side ? p.added : p.removed) ? null : (
@@ -1035,15 +1011,22 @@ function BulletReview({
 
 export function Studio({
   job: j,
+  initialKind,
   state,
   change,
   letter,
   run,
   go,
   open,
-}: Context & { job?: Job; change: (n: number) => void; letter: boolean }) {
+}: Context & {
+  job?: Job;
+  initialKind?: string;
+  change: (n: number) => void;
+  letter: boolean;
+}) {
   const [kind, H] = useState(
-    letter ? "Cover letter" : j?.federal ? "Federal resume" : "Resume",
+    initialKind ??
+      (letter ? "Cover letter" : j?.federal ? "Federal resume" : "Resume"),
   );
   const d = j?.drafts[kind];
   const [v, set] = useState<Data>({
@@ -1062,9 +1045,15 @@ export function Studio({
   }, [kind, d?.updated]);
   if (!j)
     return (
-      <button className="btn" onClick={() => go("Private Jobs")}>
-        Choose a job first
-      </button>
+      <section className="card pane">
+        <h2>Select a job</h2>
+        <JobSelect jobs={state.jobs} set={change} />
+        {!state.jobs.length && (
+          <button className="btn" onClick={() => go("Private Jobs")}>
+            Find jobs
+          </button>
+        )}
+      </section>
     );
   const p =
     state.profiles.find((p) => p.id === d?.profileId) ?? state.profiles[0];
@@ -1139,8 +1128,8 @@ export function Studio({
             </a>
           </p>
         )}
+        <JobSelect jobs={state.jobs} value={j.id} set={change} />
         <div className="options">
-          <JobSelect jobs={state.jobs} value={j.id} set={change} />
           {!letter && (
             <Select
               label="Resume template"

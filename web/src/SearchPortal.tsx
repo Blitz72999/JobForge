@@ -1,3 +1,4 @@
+import { ActionsButton } from "./JobTools";
 import { SearchCredits } from "./SearchCredits";
 import { inState, stateOptions } from "./usLocation";
 import { PostingAge } from "./PostingAge";
@@ -616,22 +617,25 @@ export function SearchPortal({
             </button>
           ) : proposals.length ? (
             proposals.map((j) => (
-              <button className="result" key={j.id} onClick={() => open(j.id)}>
-                <span>
-                  <b>
-                    {j.sample ? "Sample · " : ""}
-                    {j.title} · {j.company}
-                  </b>
-                  <small>
-                    {j.grade} · {j.series} ·{" "}
-                    {j.deadline ? "Closes " + j.deadline : "Deadline unknown"}
-                  </small>
-                </span>
-                <span>
-                  <span className="score">{j.report?.score}% match</span>
-                  <PostingAge posted={j.posted} />
-                </span>
-              </button>
+              <div className="shortlistRow" key={j.id}>
+                <button className="result" onClick={() => open(j.id)}>
+                  <span>
+                    <b>
+                      {j.sample ? "Sample · " : ""}
+                      {j.title} · {j.company}
+                    </b>
+                    <small>
+                      {j.grade} · {j.series} ·{" "}
+                      {j.deadline ? "Closes " + j.deadline : "Deadline unknown"}
+                    </small>
+                  </span>
+                  <span>
+                    <span className="score">{j.report?.score}% match</span>
+                    <PostingAge posted={j.posted} />
+                  </span>
+                </button>
+                <ActionsButton job={j} open={open} />
+              </div>
             ))
           ) : (
             <p>
@@ -719,13 +723,16 @@ export function SearchPortal({
               )}
               <PostingAge posted={j.posted} />
             </button>
-            <button
-              className={"icon " + (j.saved ? "mint" : "")}
-              aria-label={j.saved ? "Remove bookmark" : "Bookmark job"}
-              onClick={() => save(j)}
-            >
-              <Bookmark fill={j.saved ? "currentColor" : "none"} />
-            </button>
+            <div className="listingActions">
+              <ActionsButton job={j} open={open} />
+              <button
+                className={"icon " + (j.saved ? "mint" : "")}
+                aria-label={j.saved ? "Remove bookmark" : "Bookmark job"}
+                onClick={() => save(j)}
+              >
+                <Bookmark fill={j.saved ? "currentColor" : "none"} />
+              </button>
+            </div>
           </div>
         ))}
         {!results.length && (

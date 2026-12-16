@@ -91,3 +91,7 @@ Tests cover a simulated 3,000-listing import, local and national allocation, rol
 ## JSearch credit presets
 
 Tested Free, Pro and Custom selection, restoring a saved custom pair after reload, larger account limits, invalid values and existing usage. The free daily pace is JobForge's estimate. Native Windows controls, provider billing and high-volume performance above 300 credits per run remain unverified.
+
+## Job selection and document history in 1.6.0
+
+Fixture tests exercise direct job actions, independent studio selection, prioritized search, pagination, draft preservation and archived text. The browser stores revisions locally from this version forward. Older browser revisions that were overwritten are unavailable. Native Windows testing and performance with very large revision histories remain open.

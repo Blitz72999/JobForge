@@ -19,6 +19,7 @@ export type Job = Data & {
 };
 export interface State {
   jobs: Job[];
+  revisions?: Data[];
   settings: Data;
   profiles: Data[];
   autofillUpdates?: Data;

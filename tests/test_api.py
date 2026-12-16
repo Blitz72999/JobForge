@@ -208,3 +208,31 @@ def test_activity_history():
         assert all_rows["total"] == 229
         assert all_rows["items"][1]["message"] == "Job imported from USAJOBS"
         assert client.get("/api/activity?page=0").status_code == 422
+
+
+def test_document_history_metadata_and_archived_text():
+    with TestClient(app, base_url="http://localhost:3000") as c:
+        c.get("/")
+        c.headers["X-JobForge"] = "1"
+        c.post(
+            "/api/profile", json={"name": "Example Test", "skills": "Linux", "verified": True}
+        ).raise_for_status()
+        job = c.post("/api/jobs", json={"title": "Network Engineer", "company": "Test"}).json()
+        base = f"/api/jobs/{job}"
+        c.post(base + "/generate", json={}).raise_for_status()
+        first = c.get("/api/documents").json()[0]
+        assert first["job"] == job and first["kind"] == "Resume" and "text" not in first
+        assert first["generatedAt"] == first["updated"]
+        old = c.get(f"/api/documents/{first['id']}").json()["text"]
+        c.post(
+            base + "/revision", json={"text": "Reviewed draft", "approved": True}
+        ).raise_for_status()
+        c.post(base + "/prepare").raise_for_status()
+        details = c.get("/api/documents").json()
+        assert len(details) == 3 and details[0]["kind"] == "Cover letter"
+        assert details[1]["approved"] and details[1]["generatedAt"] == first["generatedAt"]
+        assert c.get(f"/api/documents/{first['id']}").json()["text"] == old
+        assert c.get(f"/api/documents/{job}").status_code == 404
+        assert c.get("/api/state").json()["jobs"][0]["drafts"]["Resume"]["text"] == "Reviewed draft"
+        c.delete("/api/data?confirm=DELETE").raise_for_status()
+        assert c.get("/api/documents").json() == []

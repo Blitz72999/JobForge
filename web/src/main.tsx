@@ -1,3 +1,9 @@
+import {
+  ActionsButton,
+  JobActions,
+  DocumentHistory,
+  remember,
+} from "./JobTools";
 import { suggestFields } from "./suggestFields";
 import { LocationPreference } from "./LocationPreference";
 import { usLocation } from "./usLocation";
@@ -72,8 +78,13 @@ const groups = [
   },
   {
     title: "Documents",
-    pages: ["Master Resume", "Resume Studio", "Cover Letter Studio"],
-    icons: [FileUser, Files, Mail],
+    pages: [
+      "Master Resume",
+      "Resume Studio",
+      "Cover Letter Studio",
+      "Document History",
+    ],
+    icons: [FileUser, Files, Mail, History],
   },
   {
     title: "System",
@@ -109,6 +120,8 @@ const subtitles: Record<string, string> = {
   "Application Tracker":
     "Track each application from discovery to a final decision.",
   "Answer Library": "Review and approve reusable screening answers.",
+  "Document History":
+    "Reopen saved resumes, cover letters and earlier versions.",
   "Resume Studio":
     "Create and compare tailored versions using verified information.",
   "Cover Letter Studio":
@@ -120,6 +133,8 @@ function App() {
     [page, pageSet] = useState("Overview"),
     [dialog, setDialog] = useState(""),
     [id, pick] = useState(0),
+    [modalId, showJob] = useState(0),
+    [documentKind, chooseKind] = useState<string>(),
     [query, Q] = useState(""),
     [mobile, M] = useState(false),
     [usOnly, setUSOnly] = useState(localStorage.jobforgeUSOnly !== "off"),
@@ -194,7 +209,7 @@ function App() {
     const t = setTimeout(() => N(""), 3600);
     return () => clearTimeout(t);
   }, [note]);
-  function go(to: string, job?: number) {
+  function go(to: string, job?: number, kind?: string) {
     pageSet(to === "Interviews" ? "Application Tracker" : to);
     M(false);
     setDialog("");
@@ -203,12 +218,15 @@ function App() {
     T(to === "Interviews" ? "Interviewing" : "");
     I(25);
     E("");
-    if (job || to === "Master Resume") pick(job || 0);
+    pick(job || 0);
+    chooseKind(kind);
+    if (job) remember(job);
     window.scrollTo(0, 0);
   }
-  function open(n: number) {
-    pick(n);
-    setDialog("Job details");
+  function open(n: number, actions = false) {
+    showJob(n);
+    remember(n);
+    setDialog(actions ? "Job actions" : "Job details");
   }
   const save = (j: Job) =>
     run(
@@ -243,6 +261,7 @@ function App() {
   const { jobs, profiles, settings } = state;
   const profile = profiles[0];
   const job = jobs.find((j) => j.id === id);
+  const modalJob = dialog ? jobs.find((j) => j.id === modalId) : undefined;
   const queue = jobs.filter((j) =>
     ["Shortlisted", "Preparing", "Ready for review"].includes(j.status),
   );
@@ -271,7 +290,13 @@ function App() {
       .join(" ")
       .toLowerCase()
       .includes(q.toLowerCase());
-  const filtered = (page === "Application Queue" ? queue : visible)
+  const filtered = (
+    page === "Application Queue"
+      ? queue
+      : tracker || page === "Recommended Jobs"
+        ? visible
+        : []
+  )
     .filter(
       (j) =>
         find(j, query) &&
@@ -505,12 +530,18 @@ function App() {
             <Profile {...context} job={job} />
           ) : page === "Answer Library" ? (
             <Answers {...context} job={job} />
+          ) : page === "Document History" ? (
+            <DocumentHistory jobs={jobs} go={go} />
           ) : studio ? (
             <Studio
-              key={page + id}
+              key={page + id + documentKind}
               {...context}
-              job={job ?? jobs[0]}
-              change={pick}
+              job={job}
+              initialKind={documentKind}
+              change={(n) => {
+                pick(n);
+                chooseKind(undefined);
+              }}
               letter={page.startsWith("Cover")}
             />
           ) : [
@@ -595,17 +626,22 @@ function App() {
                       {filtered
                         .filter((j) => j.status === s)
                         .map((j) => (
-                          <button
-                            draggable
-                            key={j.id}
-                            onDragStart={(e) =>
-                              e.dataTransfer.setData("text/plain", String(j.id))
-                            }
-                            onClick={() => open(j.id)}
-                          >
-                            <b>{j.title}</b>
-                            <small>{j.company}</small>
-                          </button>
+                          <div className="boardItem" key={j.id}>
+                            <button
+                              draggable
+                              onDragStart={(e) =>
+                                e.dataTransfer.setData(
+                                  "text/plain",
+                                  String(j.id),
+                                )
+                              }
+                              onClick={() => open(j.id)}
+                            >
+                              <b>{j.title}</b>
+                              <small>{j.company}</small>
+                            </button>
+                            <ActionsButton job={j} open={open} />
+                          </div>
                         ))}
                     </section>
                   ))}
@@ -654,8 +690,10 @@ function App() {
                     : ""
               }
             />
-          ) : dialog === "Job details" && job ? (
-            <JobDetails key={id} {...context} job={job} />
+          ) : dialog === "Job actions" && modalJob ? (
+            <JobActions {...context} job={modalJob} save={save} busy={!!busy} />
+          ) : dialog === "Job details" && modalJob ? (
+            <JobDetails key={modalId} {...context} job={modalJob} />
           ) : dialog === "Search" ? (
             <>
               <input

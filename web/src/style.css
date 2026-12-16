@@ -663,7 +663,7 @@ main {
 }
 .jobRow {
   display: grid;
-  grid-template-columns: 2fr 1.1fr 0.8fr 1fr 0.86fr 72px;
+  grid-template-columns: 2fr 1.1fr 0.8fr 1fr 0.86fr 105px;
   align-items: center;
   gap: 14px;
   padding: 15px 23px;
@@ -1106,7 +1106,7 @@ article {
   .jobRow {
     padding-inline: 18px;
     gap: 9px;
-    grid-template-columns: 2fr 1fr 0.9fr 1fr 0.9fr 58px;
+    grid-template-columns: 2fr 1fr 0.9fr 1fr 0.9fr 93px;
     font-size: 12px;
   }
   .jobRow .actions {
@@ -1124,7 +1124,7 @@ article {
     grid-template-columns: 1.35fr 1fr;
   }
   .jobRow {
-    grid-template-columns: 2fr 1.1fr 1fr 0.86fr 60px;
+    grid-template-columns: 2fr 1.1fr 1fr 0.86fr 93px;
   }
   .mode {
     display: none;
@@ -1450,7 +1450,7 @@ button.stat label {
 }
 .listing {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto 34px;
+  grid-template-columns: minmax(0, 1fr) auto auto 66px;
   align-items: center;
   padding: 17px 22px;
   gap: 18px;
@@ -1535,7 +1535,7 @@ button.stat label {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .listing {
-    grid-template-columns: minmax(0, 1fr) auto 32px;
+    grid-template-columns: minmax(0, 1fr) auto 66px;
     gap: 12px;
     padding: 15px;
   }
@@ -1740,3 +1740,48 @@ button.stat label {
 .budgetChoices button:hover {border-color:var(--sub)}
 .budgetChoices button[aria-pressed="true"] {border-color:var(--mint);color:var(--mint);background:color-mix(in srgb,var(--mint) 8%,var(--panel))}
 .jsearchLimits [role="alert"] {color:var(--amber)}
+
+.listingActions,.shortlistRow,.selectedPosting,.pickerRow,.pagesBar,.pickerTabs,.pickerSearch,.boardItem {display:flex;align-items:center;gap:10px}
+.listingActions,.jobRow .actions {gap:3px}
+.icon.jobActions {color:var(--mint);background:color-mix(in srgb,var(--mint) 8%,transparent)}
+.icon.jobActions:hover {background:color-mix(in srgb,var(--mint) 17%,transparent)}
+.shortlistRow .result {flex:1;min-width:0}
+.boardItem>button:first-child {min-width:0;flex:1;overflow-wrap:anywhere}
+.boardItem>.jobActions {display:flex;width:31px;padding:0;cursor:pointer}
+.modal:has(.packageActions) {width:min(405px,94vw)}
+.packageActions {display:grid;gap:10px;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.packageActions p {margin-bottom:6px}
+.packageActions .btn {white-space:normal;padding:10px}
+.packageActions .between {flex-wrap:wrap;gap:8px;margin-top:6px}
+.jobChooser,.documentLog {min-width:0}
+.selectedPosting {background:var(--input);padding:12px 16px;border-radius:10px;flex-wrap:wrap;justify-content:space-between}
+.selectedPosting>div {flex:1 1 150px;min-width:0;overflow-wrap:anywhere}
+.selectedPosting small,.pickerRow small {display:block;color:var(--sub);margin-top:4px;font-size:12px;line-height:1.5}
+.pickerPanel {margin:14px 0 0}
+.pickerSearch,.pickerTabs,.pagesBar {flex-wrap:wrap}
+.pickerSearch {align-items:flex-end}
+.pickerSearch .filter {flex:1 1 280px;min-width:0}
+.pickerSearch select {width:auto;max-width:100%}
+.pickerSearch label {min-width:0}
+.pickerTabs {gap:6px;margin:14px 0}
+.pickerTabs button {padding:8px 12px;border-radius:8px;background:var(--input);color:var(--sub);font-size:13px}
+.pickerTabs button[aria-pressed=true] {color:var(--mint);background:color-mix(in srgb,var(--mint) 13%,transparent);font-weight:600}
+.pickerTabs button:hover,.pickerRow:hover {background:var(--hover)}
+.pickerPanel .hint {margin-bottom:14px}
+.pickerRow {width:100%;border-top:1px solid var(--line);text-align:left;padding:14px 6px;line-height:1.4;gap:16px;margin-bottom:0}
+.pickerRow>span:first-child {min-width:0;flex:1;overflow-wrap:anywhere}
+.pickerRow .mint {font-weight:600;font-size:13px}
+.pagesBar {margin:14px 0 0;justify-content:flex-end;color:var(--sub);font-size:13px}
+.pagesBar>span {margin-right:auto}
+.pagesBar button {padding:0 10px;min-height:34px}
+.documentLog pre {white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow:auto;font:14px/1.6 "Inter Variable",sans-serif;padding:10px}
+.documentLog .inset .between {flex-wrap:wrap;gap:10px;overflow-wrap:anywhere}
+@media(max-width:620px){
+  .pickerSearch select,.pickerSearch label,.pagesBar>span {width:100%}
+  .pickerRow {flex-wrap:wrap;gap:7px}
+  .pickerRow>span:first-child {flex:1 1 100%}
+  .pickerRow .mint {margin-left:auto}
+  .pickerTabs button {padding:7px 9px}
+  .listing .link {white-space:normal}
+  .jobRow .actions {gap:0}
+}

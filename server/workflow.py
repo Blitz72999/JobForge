@@ -93,7 +93,8 @@ def change(db, r, **values):
 def save_draft(db, r, d):
     if d["kind"] == "Federal resume":
         d["pages"] = min(2, d["pages"])
-    d = dict(d, updated=now())
+    stamp = now()
+    d = dict(d, updated=stamp, generatedAt=d.get("generatedAt") or stamp)
     add(db, "revision", dict(job=r.id, **d))
     change(
         db,

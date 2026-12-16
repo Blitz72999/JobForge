@@ -28,6 +28,14 @@ For manual setup, open PowerShell in the extracted folder and run the following 
 
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\SETUP_JOBFORGE.ps1
 
+## Choosing a job and reopening documents in 1.6.0
+
+Click the **sparkles** on a job card to tailor a resume, write a cover letter, save the job or generate a package. **Generate package** uses Balanced mode for missing documents and keeps saved drafts. When both documents exist, choose **Review package**.
+
+Opening **Resume Studio** or **Cover Letter Studio** from the sidebar starts a fresh selection. Search by title, employer, location, announcement number, series or grade. Combine terms such as `2210 Denver`. Choose Federal or Private to narrow the results. **Suggested** lists saved and shortlisted positions first, then jobs with drafts, recently viewed jobs and the remaining postings. Pages show ten jobs. **Recently viewed** remembers up to 50 postings in the current tab until reload. Save edits before changing jobs or leaving a studio.
+
+Use **Document History** to search by posting, document type or generation date. Open the current draft in its studio or read a previous version. Older records without a generation date use their saved date. Windows includes existing revisions. Browser history starts with drafts present at upgrade and cannot recover versions overwritten before this release.
+
 ## Resume formatting
 
 **Master** is the default for new private and federal resumes, including application packages. In **Resume Studio**, choose **Formatting → Master** and open **Preview formatted resume**. Select **Save draft** to apply the style to existing draft text without regenerating it. Review before approval. Modern and Classic remain available. Cover letters keep their own formatting.
