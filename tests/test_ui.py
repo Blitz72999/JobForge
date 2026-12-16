@@ -1,0 +1,286 @@
+"""Headless end-to-end workflow using a disposable database and a fixture job."""
+
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import httpx
+import pytest
+from playwright.sync_api import expect, sync_playwright
+
+
+@pytest.fixture
+def url(tmp_path):
+    assert Path("web/dist/index.html").is_file(), "Build the web app before the full tests."
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        host = "127.0.0.1:" + str(sock.getsockname()[1])
+    url = "http://" + host
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "server.main:app",
+            "--port",
+            host.split(":")[1],
+            "--log-level",
+            "warning",
+        ],
+        env=dict(os.environ, JOBFORGE_DATA=str(tmp_path), JOBFORGE_PREVIEW=host),
+    )
+    try:
+        for _ in range(90):
+            try:
+                if httpx.get(url).is_success:
+                    break
+            except httpx.ConnectError:
+                time.sleep(0.1)
+        yield url
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+
+
+def test_ui(url):
+    with sync_playwright() as p:
+        b = (
+            p.firefox.launch()
+            if os.getenv("JF_FIREFOX")
+            else p.chromium.launch(executable_path=shutil.which("chromium"))
+        )
+        page = b.new_page()
+        page.set_default_timeout(5500)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(e))
+        page.goto(url)
+
+        def click(s):
+            page.get_by_text(s, exact=True).first.click()
+
+        click("Get started")
+        page.locator("input[type=file]").set_input_files(
+            dict(
+                name="profile.txt",
+                mimeType="text/plain",
+                buffer="Taylor Test\nSkills: Linux\nExperience\nAdministrator | Example Co\nRemote • May 2022 – Present\n- Supported Linux servers for a small company\nEducation\nBachelor of Science in Computing | Example College\nMay 2022\nConcentration: Networks".encode(),
+            )
+        )
+        page.locator("input[value='Taylor Test']").wait_for()
+        expect(page.get_by_label("Employer", exact=True)).to_have_value("Example Co")
+        expect(page.get_by_label("Start date").first).to_have_value("2022-05")
+        expect(page.get_by_label("Concentration", exact=True)).to_have_value("Networks")
+        expect(page.get_by_label("End or graduation date")).to_have_value("2022-05")
+        page.get_by_label("Employer", exact=True).fill("Personal edit")
+        with page.expect_event("dialog") as dismissed:
+            page.once("dialog", lambda dialog: dialog.dismiss())
+            click("Rebuild from resume text")
+        assert dismissed.value.type == "confirm"
+        expect(page.get_by_label("Employer", exact=True)).to_have_value("Personal edit")
+        page.once("dialog", lambda dialog: dialog.accept())
+        click("Rebuild from resume text")
+        expect(page.get_by_label("Employer", exact=True)).to_have_value("Example Co")
+        page.get_by_role("checkbox").check()
+        click("Save verified version")
+        page.get_by_text("New profile version saved").wait_for()
+        click("Overview")
+        click("Add job")
+        modal = page.get_by_role("dialog")
+        modal.get_by_label("Job title").fill("Systems Administrator")
+        modal.get_by_label("Company").fill("Example")
+        modal.get_by_label("Job description").fill("Linux required. Remote.")
+        modal.get_by_role("button", name="Add job").click()
+        click("Tailor resume")
+        original = "- Supported Linux servers for a small company"
+        suggestion = "- Provided Linux server support for a small company"
+
+        def with_edits(route):
+            response = route.fetch()
+            state = response.json()
+            for job in state["jobs"]:
+                if d := job["drafts"].get("Resume"):
+                    d["suggestions"] = [dict(original=original, suggestion=suggestion)]
+            route.fulfill(response=response, json=state)
+
+        page.route("**/api/state", with_edits)
+        click("Generate")
+        editor = page.get_by_label("Draft", exact=True)
+        editor.wait_for()
+        click("Preview formatted resume")
+        page.get_by_role("img", name="Resume page 1").wait_for()
+        click("Preview formatted resume")
+        start = editor.input_value()
+        assert original in start
+        use = page.get_by_role("radio", name="Use suggestion")
+        use.check()
+        expect(editor).to_have_value(start.replace(original, suggestion))
+        page.get_by_role("radio", name="Keep original").check()
+        expect(editor).to_have_value(start)
+        editor.fill(start.replace(original, "- Edited manually"))
+        expect(use).to_be_disabled()
+        editor.fill(start)
+        use.check()
+        click("Save draft")
+        page.get_by_text("Draft saved", exact=True).wait_for()
+        expect(use).to_be_checked()
+        expect(editor).to_have_value(start.replace(original, suggestion))
+        click("Approve")
+        page.get_by_text("Resume · Approved").wait_for()
+        with page.expect_download() as download:
+            click("PDF")
+        assert download.value.path().read_bytes().startswith(b"%PDF")
+        click("Application review")
+        click("Cover letter")
+        click("Generate")
+        expect(page.get_by_label("Draft", exact=True)).to_have_value(
+            __import__("re").compile("Example")
+        )
+        editor.fill(editor.input_value().replace("Systems Administrator", "Other role"))
+        click("Save draft")
+        page.get_by_text("Draft saved", exact=True).wait_for()
+        click("Application review")
+        modal.get_by_text("1 of 2 approved").wait_for()
+        modal.get_by_text("Cover letter · Verify job title.", exact=False).wait_for()
+        modal.get_by_label("Optimization").select_option("Aggressive")
+        page.once("dialog", lambda dialog: dialog.accept())
+        click("Generate Application Package")
+        modal.get_by_text("0 of 2 approved").wait_for()
+        assert modal.locator(".package-text").count() == 2
+        expect(modal.get_by_text("Screening questions", exact=True)).to_be_visible()
+        modal.get_by_label("Status").select_option("Ready for review")
+        click("Save changes")
+        page.get_by_text("Application updated").wait_for()
+        page.keyboard.press("Escape")
+        click("Application Tracker")
+        click("Kanban")
+        page.get_by_text("Systems Administrator").first.wait_for()
+        click("Overview")
+        for w in (1440, 1024, 768, 390, 320):
+            page.set_viewport_size({"width": w, "height": 844})
+            assert page.evaluate("document.documentElement.scrollWidth") <= w
+        page.get_by_label("Toggle theme").click()
+        assert page.locator(".light").count()
+        assert not errors
+        b.close()
+
+
+def test_api_settings_ui(url):
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=shutil.which("chromium"))
+        page = b.new_page()
+        page.set_default_timeout(5000)
+
+        def desktop(route):
+            result = route.fetch()
+            route.fulfill(response=result, json={**result.json(), "preview": False})
+
+        page.route("**/api/state", desktop)
+        page.route(
+            "**/api/providers/JSearch",
+            lambda r: r.fulfill(json=None, body="null", content_type="application/json"),
+        )
+        page.goto(url)
+        page.get_by_text("Job Source Settings", exact=True).click()
+        page.get_by_label("Include JSearch in private searches").check()
+        page.get_by_label("JSearch API key").fill("fixture-key")
+        page.get_by_text("Save JSearch credentials", exact=True).click()
+        expect(page.get_by_label("JSearch API key")).to_have_value("")
+        page.get_by_label("JSearch pages per refresh").select_option("3")
+        page.get_by_label("Default keywords").fill("Network Engineer")
+        page.get_by_text("Save settings", exact=True).last.click()
+        page.get_by_text("Settings saved", exact=True).wait_for()
+        page.get_by_text("Private Jobs", exact=True).click()
+        page.get_by_text("Refresh feeds also queries JSearch", exact=False).wait_for()
+        page.get_by_text("Job Source Settings", exact=True).click()
+        expect(page.get_by_label("Default keywords")).to_have_value("Network Engineer")
+        expect(page.get_by_label("JSearch pages per refresh")).to_have_value("3")
+        expect(page.get_by_label("Adzuna pages per refresh")).to_have_value("5")
+        expect(page.get_by_label("Include JSearch in private searches")).to_be_checked()
+        expect(page.get_by_label("Also include enabled private APIs")).not_to_be_checked()
+        b.close()
+
+
+def test_local_writer_setup(url):
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=shutil.which("chromium"))
+        page = b.new_page()
+        page.set_default_timeout(12000)
+
+        def desktop(route):
+            result = route.fetch()
+            route.fulfill(response=result, json={**result.json(), "preview": False})
+
+        page.route("**/api/state", desktop)
+        page.route("**/api/models", lambda r: r.fulfill(json=["qwen2.5:7b"]))
+        page.goto(url)
+        page.get_by_text("AI Model Settings", exact=True).click()
+        page.get_by_text("Use qwen2.5:7b", exact=True).click()
+        page.get_by_text("Local writing enabled", exact=True).wait_for()
+        page.reload()
+        page.get_by_text("AI Model Settings", exact=True).click()
+        expect(page.get_by_label("Local model", exact=False)).to_have_value("qwen2.5:7b")
+        expect(page.get_by_label("Context (2048–16384)")).to_have_value("4096")
+        b.close()
+
+
+def test_review_screening_batch(url):
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=shutil.which("chromium"))
+        page = browser.new_page()
+        page.set_default_timeout(12000)
+        page.goto(url)
+        page.get_by_text("Get started", exact=True).click()
+        page.get_by_label("Full name", exact=False).first.fill("Fictional User")
+        page.get_by_label("Salary expectations").fill("$80,000")
+        page.get_by_label("Availability", exact=True).fill("April")
+        page.get_by_text("Firefox autofill records", exact=False).click()
+        page.get_by_text("Add employment", exact=True).click()
+        page.get_by_label("Employer", exact=True).fill("Test Org")
+        page.get_by_label("Job title", exact=True).fill("Analyst")
+        page.get_by_role("checkbox").check()
+        page.get_by_text("Save verified version").click()
+        page.get_by_text("New profile version saved").wait_for()
+        page.get_by_text("Answer Library", exact=True).first.click()
+        page.get_by_label("Question", exact=True).fill("Salary expectations?")
+        page.get_by_text("Add question", exact=True).click()
+        page.get_by_label("Question", exact=True).last.fill("When can you start?")
+        page.get_by_text("Draft unanswered questions", exact=True).click()
+        expect(page.get_by_role("textbox", name="Answer", exact=True).last).to_have_value("April")
+        page.get_by_label("Maximum characters").last.fill("3")
+        expect(page.get_by_role("checkbox").last).to_be_disabled()
+        page.get_by_label("Maximum characters").last.fill("10")
+        for box in page.get_by_role("checkbox").all():
+            box.check()
+        page.get_by_text("Approve & save (2)", exact=True).click()
+        page.get_by_text("Reviewed answers saved").wait_for()
+        expect(page.get_by_text("Reuse", exact=True)).to_have_count(2)
+        browser.close()
+
+
+def test_activity_pages(url):
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=shutil.which("chromium"))
+        page = b.new_page()
+        page.set_default_timeout(6500)
+        page.goto(url)
+        page.evaluate("""async()=>{for(let i=0;i<51;i++){
+          const r=await fetch('/api/settings',{method:'POST',headers:{'X-JobForge':'1','Content-Type':'application/json'},body:'{}'});
+          if(!r.ok)throw Error('setup failed')
+        }}""")
+        page.get_by_text("Activity Logs", exact=True).click()
+        nav = page.get_by_role("navigation", name="Activity pages above")
+        page.get_by_text("1–25 of 51 entries").wait_for()
+        nav.get_by_text("Next").click()
+        page.get_by_text("26–50 of 51 entries").wait_for()
+        nav.get_by_text("Last").click()
+        page.get_by_text("51–51 of 51 entries").wait_for()
+        expect(nav.get_by_text("Next")).to_be_disabled()
+        nav.get_by_text("Previous").click()
+        page.get_by_text("26–50 of 51 entries").wait_for()
+        nav.get_by_text("First").click()
+        page.get_by_text("1–25 of 51 entries").wait_for()
+        b.close()

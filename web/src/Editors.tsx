@@ -1,0 +1,2425 @@
+import boards from "../../server/boards.json";
+import { MasterPreview } from "./MasterPreview";
+import { useLayoutEffect, useEffect, useState, type ReactNode } from "react";
+import { hosted } from "./api";
+import { items } from "./localMatch";
+import { specialties } from "./discovery";
+import { diffWordsWithSpace } from "diff";
+import {
+  X,
+  Upload,
+  Download,
+  Plus,
+  ExternalLink,
+  Check,
+  Trash2,
+  Save,
+  FileText,
+  Sparkles,
+  RotateCw,
+  ArrowRight,
+  Bookmark,
+} from "lucide-react";
+import {
+  type Job,
+  type State,
+  type Run,
+  type Data,
+  labelDate,
+  request,
+} from "./api";
+type Context = {
+  state: State;
+  run: Run;
+  go: (page: string, id?: number) => void;
+  open: (id: number) => void;
+};
+type Form = { v: Data; set: (x: Data) => void };
+function Fields({ v, set, fields }: { fields: string } & Form) {
+  return (
+    <div className="fields">
+      {fields.split("|").map((f) => {
+        const [key, label, type = "text", options] = f.split(":");
+        const p = {
+          value: v[key] ?? "",
+          onChange: (e: any) =>
+            set({
+              ...v,
+              [key]:
+                type === "number" ? Number(e.target.value) : e.target.value,
+            }),
+        };
+        return (
+          <label
+            className={type === "area" || type === "full" ? "wide" : ""}
+            key={key}
+          >
+            {label}
+            {type === "area" ? (
+              <textarea
+                rows={key === "description" || key === "experience" ? 6 : 3}
+                {...p}
+              />
+            ) : type === "select" ? (
+              <select {...p}>
+                {options.split(",").map((o) => (
+                  <option key={o} value={o}>
+                    {o || "Choose…"}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input type={type === "full" ? "text" : type} {...p} />
+            )}
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+function Select({
+  label,
+  value,
+  set,
+  values,
+}: {
+  label: string;
+  value: string;
+  set: (v: string) => void;
+  values: string[];
+}) {
+  return (
+    <label>
+      {label}
+      <select value={value} onChange={(e) => set(e.target.value)}>
+        {values.map((v) => (
+          <option key={v}>{v}</option>
+        ))}
+      </select>
+    </label>
+  );
+}
+export function Modal({
+  title,
+  close,
+  children,
+}: {
+  title: string;
+  close: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className="overlay"
+      onMouseDown={(e) => {
+        if (e.currentTarget === e.target) close();
+      }}
+    >
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className="card modal"
+      >
+        <div className="between">
+          <h2>{title}</h2>
+          <button className="icon" onClick={close} aria-label="Close">
+            <X />
+          </button>
+        </div>
+        {children}
+      </section>
+    </div>
+  );
+}
+const jobFields =
+  "sector:Sector:select:,Private,Federal|title:Job title *|company:Company *|location:Location|salary:Salary range|mode:Workplace:select:,Remote,Hybrid,On-site|employment:Employment type|url:Application URL:full|description:Job description:area";
+const extras =
+  "category:IT specialty:select:,Information Technology," +
+  Object.keys(specialties).join(",") +
+  "|country:Country or country code|level:Experience level:select:,Entry level / new grad,Junior,Mid-level,Senior,Expert|schedule:Schedule:select:,Full-time,Part-time,Intermittent|appointment:Appointment:select:,Permanent,Temporary,Term,Seasonal|travel:Travel (e.g. 25%)|relocation:Relocation:select:,Authorized,Not authorized|telework:Telework:select:,Eligible,Not eligible,N/A|skills:Technical skills|requisition:Requisition ID|posted:Posted:date|deadline:Deadline:date|experience:Experience|education:Education|required:Required qualifications:area|preferred:Preferred qualifications:area|clearance:Clearance|citizenship:Citizenship|series:Federal series|grade:Grade|specialized:Specialized experience:area|substitution:Education substitution|eligibility:Hiring authorities and eligibility|assessment:Assessment|documents:Required documents";
+export function AddJob({ run, open, sector }: Context & { sector: string }) {
+  const [v, set] = useState<Data>({ sector });
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(async () => {
+          const id = await request("jobs", v);
+          open(id);
+        }, "Job added");
+      }}
+    >
+      <p>
+        Paste the full posting, including required and preferred qualifications.
+        Confirm the extracted fields after saving.
+      </p>
+      <Fields v={v} set={set} fields={jobFields} />
+      <details>
+        <summary>Qualifications and federal fields</summary>
+        <Fields v={v} set={set} fields={extras} />
+      </details>
+      <button disabled={!v.company || !v.title} className="btn primary">
+        <Plus />
+        Add job
+      </button>
+    </form>
+  );
+}
+function clean(obj: Data = {}) {
+  const { id, stamp, verified, ...rest } = obj;
+  return rest;
+}
+export function Profile({ state, run, job, open }: Context & { job?: Job }) {
+  const [v, set] = useState<Data>(
+    hosted && state.demo
+      ? {}
+      : { ...clean(state.profiles[0]), ...state.autofillUpdates },
+  );
+  const [ok, O] = useState(false);
+  const [showRecords, show] = useState(
+    !!Object.keys(state.autofillUpdates || {}).length,
+  );
+  const [notice, notify] = useState(
+    showRecords
+      ? "Updated autofill suggestions from your saved resume. Check the entries below and save a verified version to use them in Firefox."
+      : "",
+  );
+  const rebuild = () =>
+    run(
+      async () => {
+        const next = await request("profile/records", {
+          experience: v.experience || "",
+          education: v.education || "",
+        });
+        const found = ["roles", "schools"].filter((k) => next[k].length);
+        if (!found.length) {
+          notify(
+            "No records recognized. Add entries below or check the resume text.",
+          );
+          return;
+        }
+        if (
+          found.some((k) => v[k]?.length) &&
+          !confirm(
+            "Replace the recognized sections in this editor with newly extracted records? Unsaved changes to those records will be lost.",
+          )
+        )
+          return;
+        set({ ...v, ...Object.fromEntries(found.map((k) => [k, next[k]])) });
+        notify(
+          "Rebuilt " +
+            found
+              .map((k) => (k === "roles" ? "employment" : "education"))
+              .join(" and ") +
+            ". Check each entry before saving.",
+        );
+        O(false);
+      },
+      "",
+      false,
+    );
+
+  return (
+    <div className="two">
+      <section className="card pane">
+        <div className="between">
+          <h2>Professional profile</h2>
+          <label className="btn primary">
+            <Upload />
+            Upload master resume
+            <input
+              hidden
+              type="file"
+              accept=".docx,.pdf,.txt"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (!f) return;
+                const fd = new FormData();
+                fd.append("file", f);
+                run(async () => {
+                  const imported = await request("import", fd);
+                  set(imported);
+                  show(true);
+                  notify(
+                    "Review the records extracted from your upload. Add any missing details before saving.",
+                  );
+                  O(false);
+                }, "Review parsed details before verifying.");
+                e.target.value = "";
+              }}
+            />
+          </label>
+        </div>
+        <p>
+          PDF, DOCX or TXT · 5 MB maximum.{" "}
+          {hosted
+            ? "The file is read and stored only in this browser. Use Settings to clear it."
+            : "Files stay on this computer."}{" "}
+          Review every skill and remove any you cannot substantiate before
+          saving.
+        </p>
+        {hosted && state.demo && (
+          <p>
+            Saving your first verified version replaces the sample profile.
+            Remove sample jobs in Settings.
+          </p>
+        )}
+        {job && (
+          <button className="link" onClick={() => open(job.id)}>
+            Return to {job.title} at {job.company}
+          </button>
+        )}
+        <Fields
+          v={v}
+          set={(x) => {
+            set(x);
+            O(false);
+          }}
+          fields="name:Full name *|email:Email|phone:Phone|location:Address or location|links:Professional links:full|summary:Professional summary:area|experience:Employment history and accomplishments:area|skills:Technical skills (comma separated):area|education:Education:area|projects:Projects:area|certifications:Certifications:area|salary:Salary expectations|availability:Availability|authorization:Work authorization|clearance:Clearance|eligibility:Federal eligibility and preferences:area|federal:Federal employment details (employer, dates, hours per week, series, grade and supervisor):area"
+        />
+        {!hosted && (
+          <details
+            open={showRecords}
+            onToggle={(e) => show(e.currentTarget.open)}
+          >
+            <summary>
+              Firefox autofill records · {v.roles?.length || 0} jobs ·{" "}
+              {v.schools?.length || 0} schools
+            </summary>
+            {notice && <p className="mint">{notice}</p>}
+            <p>
+              Uploads fill these entries automatically. If you edit Employment
+              history or Education above, rebuild the entries or edit them
+              below. Missing dates stay blank. Use YYYY-MM for month fields.
+            </p>
+            <button className="btn" onClick={rebuild}>
+              <RotateCw />
+              Rebuild from resume text
+            </button>
+            {["roles", "schools"].map((k) => {
+              const roles = k === "roles",
+                rows: Data[] = v[k] || [];
+              const change = (next: Data[]) => {
+                set({ ...v, [k]: next });
+                O(false);
+              };
+              return (
+                <section key={k} className="stack">
+                  <h3>{roles ? "Employment" : "Education"}</h3>
+                  {rows.map((record, i) => (
+                    <div key={i} className="inset">
+                      <Fields
+                        v={record}
+                        set={(entry) =>
+                          change(rows.map((r, n) => (n === i ? entry : r)))
+                        }
+                        fields={
+                          roles
+                            ? "title:Job title|employer:Employer|location:Work location|start:Start date|end:End date|description:Responsibilities:area"
+                            : "school:School|degree:Degree|major:Field of study|concentration:Concentration|location:School location|start:Start date|end:End or graduation date"
+                        }
+                      />
+                      <button
+                        className="link"
+                        onClick={() => change(rows.filter((_, n) => n !== i))}
+                      >
+                        Remove entry
+                      </button>
+                    </div>
+                  ))}
+                  <button
+                    className="btn"
+                    disabled={rows.length >= (roles ? 50 : 30)}
+                    onClick={() => change([...rows, {}])}
+                  >
+                    <Plus />
+                    {roles ? "Add employment" : "Add school"}
+                  </button>
+                </section>
+              );
+            })}
+          </details>
+        )}
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={ok}
+            onChange={(e) => O(e.target.checked)}
+          />
+          I have verified the facts and dates above.
+        </label>
+        <button
+          className="btn primary"
+          disabled={!ok || !v.name}
+          onClick={() =>
+            run(async () => {
+              await request("profile", { ...v, verified: true });
+              O(false);
+              notify("");
+              if (job) open(job.id);
+            }, "New profile version saved")
+          }
+        >
+          <Save />
+          Save verified version
+        </button>
+      </section>
+      <div className="stack">
+        <section className="card pane">
+          <h2>Skills for matching · {items(v.skills).length}</h2>
+          <p>
+            Click a skill to remove it. Add others in the technical skills
+            field.
+          </p>
+          <div className="tags">
+            {items(v.skills).map((skill) => (
+              <button
+                className="skill"
+                key={skill}
+                onClick={() => {
+                  set({
+                    ...v,
+                    skills: items(v.skills)
+                      .filter((x) => x !== skill)
+                      .join(", "),
+                  });
+                  O(false);
+                }}
+              >
+                {skill} <X size={12} />
+              </button>
+            ))}
+          </div>
+        </section>
+        <section className="card pane">
+          <h2>Federal work history</h2>
+          <p>
+            For each position, include employer, job title, month/year dates,
+            hours per week and relevant accomplishments. Include series and
+            grade for past federal work only.
+          </p>
+        </section>
+        <section className="card pane">
+          <h2>Version history</h2>
+          <p>Select a version to review or restore it as a new copy.</p>
+          {(hosted && state.demo ? [] : state.profiles).map((p, i) => (
+            <button
+              key={p.id}
+              className="result"
+              onClick={() => {
+                set(clean(p));
+                O(false);
+              }}
+            >
+              Version {state.profiles.length - i} · {labelDate(p.stamp)}
+              <RotateCw size={16} />
+            </button>
+          ))}
+        </section>
+        <section className="card pane">
+          <h2>Original files</h2>
+          <p>
+            Imported files remain unchanged. Check parsed text against the
+            original, including contact details and employment dates.
+          </p>
+          {state.files.map((f) => (
+            <button
+              className="result"
+              key={f.id}
+              onClick={() =>
+                run(
+                  () => request("original/" + f.id, undefined, "GET", true),
+                  "",
+                  false,
+                )
+              }
+            >
+              {f.name}
+              <Download size={16} />
+            </button>
+          ))}
+        </section>
+      </div>
+    </div>
+  );
+}
+function PackageReview({
+  job,
+  profile,
+  docs,
+  go,
+}: {
+  job: Job;
+  profile: Data;
+  docs: Data[];
+  go: Context["go"];
+}) {
+  const warnings = new Set<string>();
+  const normalize = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+  if (docs.some((d) => d.profileId !== profile.id))
+    warnings.add(
+      "A draft uses an older master resume. Regenerate to use the latest verified version.",
+    );
+  if (docs[0].profileId !== docs[1].profileId)
+    warnings.add("The documents use different resume versions.");
+  for (const d of docs) {
+    const fields: [string, string][] = [
+      ["name", profile.name],
+      ["email", profile.email],
+      ["phone", profile.phone],
+    ];
+    if (d.kind !== "Resume" || d.template !== "Master") {
+      fields.push(["job title", job.title]);
+      if (!job.federal || d.kind === "Cover letter")
+        fields.push(["employer", job.company]);
+    }
+    if (job.federal)
+      fields.push(
+        ["announcement", job.requisition],
+        ["grade", job.grade],
+        ["series", job.series],
+      );
+    const text = normalize(d.text);
+    const missing = fields
+      .filter(([, value]) => value && !text.includes(normalize(value)))
+      .map(([label]) => label);
+    if (missing.length)
+      warnings.add(
+        d.kind +
+          " · Verify " +
+          missing.join(", ") +
+          ". Expected wording was missing.",
+      );
+    for (const note of d.checks || []) warnings.add(note);
+  }
+  return (
+    <section className="inset package-review" aria-label="Application package">
+      <div className="between">
+        <h2>Application package</h2>
+        <small>{docs.filter((d) => d.approved).length} of 2 approved</small>
+      </div>
+      {warnings.size ? (
+        [...warnings].map((w) => (
+          <p key={w} className="warn">
+            {w}
+          </p>
+        ))
+      ) : (
+        <p className="mint">
+          Profile and listed job details match both drafts.
+        </p>
+      )}
+      <p>
+        Checks compare saved profile versions and look for contact and job
+        details. Review all claims and dates yourself.
+      </p>
+      {docs.map((d) => (
+        <details key={d.kind}>
+          <summary>
+            {d.kind} · {d.approved ? "Approved" : "Draft"}
+          </summary>
+          <small>
+            {d.method} · {d.mode}
+          </small>
+          <div className="package-text">{d.text}</div>
+        </details>
+      ))}
+      {docs[0].suggestions?.length > 0 && (
+        <p>
+          {docs[0].suggestions.length} experience suggestions in Resume Studio.
+          Only your saved choices appear here.
+        </p>
+      )}
+      <div className="toolbar">
+        <button className="btn" onClick={() => go("Resume Studio", job.id)}>
+          Review resume
+        </button>
+        <button
+          className="btn"
+          onClick={() => go("Cover Letter Studio", job.id)}
+        >
+          Review cover letter
+        </button>
+        {!hosted && (
+          <button className="btn" onClick={() => go("Answer Library", job.id)}>
+            Screening questions
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export function JobDetails({ job: j, state, go, run }: Context & { job: Job }) {
+  const [v, set] = useState<Data>({
+    status: j.status,
+    notes: j.notes,
+    followup: j.followup,
+    applied: j.applied,
+    answers: j.answers.map((a) => a.id),
+  });
+  const [matrix, M] = useState<Data[]>([]);
+  useEffect(() => {
+    if (j.federal)
+      run(async () => M(await request("jobs/" + j.id + "/matrix")), "", false);
+  }, [j.id, j.required, j.specialized, state.profiles[0]?.id]);
+  useEffect(() => set((old) => ({ ...old, status: j.status })), [j.status]);
+  const [corrected, edit] = useState<Data>(
+    Object.fromEntries(
+      (jobFields + "|" + extras)
+        .split("|")
+        .map((f) => f.split(":")[0])
+        .map((k) => [k, j[k]]),
+    ),
+  );
+  const needsProfile =
+    !state.profiles.length || (hosted && state.demo && !j.sample);
+  const r = needsProfile ? null : j.report;
+  const resumeKind = j.federal ? "Federal resume" : "Resume";
+  const pair = [j.drafts[resumeKind], j.drafts["Cover letter"]].filter(Boolean);
+  const [mode, setMode] = useState<string>(
+    j.drafts[resumeKind]?.mode || "Balanced",
+  );
+  const drafts = Object.values(j.drafts).filter(
+    (d) => pair.length !== 2 || !pair.includes(d),
+  );
+  const path = "jobs/" + j.id;
+  return (
+    <>
+      <div className="between">
+        <div>
+          <h1>{j.title}</h1>
+          <small>
+            {j.sample ? "Sample · " : ""}
+            {j.federal
+              ? "Federal · " + [j.series, j.grade].filter(Boolean).join(" · ")
+              : "Private sector"}
+          </small>
+          <p>
+            {[j.company, j.location, j.mode, j.salary]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+        </div>
+        <button
+          className="icon"
+          aria-label="Bookmark"
+          onClick={() =>
+            run(() => request(path, { saved: !j.saved }), "Bookmark updated")
+          }
+        >
+          <Bookmark
+            className={j.saved ? "mint" : ""}
+            fill={j.saved ? "currentColor" : "none"}
+          />
+        </button>
+      </div>
+      {needsProfile ? (
+        <button
+          className="btn primary"
+          onClick={() => go("Master Resume", j.id)}
+        >
+          <Upload />
+          Upload master resume to tailor
+        </button>
+      ) : (
+        <>
+          <div className="toolbar">
+            <button
+              className="btn primary"
+              onClick={() => {
+                if (
+                  pair.length &&
+                  !confirm(
+                    "Replace this job’s resume and cover letter, including edits and approvals, with new drafts from your latest verified profile?",
+                  )
+                )
+                  return;
+                run(
+                  () =>
+                    request(path + "/prepare?replace=true&mode=" + mode, {}),
+                  "Application package ready for review",
+                );
+              }}
+            >
+              <Sparkles />
+              Generate Application Package
+            </button>
+            <Select
+              label="Optimization"
+              value={mode}
+              set={setMode}
+              values={["Conservative", "Balanced", "Aggressive"]}
+            />
+          </div>
+          {pair.length === 2 && (
+            <PackageReview
+              job={j}
+              profile={state.profiles[0]}
+              docs={pair}
+              go={go}
+            />
+          )}
+        </>
+      )}
+      {pair.length !== 2 && (
+        <div className="toolbar">
+          <button className="btn" onClick={() => go("Resume Studio", j.id)}>
+            <FileText /> Tailor resume
+          </button>
+          <button
+            className="btn"
+            onClick={() => go("Cover Letter Studio", j.id)}
+          >
+            Cover letter
+          </button>
+          {!hosted && (
+            <button className="btn" onClick={() => go("Answer Library", j.id)}>
+              Answers
+            </button>
+          )}
+        </div>
+      )}
+      {r ? (
+        <div className="inset">
+          <div className="between">
+            <h2 className="mint">
+              {r.score == null ? "Unscored" : r.score + "% match"} ·{" "}
+              {r.recommendation}
+            </h2>
+            <button
+              className="link"
+              onClick={() =>
+                run(() => request(path + "/analyze", {}), "Evidence ranked")
+              }
+            >
+              <Sparkles size={16} />
+              Analyze
+            </button>
+          </div>
+          <p>{r.explanation}</p>
+          <div className="tags">
+            {Object.entries(r.scores).map(([k, v]) => (
+              <span key={k}>
+                {k} {String(v)}%
+              </span>
+            ))}
+          </div>
+          <div className="tags">
+            {r.transferable.map((x: string) => (
+              <span className="hit" key={x}>
+                <Check size={13} />
+                {x}
+              </span>
+            ))}
+          </div>
+          {!!r.skillGaps?.length && (
+            <p className="warn">
+              Missing skill evidence · {r.skillGaps.join(", ")}
+            </p>
+          )}
+          {r.flags.map((x: string) => (
+            <p key={x} className="warn">
+              {x}
+            </p>
+          ))}
+          {!!r.missing.length && (
+            <details>
+              <summary>Missing evidence ({r.missing.length})</summary>
+              {r.missing.map((x: string, i: number) => (
+                <p key={i}>{x}</p>
+              ))}
+            </details>
+          )}
+          {j.analysis && (
+            <>
+              <h3>{j.analysis.method}</h3>
+              <p>{j.analysis.evidence.join("\n")}</p>
+            </>
+          )}
+        </div>
+      ) : (
+        <button className="link" onClick={() => go("Master Resume", j.id)}>
+          Verify your profile to calculate a match <ArrowRight size={15} />
+        </button>
+      )}
+      {j.federal && (
+        <section>
+          <h2>Federal qualification matrix</h2>
+          <p>
+            {j.series} {j.grade} · Review the current announcement and agency
+            page limit. Verify dates, hours per week, grade and eligibility.
+          </p>
+          {!matrix.length && (
+            <p>
+              No specialized requirements were identified. Review the original
+              announcement.
+            </p>
+          )}
+          {matrix.map((m, i) => (
+            <div className="inset" key={i}>
+              <b>{m.requirement}</b>
+              <p>
+                {m.strength} · {m.missing}
+              </p>
+              <p>Suggested evidence · {m.recommendation}</p>
+            </div>
+          ))}
+        </section>
+      )}
+      <details>
+        <summary>Posting · {j.source}</summary>
+        {j.source === "Adzuna" && (
+          <a
+            href="https://www.adzuna.com/"
+            className="adzuna"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Adzuna
+          </a>
+        )}
+        <p>{j.description || "No description provided."}</p>
+        {("employment:Employment|" + extras).split("|").map((x) => {
+          const [k, label] = x.split(":");
+          return j[k] ? (
+            <p key={k}>
+              <b>{label}</b> · {j[k]}
+            </p>
+          ) : null;
+        })}
+      </details>
+      <details>
+        <summary>Review extracted fields</summary>
+        <Fields v={corrected} set={edit} fields={jobFields + "|" + extras} />
+        <button
+          className="btn"
+          onClick={() =>
+            run(
+              () =>
+                request(path + "/correct", { ...corrected, source: j.source }),
+              "Requirements updated",
+            )
+          }
+        >
+          Save job details
+        </button>
+        {j.original && (
+          <details>
+            <summary>Original posting</summary>
+            <p>{j.original.description}</p>
+          </details>
+        )}
+      </details>
+      <h2>Application review</h2>
+      {!needsProfile && pair.length === 1 && (
+        <button
+          className="btn"
+          onClick={() =>
+            run(
+              () => request(path + "/prepare?mode=" + mode, {}),
+              "Materials prepared for review",
+            )
+          }
+        >
+          <Sparkles />
+          Prepare missing documents
+        </button>
+      )}
+      {drafts.map((d) => (
+        <details key={d.kind}>
+          <summary>
+            {d.kind} · {d.approved ? "Approved" : "Draft"}
+          </summary>
+          <p>{d.text}</p>
+        </details>
+      ))}
+      {!Object.keys(j.drafts).length && <p>No documents prepared yet.</p>}
+      {state.answers
+        .filter((a) => !a.job || a.job === j.id)
+        .map((a) => (
+          <label key={a.id} className="check">
+            <input
+              type="checkbox"
+              checked={v.answers.includes(a.id)}
+              onChange={(e) =>
+                set({
+                  ...v,
+                  answers: e.target.checked
+                    ? [...v.answers, a.id]
+                    : v.answers.filter((n: number) => n !== a.id),
+                })
+              }
+            />
+            {a.question} — {a.answer}
+          </label>
+        ))}
+      <p>
+        Check all documents and answers. Submit manually on the employer’s site,
+        then record your status here.
+      </p>
+      {j.url && (
+        <a className="btn" href={j.url} target="_blank" rel="noreferrer">
+          Open original listing <ExternalLink />
+        </a>
+      )}
+      <div className="fields">
+        <Select
+          value={v.status}
+          label="Status"
+          values={state.statuses}
+          set={(status) => set({ ...v, status })}
+        />
+      </div>
+      <Fields
+        v={v}
+        set={set}
+        fields="applied:Applied on:date|followup:Follow up:date|notes:Interview notes:area"
+      />
+      <button
+        className="btn primary"
+        onClick={() => run(() => request(path, v), "Application updated")}
+      >
+        <Check />
+        Save changes
+      </button>
+      <details>
+        <summary>History</summary>
+        {j.history.map((h, i) => (
+          <p key={i}>
+            {labelDate(h.stamp)} · {h.status}
+          </p>
+        ))}
+        {j.submitted && (
+          <>
+            <h3>Recorded at submission</h3>
+            {Object.values<Data>(j.submitted.drafts).map((d) => (
+              <details key={d.kind}>
+                <summary>{d.kind}</summary>
+                <p>{d.text}</p>
+              </details>
+            ))}
+            {j.submitted.answers.map((a: Data) => (
+              <p key={a.id}>
+                {a.question} · {a.answer}
+              </p>
+            ))}
+          </>
+        )}
+      </details>
+    </>
+  );
+}
+function JobSelect({
+  jobs,
+  value,
+  set,
+  blank = false,
+}: {
+  jobs: Job[];
+  value?: number;
+  set: (n: number) => void;
+  blank?: boolean;
+}) {
+  return (
+    <label>
+      Job
+      <select value={value ?? 0} onChange={(e) => set(+e.target.value)}>
+        {blank && <option value={0}>General answer</option>}
+        {jobs.map((j) => (
+          <option key={j.id} value={j.id}>
+            {j.title} · {j.company}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+function comparison(original: string, text: string, side: boolean) {
+  return diffWordsWithSpace(original, text).map((p, i) =>
+    (side ? p.added : p.removed) ? null : (
+      <span key={i} className={p.added ? "added" : p.removed ? "removed" : ""}>
+        {p.value}
+      </span>
+    ),
+  );
+}
+function BulletReview({
+  suggestions,
+  text,
+  update,
+}: {
+  suggestions: Array<{ original: string; suggestion: string }>;
+  text: string;
+  update: (value: string) => void;
+}) {
+  const lines = text.split("\n");
+  return (
+    <details open className="bullet-review">
+      <summary>Review experience bullets · {suggestions.length}</summary>
+      <p>
+        Choose the wording for each bullet. Check scope, tools and results
+        before saving. Your master resume stays unchanged.
+      </p>
+      {suggestions.map(({ original, suggestion }, i) => {
+        const matches = lines.flatMap((line, n) =>
+          line === original || line === suggestion ? [n] : [],
+        );
+        const index = matches[0];
+        const locked = matches.length !== 1;
+        return (
+          <fieldset key={original}>
+            <legend>Bullet {i + 1}</legend>
+            <div className="compare">
+              {[original, suggestion].map((value, k) => (
+                <label key={k}>
+                  <span>
+                    <input
+                      type="radio"
+                      name={"bullet-" + i}
+                      disabled={locked}
+                      checked={!locked && lines[index] === value}
+                      onChange={() =>
+                        update(
+                          lines
+                            .map((row, n) => (n === index ? value : row))
+                            .join("\n"),
+                        )
+                      }
+                    />
+                    {k ? "Use suggestion" : "Keep original"}
+                  </span>
+                  <span>
+                    {comparison(original.slice(2), suggestion.slice(2), !k)}
+                  </span>
+                </label>
+              ))}
+            </div>
+            {locked && (
+              <p>
+                Edited or repeated bullet. Review this line directly in the
+                draft.
+              </p>
+            )}
+          </fieldset>
+        );
+      })}
+    </details>
+  );
+}
+
+export function Studio({
+  job: j,
+  state,
+  change,
+  letter,
+  run,
+  go,
+  open,
+}: Context & { job?: Job; change: (n: number) => void; letter: boolean }) {
+  const [kind, H] = useState(
+    letter ? "Cover letter" : j?.federal ? "Federal resume" : "Resume",
+  );
+  const d = j?.drafts[kind];
+  const [v, set] = useState<Data>({
+    tone: j?.federal ? "Formal federal" : "Professional",
+    mode: "Balanced",
+    template: letter ? "Modern" : "Master",
+    pages: 2,
+  });
+  const [text, W] = useState(""),
+    [compare, C] = useState(false);
+  useLayoutEffect(() => {
+    W(d?.text ?? "");
+    if (d)
+      set({ mode: d.mode, tone: d.tone, pages: d.pages, template: d.template });
+    C(false);
+  }, [kind, d?.updated]);
+  if (!j)
+    return (
+      <button className="btn" onClick={() => go("Private Jobs")}>
+        Choose a job first
+      </button>
+    );
+  const p =
+    state.profiles.find((p) => p.id === d?.profileId) ?? state.profiles[0];
+  if (!p || (hosted && state.demo && !j.sample))
+    return (
+      <button className="btn primary" onClick={() => go("Master Resume", j.id)}>
+        Verify a master resume first
+      </button>
+    );
+  const original = [
+    "name",
+    "email",
+    "phone",
+    "location",
+    "links",
+    "summary",
+    "skills",
+    "experience",
+    "projects",
+    "education",
+    "certifications",
+    ...(kind === "Federal resume"
+      ? ["federal", "eligibility", "clearance"]
+      : []),
+  ]
+    .map((k) => p[k])
+    .filter(Boolean)
+    .join("\n\n");
+  const path = "jobs/" + j.id;
+  const changed =
+    d && (text !== d.text || Object.keys(v).some((k) => v[k] !== d[k]));
+  return (
+    <div className="stack">
+      <section className="card pane">
+        <div className="between">
+          <h2>
+            {letter
+              ? v.tone === "Formal federal"
+                ? "Federal cover letter"
+                : "Private industry cover letter"
+              : kind === "Federal resume"
+                ? "USAJOBS resume"
+                : "Private industry resume"}
+          </h2>
+          <button
+            className="link"
+            onClick={() =>
+              go(letter ? "Resume Studio" : "Cover Letter Studio", j.id)
+            }
+          >
+            {letter ? "Review resume" : "Review cover letter"}
+          </button>
+        </div>
+        <p>
+          {hosted ? "On-device AI" : "Local AI"} prioritizes verified evidence
+          for this posting.{" "}
+          {state.demo &&
+            hosted &&
+            "This is a sample profile. Upload your master resume to personalize it."}
+        </p>
+        {(kind === "Federal resume" ||
+          (letter && v.tone === "Formal federal")) && (
+          <p>
+            Verify dates, hours per week and the hiring agency’s instructions.{" "}
+            <a
+              className="mint"
+              target="_blank"
+              rel="noreferrer"
+              href="https://usajobshelp.opm.gov/hc/en-us/articles/52839989720851-How-do-I-write-a-resume-for-a-federal-job"
+            >
+              USAJOBS guidance
+            </a>
+          </p>
+        )}
+        <div className="options">
+          <JobSelect jobs={state.jobs} value={j.id} set={change} />
+          {!letter && (
+            <Select
+              label="Resume template"
+              value={kind}
+              set={(k) => {
+                H(k);
+                if (k === "Federal resume")
+                  set({ ...v, pages: Math.min(2, v.pages) });
+              }}
+              values={["Resume", "Federal resume"]}
+            />
+          )}
+          {letter ? (
+            <Select
+              label="Letter style"
+              values={[
+                "Professional",
+                "Concise",
+                "Technical",
+                "Formal federal",
+                "Conversational",
+              ]}
+              value={v.tone}
+              set={(tone) => set({ ...v, tone })}
+            />
+          ) : (
+            <Select
+              label="Optimization"
+              values={["Conservative", "Balanced", "Aggressive"]}
+              value={v.mode}
+              set={(mode) => set({ ...v, mode })}
+            />
+          )}
+          <Select
+            label="Formatting"
+            values={
+              letter ? ["Modern", "Classic"] : ["Master", "Modern", "Classic"]
+            }
+            value={v.template}
+            set={(template) => set({ ...v, template })}
+          />
+          <Select
+            label="Page limit"
+            values={
+              kind === "Federal resume" ? ["1", "2"] : ["1", "2", "3", "4", "5"]
+            }
+            value={String(v.pages)}
+            set={(pages) => set({ ...v, pages: +pages })}
+          />
+          <button
+            className="btn primary"
+            onClick={() => {
+              if (!d || confirm("Replace this draft with a new version?"))
+                run(
+                  () => request(path + "/generate", { ...v, kind }),
+                  "Draft generated",
+                );
+            }}
+          >
+            <Sparkles />
+            {d ? "Regenerate" : "Generate"}
+          </button>
+        </div>
+        {!letter && v.template === "Master" && (
+          <p>
+            Master uses a centered header, navy section rules and bold titles in
+            PDF and Word.{" "}
+            {d &&
+              d.template !== "Master" &&
+              "Save draft to apply the layout to your existing text."}
+          </p>
+        )}
+        {!letter && !hosted && (
+          <p>
+            {v.mode === "Conservative"
+              ? "Keep the original summary and experience bullets."
+              : state.settings.model
+                ? "Ollama will draft a summary and suggest changes for up to " +
+                  (v.mode === "Balanced" ? 4 : 12) +
+                  " experience bullets. Review suggestions before saving."
+                : "Enable Ollama in AI Model Settings for a tailored summary and experience bullet suggestions."}
+          </p>
+        )}
+      </section>
+      <section className="card pane">
+        <div className="between">
+          <h2>
+            {kind} {d && "· " + (d.approved && !changed ? "Approved" : "Draft")}
+          </h2>
+          <button className="link" onClick={() => open(j.id)}>
+            Application review <ArrowRight size={16} />
+          </button>
+        </div>
+        {d ? (
+          <>
+            <p>
+              {d.method} · Verified profile from {labelDate(p.stamp)}. Review
+              every change before sharing.
+            </p>
+            {d.profileId !== state.profiles[0].id && (
+              <p className="warn">
+                A newer verified profile is available. Regenerate to use it.
+              </p>
+            )}
+            {!!d.focus?.length && (
+              <p className="mint">Prioritized skills · {d.focus.join(", ")}</p>
+            )}
+            {d.checks?.map((x: string) => (
+              <p key={x} className="warn">
+                {x}
+              </p>
+            ))}
+            <details>
+              <summary>
+                {d.generated
+                  ? "Review the evidence used by Ollama"
+                  : "Job qualifications and supporting evidence"}
+              </summary>
+              <p>
+                {[j.required, j.specialized, j.skills, j.preferred]
+                  .filter(Boolean)
+                  .join("\n") || j.description}
+              </p>
+              <h3>Profile excerpts</h3>
+              <p>{d.evidence?.join("\n")}</p>
+            </details>
+            {d.unsupported.length > 0 && (
+              <p className="warn">
+                Unsupported keywords excluded · {d.unsupported.join(", ")}
+              </p>
+            )}
+            {!letter && !!d.suggestions?.length && (
+              <BulletReview
+                suggestions={d.suggestions}
+                text={text}
+                update={W}
+              />
+            )}
+            {!letter && d.generated && d.suggestions?.length === 0 && (
+              <p>
+                No validated bullet changes available. Original wording
+                retained.
+              </p>
+            )}
+            {!letter && (
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={compare}
+                  onChange={(e) => C(e.target.checked)}
+                />
+                Compare with master resume
+              </label>
+            )}
+            {!letter && v.template === "Master" && (
+              <MasterPreview text={text} pages={v.pages} kind={kind} />
+            )}
+            {compare ? (
+              <div className="compare">
+                <div>
+                  <h3>Original · removals</h3>
+                  <article>{comparison(original, text, true)}</article>
+                </div>
+                <div>
+                  <h3>Tailored · additions</h3>
+                  <article>{comparison(original, text, false)}</article>
+                </div>
+              </div>
+            ) : (
+              <textarea
+                aria-label="Draft"
+                className="editor"
+                value={text}
+                onChange={(e) => W(e.target.value)}
+              />
+            )}
+            <div className="toolbar">
+              {[false, true].map((approved) => (
+                <button
+                  key={String(approved)}
+                  className={"btn " + (approved ? "primary" : "")}
+                  onClick={() =>
+                    run(
+                      () =>
+                        request(path + "/revision", {
+                          kind,
+                          ...v,
+                          text,
+                          approved,
+                        }),
+                      approved ? "Approved" : "Draft saved",
+                    )
+                  }
+                >
+                  {approved ? "Approve" : "Save draft"}
+                </button>
+              ))}
+              {["docx", "pdf", "txt"].map((fmt) => (
+                <button
+                  disabled={changed}
+                  className="btn"
+                  key={fmt}
+                  onClick={() =>
+                    run(
+                      () =>
+                        request(
+                          path +
+                            "/export?kind=" +
+                            encodeURIComponent(kind) +
+                            "&fmt=" +
+                            fmt,
+                          undefined,
+                          "GET",
+                          true,
+                        ),
+                      "",
+                      false,
+                    )
+                  }
+                >
+                  <Download />
+                  {fmt.toUpperCase()}
+                </button>
+              ))}
+            </div>
+          </>
+        ) : (
+          <p className="empty">
+            Choose your options above and generate a draft for {j.company}.
+          </p>
+        )}
+      </section>
+    </div>
+  );
+}
+function blankQuestion(): Data {
+  return {
+    question: "",
+    answer: "",
+    style: "Auto",
+    words: 0,
+    characters: 0,
+    selected: false,
+  };
+}
+export function Answers({ state, run, job }: Context & { job?: Job }) {
+  const [target, T] = useState<number | null>(job?.id ?? null);
+  const [rows, R] = useState<Data[]>([blankQuestion()]);
+  function patch(i: number, change: Data) {
+    R((old) =>
+      old.map((r, n) => (n !== i ? r : { ...r, selected: false, ...change })),
+    );
+  }
+  const requestData = ({ question, words, characters, style }: Data) => ({
+    job: target,
+    question,
+    words,
+    characters,
+    style,
+  });
+  async function draft(i: number, fresh = false) {
+    const data = await request("screen", { ...requestData(rows[i]), fresh });
+    patch(i, { ...data, answer: data.answer || rows[i].answer });
+  }
+  const selected = rows.filter((r) => r.selected);
+  return (
+    <div className="two">
+      <section className="card pane">
+        <h2>Screening questions</h2>
+        <p>
+          Draft answers with your verified profile and the selected job. Auto
+          uses STAR for behavioral questions. Verify the situation, task, action
+          and result before saving. Handle sensitive questions on the employer
+          site.
+        </p>
+        {!state.settings.model && (
+          <p className="warn">
+            Enable Ollama in AI Model Settings for original responses. Profile
+            excerpts and saved answers are still available.
+          </p>
+        )}
+        <JobSelect
+          blank
+          jobs={state.jobs}
+          value={target ?? 0}
+          set={(job) => {
+            if (
+              rows.some((r) => r.answer) &&
+              !confirm("Change job and clear the answers in this editor?")
+            )
+              return;
+            T(job || null);
+            R(rows.map((r) => ({ ...blankQuestion(), question: r.question })));
+          }}
+        />
+        {rows.map((v, i) => {
+          const count = v.answer.trim().match(/\S+/g)?.length || 0;
+          const invalid =
+            !v.question.trim() ||
+            !v.answer.trim() ||
+            (v.characters > 0 && v.answer.length > v.characters) ||
+            (v.words > 0 && count > v.words) ||
+            v.method?.startsWith("Sensitive question");
+          return (
+            <section className="inset" key={i}>
+              <div className="between">
+                <strong>Question {i + 1}</strong>
+                {rows.length > 1 && (
+                  <button
+                    className="link"
+                    onClick={() => R(rows.filter((_, n) => n !== i))}
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+              <label>
+                Question
+                <textarea
+                  rows={3}
+                  value={v.question}
+                  maxLength={2000}
+                  onChange={(e) =>
+                    patch(i, {
+                      question: e.target.value,
+                      method: "",
+                      evidence: [],
+                    })
+                  }
+                />
+              </label>
+              <Select
+                label="Response style"
+                value={v.style}
+                values={["Auto", "Direct", "STAR"]}
+                set={(style) => patch(i, { style })}
+              />
+              <div className="fields">
+                {["words", "characters"].map((k) => (
+                  <label key={k}>
+                    Maximum {k}
+                    <input
+                      min="1"
+                      max={k === "words" ? 10000 : 50000}
+                      placeholder="No limit"
+                      type="number"
+                      value={v[k] || ""}
+                      onChange={(e) => patch(i, { [k]: +e.target.value })}
+                    />
+                  </label>
+                ))}
+              </div>
+              <button
+                className="btn"
+                disabled={!v.question.trim()}
+                onClick={() => run(() => draft(i, true), "", false)}
+              >
+                <Sparkles />
+                Generate new answer
+              </button>
+              {v.method && <p>{v.method}</p>}
+              {v.evidence?.length > 0 && (
+                <details>
+                  <summary>Supporting profile excerpts</summary>
+                  {v.evidence.map((line: string, n: number) => (
+                    <p key={n}>{line}</p>
+                  ))}
+                </details>
+              )}
+              <label>
+                Answer
+                <textarea
+                  rows={6}
+                  value={v.answer}
+                  onChange={(e) => patch(i, { answer: e.target.value })}
+                />
+              </label>
+              <small className={invalid && v.answer ? "warn" : ""}>
+                {count} words · {v.answer.length} characters
+              </small>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  disabled={!!invalid}
+                  checked={v.selected}
+                  onChange={(e) => patch(i, { selected: e.target.checked })}
+                />
+                I reviewed this answer
+              </label>
+            </section>
+          );
+        })}
+        <div className="toolbar">
+          <button
+            className="btn"
+            disabled={rows.length >= 30}
+            onClick={() => R([...rows, blankQuestion()])}
+          >
+            <Plus />
+            Add question
+          </button>
+          <button
+            className="btn"
+            disabled={!rows.some((r) => r.question.trim() && !r.answer.trim())}
+            onClick={() =>
+              run(
+                async () => {
+                  for (let i = 0; i < rows.length; i++)
+                    if (rows[i].question.trim() && !rows[i].answer.trim())
+                      await draft(i);
+                },
+                "",
+                false,
+              )
+            }
+          >
+            Draft unanswered questions
+          </button>
+          <button
+            className="btn primary"
+            disabled={!selected.length}
+            onClick={() =>
+              run(async () => {
+                await request("review", {
+                  items: selected.map((r) => ({
+                    ...requestData(r),
+                    answer: r.answer,
+                  })),
+                });
+                const remaining = rows.filter((r) => !r.selected);
+                R(remaining.length ? remaining : [blankQuestion()]);
+              }, "Reviewed answers saved")
+            }
+          >
+            Approve &amp; save ({selected.length})
+          </button>
+        </div>
+      </section>
+      <section className="card pane">
+        <h2>Approved answers</h2>
+        {!state.answers.length && <p>No approved answers yet.</p>}
+        {state.answers.map((a) => (
+          <div className="inset" key={a.id}>
+            <small>
+              {a.job
+                ? state.jobs.find((j) => j.id === a.job)?.company || "Saved job"
+                : "General answer"}
+            </small>
+            <p>
+              <b>{a.question}</b>
+            </p>
+            <p>{a.answer}</p>
+            <button
+              className="link"
+              disabled={rows.length >= 30}
+              onClick={() => {
+                const next = {
+                  ...blankQuestion(),
+                  question: a.question,
+                  answer: a.answer,
+                  method: "Reused · check employer and role",
+                };
+                R(
+                  rows.length === 1 && !rows[0].question && !rows[0].answer
+                    ? [next]
+                    : [...rows, next],
+                );
+              }}
+            >
+              Reuse
+            </button>
+            <button
+              className="icon"
+              aria-label="Remove answer"
+              onClick={() =>
+                run(
+                  () => request("answers/" + a.id, undefined, "DELETE"),
+                  "Removed",
+                )
+              }
+            >
+              <Trash2 />
+            </button>
+          </div>
+        ))}
+      </section>
+    </div>
+  );
+}
+function SearchProvider({
+  name,
+  v,
+  set,
+  run,
+  refresh,
+  info,
+}: Form & {
+  name: string;
+  run: Run;
+  refresh: () => Promise<void>;
+  info?: Data;
+}) {
+  const [secret, edit] = useState<Data>({});
+  const [result, setResult] = useState("");
+  return (
+    <section className="card pane">
+      <div className="between">
+        <h2>{name}</h2>
+        <a
+          className="link"
+          target="_blank"
+          rel="noreferrer"
+          href={
+            name === "JSearch"
+              ? "https://www.openwebninja.com/api/jsearch"
+              : "https://developer.adzuna.com/overview"
+          }
+        >
+          Get credentials ↗
+        </a>
+      </div>
+      <p>
+        {name === "JSearch"
+          ? "Use a direct OpenWeb Ninja key. RapidAPI keys use a different service. Google for Jobs may include LinkedIn, Indeed, Glassdoor and ZipRecruiter. Coverage varies."
+          : "Search Adzuna’s US listings using your app ID and app key. Check full requirements on the original listing."}
+      </p>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={!!v[name]}
+          onChange={(e) => set({ ...v, [name]: e.target.checked })}
+        />
+        Include {name} in private searches
+      </label>
+      <p className={info?.ready ? "mint" : ""}>
+        {info?.ready ? "Credentials stored" : "Credentials required"} ·{" "}
+        {info?.today ?? 0} attempts today · {info?.period ?? 0} in 31 days
+      </p>
+      <Fields
+        v={v}
+        set={set}
+        fields={
+          name +
+          "Daily:Daily limit:number|" +
+          name +
+          "Period:31-day limit:number|" +
+          name +
+          "Pages:" +
+          name +
+          " pages per refresh:select:1,2,3,4,5"
+        }
+      />
+      <Fields
+        v={secret}
+        set={edit}
+        fields={
+          (name === "Adzuna" ? "appId:Adzuna app ID:password|" : "") +
+          "key:" +
+          name +
+          " API key:password"
+        }
+      />
+      <div className="toolbar">
+        <button
+          className="btn"
+          disabled={
+            !secret.key?.trim() || (name === "Adzuna" && !secret.appId?.trim())
+          }
+          onClick={() =>
+            run(
+              async () => {
+                await request("providers/" + name, secret);
+                edit({});
+                await refresh();
+              },
+              name +
+                " credentials stored. Save settings to apply source changes.",
+              false,
+            )
+          }
+        >
+          Save {name} credentials
+        </button>
+        {info?.ready && (
+          <button
+            className="btn"
+            onClick={() => {
+              if (
+                confirm(
+                  "Test " +
+                    name +
+                    " with your saved search defaults? This uses one API request and does not import jobs.",
+                )
+              )
+                run(
+                  async () => {
+                    setResult("Testing…");
+                    try {
+                      setResult(
+                        (await request("providers/" + name + "/test", {}))
+                          .message,
+                      );
+                    } catch (e) {
+                      setResult("Could not complete the test.");
+                      throw e;
+                    }
+                    await refresh();
+                  },
+                  "",
+                  false,
+                );
+            }}
+          >
+            Test {name}
+          </button>
+        )}
+        {result && (
+          <p role="status">
+            {name} · {result}
+          </p>
+        )}
+        {info?.ready && (
+          <button
+            className="link danger"
+            onClick={() => {
+              if (confirm("Remove stored " + name + " credentials?"))
+                run(
+                  async () => {
+                    await request("providers/" + name, undefined, "DELETE");
+                    await refresh();
+                  },
+                  "Credentials removed",
+                  false,
+                );
+            }}
+          >
+            Remove key
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+type HistoryPage = {
+  items: Data[];
+  total: number;
+  page: number;
+  through?: number;
+};
+function ActivityLogs({ history }: { history: Data[] }) {
+  const [query, setQuery] = useState<{
+    page: number;
+    imports: boolean;
+    through?: number;
+  }>({ page: 1, imports: false });
+  const [data, setData] = useState<HistoryPage>();
+  const [error, setError] = useState("");
+  const size = 25;
+  useEffect(() => {
+    let stale = false;
+    setError("");
+    if (hosted) {
+      const rows = query.imports
+        ? history
+        : history.filter(
+            (row) => !row.message.startsWith("Job imported from "),
+          );
+      const start = (query.page - 1) * size;
+      setData({
+        page: query.page,
+        total: rows.length,
+        items: rows.slice(start, start + size),
+      });
+    } else {
+      const params = new URLSearchParams({
+        page: String(query.page),
+        size: String(size),
+        imports: String(query.imports),
+      });
+      if (query.through !== undefined)
+        params.set("through", String(query.through));
+      request("activity?" + params)
+        .then((result) => {
+          if (!stale) setData(result);
+        })
+        .catch((e) => {
+          if (!stale) setError(e.message);
+        });
+    }
+    return () => {
+      stale = true;
+    };
+  }, [query, history]);
+  const page = data?.page || 1,
+    total = data?.total || 0,
+    last = Math.max(1, Math.ceil(total / size));
+  function change(next: number) {
+    setQuery({ ...query, page: next, through: data?.through });
+    window.scrollTo(0, 0);
+  }
+  const controls = (position: string) => (
+    <nav className="logNav" aria-label={"Activity pages " + position}>
+      <button className="btn" disabled={page === 1} onClick={() => change(1)}>
+        First
+      </button>
+      <button
+        className="btn"
+        disabled={page === 1}
+        onClick={() => change(page - 1)}
+      >
+        Previous
+      </button>
+      <span aria-live="polite">
+        Page {page} of {last}
+      </span>
+      <button
+        className="btn"
+        disabled={page === last}
+        onClick={() => change(page + 1)}
+      >
+        Next
+      </button>
+      <button
+        className="btn"
+        disabled={page === last}
+        onClick={() => change(last)}
+      >
+        Last
+      </button>
+    </nav>
+  );
+  return (
+    <section className="card pane logHistory">
+      <div className="between">
+        <h2>
+          {data && total
+            ? `${(page - 1) * size + 1}–${Math.min(total, page * size)} of ${total} entries`
+            : "Activity history"}
+        </h2>
+        <div className="toolbar">
+          {!hosted && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={query.imports}
+                onChange={(e) =>
+                  setQuery({ page: 1, imports: e.target.checked })
+                }
+              />{" "}
+              Show old individual imports
+            </label>
+          )}
+          <button
+            className="btn"
+            onClick={() => setQuery({ page: 1, imports: query.imports })}
+          >
+            Refresh
+          </button>
+        </div>
+      </div>
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : !data ? (
+        <p>Loading activity…</p>
+      ) : !total ? (
+        <p>No activity to show.</p>
+      ) : (
+        <>
+          {last > 1 && controls("above")}
+          {data.items.map((a) => (
+            <div className="result" key={a.id}>
+              <span>{a.message}</span>
+              <small>{new Date(a.stamp).toLocaleString()}</small>
+            </div>
+          ))}
+          {last > 1 && controls("below")}
+        </>
+      )}
+    </section>
+  );
+}
+
+export function Settings({ state, run, page, go }: Context & { page: string }) {
+  const [v, set] = useState(state.settings),
+    [models, M] = useState<string[]>([]),
+    [token, P] = useState(""),
+    [cred, U] = useState<Data>({ email: "", key: "" }),
+    [status, L] = useState("Checking Ollama…");
+  const chooseWriter = (model: string) => {
+    const installed = models.includes(model);
+    if (
+      !installed &&
+      !confirm(
+        "Download " +
+          model +
+          " through Ollama? This needs internet access and about " +
+          (model.endsWith("7b") ? "4.7" : "1.9") +
+          " GB of storage. No resume or job text is sent.",
+      )
+    )
+      return;
+    run(async () => {
+      if (!installed)
+        await request("models/install?model=" + encodeURIComponent(model), {});
+      const list = await request("models");
+      M(list);
+      if (!list.includes(model))
+        throw Error(
+          "Model unavailable. Restart Ollama and detect models again.",
+        );
+      const next = { ...v, model, context: 4096, temperature: 0.2 };
+      await request("settings", next);
+      set(next);
+      L("Local writing enabled with " + model);
+    }, "Local writing enabled");
+  };
+  const [providers, PInfo] = useState<Data>({});
+  const reloadProviders = async () => PInfo(await request("providers"));
+  const detect = () =>
+    request("models")
+      .then((x) => {
+        M(x);
+        L(x.length + " local models available");
+      })
+      .catch((e) => L(e.message));
+  useEffect(() => {
+    if (page === "AI Model Settings") detect();
+    if (!hosted && page === "Job Source Settings")
+      run(reloadProviders, "", false);
+  }, []);
+  const save = (
+    <button
+      className="btn primary"
+      onClick={() => run(() => request("settings", v), "Settings saved")}
+    >
+      <Save />
+      Save settings
+    </button>
+  );
+  if (hosted && page === "Settings")
+    return (
+      <div className="two">
+        <section className="card pane">
+          <h2>Browser workspace</h2>
+          <p>
+            Your files and profile are stored in this browser on this device.
+            Clearing site data removes them. The Windows app has separate
+            storage.
+          </p>
+          <Fields
+            v={v}
+            set={set}
+            fields="minimum:Pay preference ($):number|threshold:Match threshold (%):number"
+          />
+          <h2>Match weights</h2>
+          <Fields
+            v={v.weights}
+            set={(weights) => set({ ...v, weights })}
+            fields={Object.keys(v.weights)
+              .filter((x) => x !== "Location")
+              .map((k) => k + ":" + k + ":number")
+              .join("|")}
+          />
+          {save}
+          <button
+            className="btn"
+            onClick={() => run(() => request("backup"), "", false)}
+          >
+            Export records as JSON
+          </button>
+          <button
+            className="link danger"
+            onClick={() => {
+              if (
+                prompt(
+                  "Erase this browser’s profiles, jobs, documents and original files? Type DELETE to confirm.",
+                ) === "DELETE"
+              )
+                run(async () => {
+                  await request("data?confirm=DELETE", undefined, "DELETE");
+                  go("Overview");
+                }, "Cleared");
+            }}
+          >
+            Erase browser data
+          </button>
+        </section>
+        <section className="card pane">
+          <h2>JobForge for Windows</h2>
+          <p>
+            Use the Windows app for JSearch, Adzuna, USAJOBS, scheduled
+            searches, Ollama and direct posting imports from Firefox. Extract
+            the ZIP to a private writable folder and run START_JOBFORGE.bat.
+            Open localhost:3000 on your PC.
+          </p>
+          <a href="/JobForge-Windows.zip" download className="btn primary">
+            <Download />
+            Download for Windows
+          </a>
+        </section>
+      </div>
+    );
+  if (page === "Activity Logs")
+    return <ActivityLogs history={state.activity} />;
+  if (page === "Browser Extension")
+    return (
+      <section className="card pane">
+        <h2>Firefox Assistant</h2>
+        <p>
+          Load extension/manifest.json from Firefox’s about:debugging → This
+          Firefox → Load Temporary Add-on. Pair the popup with a key below.
+          Temporary add-ons must be reloaded after a Firefox restart.
+        </p>
+        <p>
+          Verify Firefox autofill records in Master Resume. Enable Advanced
+          assisted in Settings. On an employer page open the toolbar popup and
+          choose Open application sidebar. Connect, select the saved job and
+          review each page. Allow this site enables step detection across page
+          loads. Download approved attachments from the sidebar. Upload and
+          submit manually.
+        </p>
+        {state.preview ? (
+          <p className="warn">
+            Install JobForge on your PC to pair Firefox with localhost.
+          </p>
+        ) : (
+          <div className="toolbar">
+            <button
+              className="btn primary"
+              onClick={() => run(async () => P(await request("pair", {})))}
+            >
+              {state.paired ? "Replace" : "Generate"} pairing key
+            </button>
+            {state.paired && (
+              <button
+                className="btn"
+                onClick={() =>
+                  run(async () => P(await request("pair?revoke=true", {})))
+                }
+              >
+                Revoke
+              </button>
+            )}
+          </div>
+        )}
+        {token && (
+          <input
+            readOnly
+            value={token}
+            onClick={(e) => e.currentTarget.select()}
+          />
+        )}
+      </section>
+    );
+  if (page === "AI Model Settings")
+    return (
+      <section className="card pane">
+        <h2>Local Ollama inference</h2>
+        <p>{status}</p>
+        <button className="link" onClick={detect}>
+          <RotateCw size={16} />
+          Detect models
+        </button>
+        <p>
+          The Windows launcher starts Ollama and sets up Qwen on first use. If
+          setup failed, install{" "}
+          <a
+            href="https://ollama.com/download/windows"
+            className="mint"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Ollama for Windows
+          </a>{" "}
+          and restart JobForge. Set OLLAMA_NO_CLOUD=1 and restart Ollama to
+          disable its cloud features. JobForge sends writing requests only to
+          Ollama on this computer.
+        </p>
+        <h2>Local writing</h2>
+        <p>
+          For the RTX 4060 Ti with 8 GB VRAM, start with Qwen 2.5 7B at 4,096
+          tokens. Choose 3B if video memory is tight. The first download
+          requires internet. These buttons select and save the model.
+        </p>
+        {!state.preview && (
+          <div className="toolbar">
+            {["qwen2.5:7b", "qwen2.5:3b"].map((m) => (
+              <button
+                key={m}
+                className={"btn " + (m.endsWith("7b") ? "primary" : "")}
+                onClick={() => chooseWriter(m)}
+              >
+                {models.includes(m) ? "Use" : "Download and use"} {m}
+              </button>
+            ))}
+          </div>
+        )}
+        <p>
+          Generate a new cover letter or regenerate an existing draft. Ollama
+          also writes resume summaries and suggests experience bullet edits in
+          Balanced and Aggressive modes. Conservative mode preserves the
+          original summary. Review every claim against the cited profile
+          excerpts. When generation fails, JobForge labels the local template
+          fallback.
+        </p>
+        <label>
+          Local model
+          <select
+            value={v.model}
+            onChange={(e) => set({ ...v, model: e.target.value })}
+          >
+            <option value="">Built-in Model2Vec and templates</option>
+            {Array.from(new Set([...models, v.model]))
+              .filter(Boolean)
+              .map((m) => (
+                <option key={m}>{m}</option>
+              ))}
+          </select>
+        </label>
+        <Fields
+          v={v}
+          set={set}
+          fields="temperature:Temperature (0–1):number|context:Context (2048–16384):number"
+        />
+        {save}
+      </section>
+    );
+  if (page === "Job Source Settings")
+    return (
+      <div className="two">
+        <section className="card pane">
+          <h2>Public job feeds</h2>
+          <p>
+            JobForge collects IT postings without checking your resume or
+            limiting pay, location or seniority. Filter results in Private Jobs
+            and Federal Jobs.
+          </p>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={v.autoFeeds}
+              onChange={(e) => set({ ...v, autoFeeds: e.target.checked })}
+            />
+            Refresh feeds automatically while the desktop service runs
+          </label>
+          <button
+            className="link"
+            onClick={() =>
+              set({
+                ...v,
+                boards: Array.from(
+                  new Set(
+                    [...v.boards.split("\n"), ...Object.keys(boards)].filter(
+                      Boolean,
+                    ),
+                  ),
+                ).join("\n"),
+              })
+            }
+          >
+            Add all six starter boards
+          </button>
+          <details>
+            <summary>Optional match preferences</summary>
+            <Fields
+              v={v}
+              set={set}
+              fields="base:Home city and state|radius:Radius in miles:number|extras:Additional cities:full|minimum:Minimum annual salary ($):number|threshold:Minimum match (%):number"
+            />
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={v.remote}
+                onChange={(e) => set({ ...v, remote: e.target.checked })}
+              />
+              Include US remote jobs
+            </label>
+          </details>
+          <h3>Enabled board providers</h3>
+          <p>
+            Uncheck a provider to pause its feeds while keeping your source
+            list. Each employer board also needs a line in Sources.
+          </p>
+          {["Greenhouse", "Lever", "Ashby", "SmartRecruiters", "USAJOBS"].map(
+            (provider) => (
+              <label className="check" key={provider}>
+                <input
+                  type="checkbox"
+                  checked={!v.pausedFeeds.includes(provider)}
+                  onChange={(e) =>
+                    set({
+                      ...v,
+                      pausedFeeds: e.target.checked
+                        ? v.pausedFeeds.filter((n: string) => n !== provider)
+                        : [...v.pausedFeeds, provider],
+                    })
+                  }
+                />
+                {provider}
+              </label>
+            ),
+          )}
+          <p>
+            Enter one provider and board slug per line, such as Greenhouse okta,
+            Lever palantir, Ashby vanta, SmartRecruiters AristaNetworks or
+            USAJOBS 2210. For other sites, use the Firefox import or Add job.
+          </p>
+          <Fields
+            v={v}
+            set={set}
+            fields="boards:Sources:area|interval:Schedule interval in hours:number"
+          />
+          <p>
+            Use Assisted mode to collect jobs without automatic document
+            preparation. Save your changes below.
+          </p>
+          {save}
+        </section>
+        <section className="card pane">
+          <h2>USAJOBS credentials</h2>
+          <p>
+            {providers.USAJOBS?.ready
+              ? "Credentials stored"
+              : "Credentials required"}
+            .{" "}
+            <a
+              className="link"
+              target="_blank"
+              rel="noreferrer"
+              href="https://developer.usajobs.gov/"
+            >
+              Get a federal API key ↗
+            </a>
+          </p>
+          <p>
+            Federal Jobs searches series 2210 by default. Add USAJOBS 2210 to
+            Sources for scheduled federal imports.
+          </p>
+          <p>Stored in Windows Credential Manager.</p>
+          {state.preview ? (
+            <p>Configure on your Windows PC.</p>
+          ) : (
+            <>
+              <Fields
+                v={cred}
+                set={U}
+                fields="email:Account email|key:API key:password"
+              />
+              <button
+                className="btn"
+                onClick={() =>
+                  run(async () => {
+                    await request("credentials", cred);
+                    await reloadProviders();
+                    U({ key: "", email: "" });
+                  }, "Saved")
+                }
+              >
+                Save credentials
+              </button>
+            </>
+          )}
+          {providers.USAJOBS?.ready && (
+            <button
+              className="link danger"
+              onClick={() => {
+                if (confirm("Remove stored USAJOBS credentials?"))
+                  run(
+                    async () => {
+                      await request("providers/USAJOBS", undefined, "DELETE");
+                      await reloadProviders();
+                    },
+                    "Credentials removed",
+                    false,
+                  );
+              }}
+            >
+              Remove USAJOBS credentials
+            </button>
+          )}
+          <h2>Private search defaults</h2>
+          <p>
+            When you refresh, the search and location fields override these
+            defaults. Only query and location information goes to the enabled
+            search APIs. Your resume stays local.
+          </p>
+          <Fields
+            v={v}
+            set={set}
+            fields="apiQuery:Default keywords|apiLocation:Default location (optional)"
+          />
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={v.scheduleApis}
+              onChange={(e) => set({ ...v, scheduleApis: e.target.checked })}
+            />
+            Also include enabled private APIs in automatic refreshes
+          </label>
+          <p>
+            Each page uses one request. Manual and scheduled refreshes stop at
+            the page or usage limit. Tests use one request. Local limits count
+            failed attempts too. Set either limit to zero to pause requests.
+            Check your provider dashboard for billing limits and other usage.
+          </p>
+        </section>
+        {!state.preview &&
+          ["JSearch", "Adzuna"].map((name) => (
+            <SearchProvider
+              key={name}
+              {...{ name, v, set, run }}
+              info={providers[name]}
+              refresh={reloadProviders}
+            />
+          ))}
+        <div>{save}</div>
+      </div>
+    );
+  return (
+    <div className="two">
+      <section className="card pane">
+        <h2>Workflow</h2>
+        <Select
+          label="Autonomy"
+          value={v.autonomy}
+          set={(autonomy) => set({ ...v, autonomy })}
+          values={[
+            "Manual",
+            "Assisted",
+            "Semi-autonomous",
+            "Advanced assisted",
+          ]}
+        />
+        <p>
+          Control scheduled imports in Job Source Settings. Manual and Assisted
+          keep drafting on demand. Semi-autonomous also prepares drafts for high
+          matches. Advanced assisted also enables reviewed Firefox autofill. You
+          always submit manually.
+        </p>
+        <h2>Match weights</h2>
+        <Fields
+          v={v.weights}
+          set={(weights) => set({ ...v, weights })}
+          fields={Object.keys(v.weights)
+            .map((k) => k + ":" + k + ":number")
+            .join("|")}
+        />
+        {save}
+      </section>
+      <section className="card pane">
+        <h2>Workspace data</h2>
+        <p>
+          {state.preview
+            ? "This cloud preview contains fictional records. Use the Windows installation for personal information."
+            : "Your records are stored on this computer. Keep exported backups private."}
+        </p>
+        {state.preview && state.demo && (
+          <button
+            className="btn primary"
+            onClick={() =>
+              run(() => request("release", undefined, "GET", true), "", false)
+            }
+          >
+            <Download />
+            Download for Windows
+          </button>
+        )}
+        <button
+          className="btn"
+          onClick={() =>
+            run(() => request("backup", undefined, "GET", true), "", false)
+          }
+        >
+          <Download />
+          Export backup
+        </button>
+        <p>
+          <button
+            className="link danger"
+            onClick={() => {
+              if (
+                prompt(
+                  "Permanently erase jobs, files, answers, versions and settings? Type DELETE to confirm.",
+                ) === "DELETE"
+              )
+                run(async () => {
+                  await request("data?confirm=DELETE", undefined, "DELETE");
+                  go("Overview");
+                }, "Workspace cleared");
+            }}
+          >
+            Delete workspace data
+          </button>
+        </p>
+        {["Job Source Settings", "AI Model Settings", "Browser Extension"].map(
+          (x) => (
+            <button className="result" key={x} onClick={() => go(x)}>
+              {x}
+              <ArrowRight size={16} />
+            </button>
+          ),
+        )}
+      </section>
+    </div>
+  );
+}

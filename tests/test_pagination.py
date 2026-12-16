@@ -1,0 +1,161 @@
+import httpx
+import pytest
+
+from server import aggregators, feeds, workflow
+from server.db import Session, rows
+from server.jobs import Settings
+
+
+def jrow(i):
+    return dict(
+        job_title="IT Specialist",
+        employer_name="Test",
+        job_id=str(i),
+        job_apply_link=f"https://example.org/{i}",
+    )
+
+
+def adrow(i):
+    return dict(
+        title="Network Engineer",
+        company={"display_name": "Example"},
+        id=i,
+        redirect_url=f"https://example.org/job/{i}",
+    )
+
+
+@pytest.fixture
+def query(monkeypatch):
+    monkeypatch.setattr(aggregators.keyring, "get_password", lambda *_: "fixture-secret")
+    calls = []
+
+    def run(name, handler, *, scheduled=False, **options):
+        def request(url, params, **kwargs):
+            calls.append((url, params))
+            return handler(len(calls))
+
+        monkeypatch.setattr(aggregators.httpx, "get", request)
+        s = Settings(boards="", scheduleApis=scheduled, **{name: True}, **options).model_dump()
+        report = workflow.discover(
+            s, keyword="network", location="Boston", sector="Private", scheduled=scheduled
+        )
+        with Session() as db:
+            assert aggregators.usage(db, name)["today"] == len(calls)
+        return calls, report
+
+    return run
+
+
+def test_jsearch_cursor_and_overlap(query):
+    pages = [
+        dict(data=[jrow(1)], cursor="abc"),
+        dict(data={"jobs": [], "cursor": "def"}),
+        dict(data=[jrow(1), jrow(2)]),
+    ]
+    calls, r = query("JSearch", lambda i: httpx.Response(200, json=pages[i - 1]))
+    assert [p.get("cursor") for _, p in calls] == [None, "abc", "def"]
+    assert all(p["query"] == "network in Boston" for _, p in calls)
+    assert r["count"] == 2 and not r["errors"] and "3 pages" in r["reports"][0]
+
+
+def test_cursor_loop_stops(query):
+    calls, r = query(
+        "JSearch", lambda i: httpx.Response(200, json=dict(data=[jrow(i)], cursor="hidden-cursor"))
+    )
+    assert len(calls) == 2 and r["count"] == 2
+    assert "Repeated cursor" in r["errors"][0] and "hidden-cursor" not in str(r)
+
+
+def test_adzuna_last_page(query):
+    calls, r = query(
+        "Adzuna",
+        lambda i: httpx.Response(
+            200,
+            json=dict(results=[adrow(k) for k in range((i - 1) * 30, min(i * 30, 61))], count=61),
+        ),
+    )
+    assert [url.split("/")[-1] for url, _ in calls] == ["1", "2", "3"]
+    assert all(
+        p["where"] == "Boston" and p["what"] == "network" and p["results_per_page"] == 30
+        for _, p in calls
+    )
+    assert r["count"] == 61 and not r["errors"]
+
+
+def test_scheduled_depth(query):
+    calls, r = query(
+        "Adzuna",
+        lambda i: httpx.Response(200, json=dict(results=[adrow(i)], count=900)),
+        scheduled=True,
+        AdzunaPages=2,
+    )
+    assert len(calls) == r["count"] == 2 and "page limit reached" in r["reports"][0]
+
+
+@pytest.mark.parametrize("limit", ["JSearchDaily", "JSearchPeriod"])
+def test_quota_preserves_preceding_pages(query, limit):
+    calls, r = query(
+        "JSearch",
+        lambda i: httpx.Response(200, json=dict(data=[jrow(i)], cursor=str(i))),
+        **{limit: 2},
+    )
+    assert len(calls) == r["count"] == 2 and "limit reached" in r["errors"][0]
+    with Session() as db:
+        assert len(list(rows(db, "job"))) == 2
+
+
+def test_late_failure(query):
+    calls, r = query(
+        "Adzuna",
+        lambda i: (
+            httpx.Response(200, json=dict(results=[adrow(i)], count=95))
+            if i == 1
+            else httpx.Response(429, text="fixture-secret")
+        ),
+    )
+    assert len(calls) == 2 and r["count"] == 1 and "HTTP 429" in r["errors"][0]
+    assert "fixture-secret" not in str(r)
+
+
+def test_test_button_only_requests_one_page(monkeypatch):
+    monkeypatch.setattr(aggregators.keyring, "get_password", lambda *_: "fixture-secret")
+    monkeypatch.setattr(
+        aggregators.httpx,
+        "get",
+        lambda *a, **kw: httpx.Response(200, json=dict(data=[jrow(1)], cursor="next")),
+    )
+    jobs, n, more = aggregators.private_search(
+        "JSearch", Settings().model_dump(), "", "", test=True
+    )
+    assert len(jobs) == n == 1 and more
+    with Session() as db:
+        assert aggregators.usage(db, "JSearch")["today"] == 1
+
+
+def test_smart_offsets_before_it_filter(monkeypatch):
+    def get(url, **kwargs):
+        assert url.endswith("limit=100&offset=1")
+        return httpx.Response(
+            200,
+            request=httpx.Request("GET", url),
+            json={
+                "offset": 1,
+                "content": [
+                    dict(
+                        id="123",
+                        name="Network Engineer",
+                        company={"name": "Example"},
+                        location={"city": "Boston"},
+                        releasedDate="2026-01-01",
+                    )
+                ],
+            },
+        )
+
+    monkeypatch.setattr(feeds.httpx, "get", get)
+    jobs = feeds.smart_pages(
+        "https://example.org/?limit=100",
+        "example",
+        {"content": [dict(id="22", name="Accountant")], "totalFound": 2},
+    )
+    assert len(jobs) == 1 and jobs[0].requisition == "123"

@@ -1,0 +1,719 @@
+import { usLocation } from "./usLocation";
+import React, { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import "@fontsource-variable/inter";
+import {
+  LayoutDashboard,
+  Compass,
+  Star,
+  Landmark,
+  FileUser,
+  Files,
+  Mail,
+  Layers,
+  Columns3,
+  MessagesSquare,
+  Puzzle,
+  Settings2,
+  Database,
+  History,
+  Plus,
+  Download,
+  Upload,
+  Bell,
+  Sun,
+  Moon,
+  Menu,
+  X,
+  Search,
+  ChevronRight,
+  Check,
+  LoaderCircle,
+  SlidersHorizontal,
+  Bookmark,
+  Grid2X2,
+  List,
+  ArrowRight,
+  ChevronsUpDown,
+} from "lucide-react";
+import { SearchPortal } from "./SearchPortal";
+import {
+  hosted,
+  request,
+  day,
+  rank,
+  type State,
+  type Job,
+  type Run,
+} from "./api";
+import { Overview, JobList } from "./Overview";
+import {
+  Profile,
+  Settings,
+  Answers,
+  Studio,
+  JobDetails,
+  AddJob,
+  Modal,
+} from "./Editors";
+import "./style.css";
+const groups = [
+  {
+    title: "Workspace",
+    pages: ["Overview", "Private Jobs", "Federal Jobs", "Recommended Jobs"],
+    icons: [LayoutDashboard, Compass, Landmark, Star],
+  },
+  {
+    title: "Applications",
+    pages: ["Application Queue", "Application Tracker", "Answer Library"],
+    icons: [Layers, Columns3, MessagesSquare],
+  },
+  {
+    title: "Documents",
+    pages: ["Master Resume", "Resume Studio", "Cover Letter Studio"],
+    icons: [FileUser, Files, Mail],
+  },
+  {
+    title: "System",
+    pages: [
+      "Browser Extension",
+      "AI Model Settings",
+      "Job Source Settings",
+      "Activity Logs",
+    ],
+    icons: [Puzzle, Settings2, Database, History],
+  },
+];
+if (hosted) {
+  groups[1].pages.pop();
+  groups[1].icons.pop();
+  groups[3].pages = ["Settings", "Activity Logs"];
+  groups[3].icons = [Settings2, History];
+}
+const all = groups.flatMap((g) => g.pages);
+const subtitles: Record<string, string> = {
+  Overview: hosted
+    ? "Your saved jobs and applications. Use Add job to paste a posting. Choose Private Jobs to refresh employer feeds."
+    : "Here’s what’s happening with your job search.",
+  "Master Resume":
+    "Review your information before it’s used in application materials.",
+  "Private Jobs":
+    "Search private-sector IT roles by specialty, location and experience.",
+  "Federal Jobs":
+    "Review announcement requirements and map specialized experience.",
+  "Application Queue":
+    "Prepare shortlisted jobs and review documents before applying.",
+  "Recommended Jobs": "Unsubmitted jobs that meet your match threshold.",
+  "Application Tracker":
+    "Track each application from discovery to a final decision.",
+  "Answer Library": "Review and approve reusable screening answers.",
+  "Resume Studio":
+    "Create and compare tailored versions using verified information.",
+  "Cover Letter Studio":
+    "Draft, edit and approve an introduction for each employer.",
+  Settings: "Manage your preferences and local data.",
+};
+function App() {
+  const [state, set] = useState<State>(),
+    [page, pageSet] = useState("Overview"),
+    [dialog, setDialog] = useState(""),
+    [id, pick] = useState(0),
+    [query, Q] = useState(""),
+    [mobile, M] = useState(false),
+    [usOnly, setUSOnly] = useState(localStorage.jobforgeUSOnly !== "off"),
+    [light, L] = useState(localStorage.theme === "light"),
+    [busy, B] = useState(""),
+    [note, N] = useState(""),
+    [error, E] = useState(""),
+    [ask, A] = useState(""),
+    [stage, T] = useState(""),
+    [board, K] = useState(false),
+    [sort, S] = useState("Best match"),
+    [saved, V] = useState(false),
+    [limit, I] = useState(25);
+  const refresh = async () => set(await request("state"));
+  const run: Run = async (fn, msg, reload = true) => {
+    B("Working…");
+    E("");
+    try {
+      const result = await fn();
+      if (reload) await refresh();
+      if (msg) N(msg);
+      return result;
+    } catch (e: any) {
+      E(e.message);
+      return undefined;
+    } finally {
+      B("");
+    }
+  };
+  useEffect(() => {
+    run(refresh, "", false);
+    const deepLink = () => {
+      const match = location.hash.match(/^#job\/(\d+)$/);
+      if (match) open(+match[1]);
+    };
+    deepLink();
+    window.addEventListener("hashchange", deepLink);
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setDialog("");
+        M(false);
+        E("");
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === "k") {
+        e.preventDefault();
+        setDialog("Search");
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("hashchange", deepLink);
+    };
+  }, []);
+  useEffect(() => {
+    if (!busy) return;
+    const t = setInterval(async () => {
+      const p = await request("progress").catch(() => null);
+      if (p?.active)
+        B(
+          (p.stage || "Analyzing evidence") +
+            (p.waiting ? " · " + p.waiting + " waiting" : ""),
+        );
+    }, 1300);
+    return () => clearInterval(t);
+  }, [!!busy]);
+  useEffect(() => {
+    if (!note) return;
+    const t = setTimeout(() => N(""), 3600);
+    return () => clearTimeout(t);
+  }, [note]);
+  function go(to: string, job?: number) {
+    pageSet(to === "Interviews" ? "Application Tracker" : to);
+    M(false);
+    setDialog("");
+    Q("");
+    V(false);
+    T(to === "Interviews" ? "Interviewing" : "");
+    I(25);
+    E("");
+    if (job || to === "Master Resume") pick(job || 0);
+    window.scrollTo(0, 0);
+  }
+  function open(n: number) {
+    pick(n);
+    setDialog("Job details");
+  }
+  const save = (j: Job) =>
+    run(
+      () => request("jobs/" + j.id, { saved: !j.saved }),
+      j.saved ? "Bookmark removed" : "Job shortlisted",
+    );
+  useEffect(() => {
+    if (
+      hosted ||
+      !state ||
+      dialog ||
+      busy ||
+      !["Overview", "Private Jobs", "Federal Jobs"].includes(page)
+    )
+      return;
+    const latest = state.jobs[0]?.id || 0;
+    const t = setInterval(async () => {
+      if (document.hidden) return;
+      try {
+        if ((await request("latest-job")) !== latest) await refresh();
+      } catch {}
+    }, 20000);
+    return () => clearInterval(t);
+  }, [state, page, dialog, busy]);
+  if (!state)
+    return (
+      <div className="splash">
+        {error || "Loading JobForge…"}
+        {error && <button onClick={() => location.reload()}>Retry</button>}
+      </div>
+    );
+  const { jobs, profiles, settings } = state;
+  const profile = profiles[0];
+  const job = jobs.find((j) => j.id === id);
+  const queue = jobs.filter((j) =>
+    ["Shortlisted", "Preparing", "Ready for review"].includes(j.status),
+  );
+  const due = jobs.filter((j) => j.followup && j.followup <= day(new Date()));
+  const notices = [
+    ...due,
+    ...queue.filter((j) => j.status === "Ready for review" && !due.includes(j)),
+  ];
+  const tracker = page === "Application Tracker",
+    studio = page.endsWith("Studio");
+  const context = { state, run, go, open };
+  const discoveryPage = [
+    "Overview",
+    "Recommended Jobs",
+    "Federal Jobs",
+    "Private Jobs",
+  ].includes(page);
+  const visible =
+    discoveryPage && usOnly
+      ? jobs.filter((j) => usLocation(j.location, j.country))
+      : jobs;
+  const discovery = { ...context, state: { ...state, jobs: visible } };
+  const hidden = jobs.length - visible.length;
+  const find = (j: Job, q: string) =>
+    [j.title, j.company, j.location, j.skills, j.source]
+      .join(" ")
+      .toLowerCase()
+      .includes(q.toLowerCase());
+  const filtered = (page === "Application Queue" ? queue : visible)
+    .filter(
+      (j) =>
+        find(j, query) &&
+        (!stage || j.status === stage) &&
+        (!saved || j.saved) &&
+        (page !== "Federal Jobs" || j.federal) &&
+        (page !== "Recommended Jobs" ||
+          (!j.applied &&
+            !["Archived", "Rejected", "Withdrawn"].includes(j.status) &&
+            j.report?.score >= settings.threshold)),
+    )
+    .sort(
+      sort === "Best match"
+        ? rank
+        : sort === "Company"
+          ? (a, b) => a.company.localeCompare(b.company)
+          : (a, b) => b.id - a.id,
+    );
+  const add = () => setDialog("Add job");
+  function Nav() {
+    return (
+      <aside className={mobile ? "show" : ""}>
+        <button className="brand" onClick={() => go("Overview")}>
+          <img src="/mark.svg" />
+          JobForge
+        </button>
+        <nav>
+          {groups.map((group) => (
+            <div className="group" key={group.title}>
+              <h3>{group.title}</h3>
+              {group.pages.map((p, i) => {
+                const Icon = group.icons[i];
+                return (
+                  <button
+                    key={p}
+                    className={page === p ? "active" : ""}
+                    onClick={() => go(p)}
+                  >
+                    <Icon />
+                    {p}
+                    {p === "Application Queue" && queue.length > 0 && (
+                      <em>{queue.length}</em>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
+        <div className="account">
+          <button onClick={() => go("Settings")}>
+            <span className="avatar">
+              {(profile?.name || "Local profile")
+                .split(" ")
+                .map((s: string) => s[0])
+                .slice(0, 2)}
+            </span>
+            <span>
+              <b>{profile?.name || "Local profile"}</b>
+              <small>
+                {state!.demo ? "Demo workspace" : "Personal workspace"}
+              </small>
+            </span>
+            <ChevronsUpDown size={16} />
+          </button>
+        </div>
+      </aside>
+    );
+  }
+  return (
+    <div className={"app " + (light ? "light" : "")}>
+      {Nav()}
+      {mobile && (
+        <div className="overlay navOverlay" onClick={() => M(false)} />
+      )}
+      <div className="body">
+        <header>
+          <button
+            className="icon menu"
+            aria-label="Menu"
+            onClick={() => M(true)}
+          >
+            <Menu />
+          </button>
+          <button
+            className="globalSearch"
+            onClick={() => {
+              A("");
+              setDialog("Search");
+            }}
+          >
+            <Search size={18} />
+            <span>Search jobs, companies, and more...</span>
+            <kbd>Ctrl K</kbd>
+          </button>
+          <div className="rightHead">
+            {hosted && (
+              <a
+                href="/JobForge-Windows.zip"
+                download
+                aria-label="Download for Windows"
+                className="btn secondary win"
+              >
+                <Download /> <span>Windows app</span>
+              </a>
+            )}
+            <button className="local" onClick={() => go("Settings")}>
+              <i />
+              {hosted
+                ? state.demo
+                  ? "Sample data"
+                  : "Browser storage"
+                : state.preview
+                  ? "Sample data"
+                  : "Local mode"}
+            </button>
+            <span className="separator" />
+            <button
+              className="icon"
+              aria-label="Toggle theme"
+              onClick={() => {
+                localStorage.theme = light ? "dark" : "light";
+                L(!light);
+              }}
+            >
+              {light ? <Moon /> : <Sun />}
+            </button>
+            <button
+              className="icon bell"
+              aria-label="Notifications"
+              onClick={() => setDialog("Notifications")}
+            >
+              <Bell />
+              {!!notices.length && <i />}
+            </button>
+          </div>
+        </header>
+        <main>
+          <div className="heading">
+            <div>
+              <h1>{page}</h1>
+              {subtitles[page] && (
+                <p>
+                  {subtitles[page]}{" "}
+                  {hosted &&
+                    ["Overview", "Federal Jobs", "Private Jobs"].includes(
+                      page,
+                    ) &&
+                    state.jobs.some((j) => j.sample) &&
+                    "Includes fictional sample jobs."}
+                </p>
+              )}
+            </div>
+            {[
+              "Overview",
+              "Private Jobs",
+              "Recommended Jobs",
+              "Application Tracker",
+              "Federal Jobs",
+              "Application Queue",
+            ].includes(page) && (
+              <div className="actions">
+                {page === "Overview" && (
+                  <button
+                    className="btn secondary"
+                    onClick={() => go("Master Resume")}
+                  >
+                    <Upload />
+                    Upload resume
+                  </button>
+                )}
+                <button className="btn primary" onClick={add}>
+                  <Plus />
+                  Add job
+                </button>
+              </div>
+            )}
+          </div>
+          {discoveryPage && (
+            <div className="toolbar countryFilter">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={usOnly}
+                  onChange={(e) => {
+                    const on = e.target.checked;
+                    setUSOnly(on);
+                    localStorage.jobforgeUSOnly = on ? "on" : "off";
+                    I(25);
+                  }}
+                />{" "}
+                US only
+              </label>
+              <span>
+                {usOnly
+                  ? `${hidden} hidden across searches, including remote jobs without a US location.`
+                  : "Showing all countries and unspecified locations."}{" "}
+                Application Tracker keeps every job.
+              </span>
+            </div>
+          )}
+          {page === "Overview" && !profile && (
+            <section className="card setup between">
+              <div>
+                <h2>Set up your master resume</h2>
+                <p>Import a DOCX, PDF or TXT file to start matching jobs.</p>
+              </div>
+              <button
+                className="btn primary"
+                onClick={() => go("Master Resume")}
+              >
+                Get started <ArrowRight />
+              </button>
+            </section>
+          )}
+          {page === "Federal Jobs" || page === "Private Jobs" ? (
+            <SearchPortal
+              key={page}
+              fed={page === "Federal Jobs"}
+              {...discovery}
+              save={save}
+            />
+          ) : page === "Overview" ? (
+            <Overview {...discovery} allJobs={jobs} save={save} />
+          ) : page === "Master Resume" ? (
+            <Profile {...context} job={job} />
+          ) : page === "Answer Library" ? (
+            <Answers {...context} job={job} />
+          ) : studio ? (
+            <Studio
+              key={page + id}
+              {...context}
+              job={job ?? jobs[0]}
+              change={pick}
+              letter={page.startsWith("Cover")}
+            />
+          ) : [
+              "Settings",
+              "AI Model Settings",
+              "Job Source Settings",
+              "Browser Extension",
+              "Activity Logs",
+            ].includes(page) ? (
+            <Settings key={page} {...context} page={page} />
+          ) : (
+            <>
+              <div className="toolbar">
+                <label className="filter">
+                  <Search size={17} />
+                  <input
+                    value={query}
+                    placeholder="Search jobs"
+                    onChange={(e) => Q(e.target.value)}
+                  />
+                </label>
+                <select
+                  aria-label="Stage"
+                  value={stage}
+                  onChange={(e) => T(e.target.value)}
+                >
+                  <option value="">All statuses</option>
+                  {state.statuses.map((s) => (
+                    <option key={s}>{s}</option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Sort"
+                  value={sort}
+                  onChange={(e) => S(e.target.value)}
+                >
+                  {["Best match", "Newest", "Company"].map((x) => (
+                    <option key={x}>{x}</option>
+                  ))}
+                </select>
+                <button
+                  className={"btn " + (saved ? "primary" : "")}
+                  onClick={() => V(!saved)}
+                >
+                  <Bookmark />
+                  Saved
+                </button>
+                {tracker && (
+                  <button className="btn" onClick={() => K(!board)}>
+                    {board ? (
+                      <>
+                        <List />
+                        Table
+                      </>
+                    ) : (
+                      <>
+                        <Grid2X2 />
+                        Kanban
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+              {tracker && board ? (
+                <div className="board">
+                  {state.statuses.map((s) => (
+                    <section
+                      className="card"
+                      key={s}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={(e) => {
+                        const n = +e.dataTransfer.getData("text/plain");
+                        if (
+                          s === "Applied" &&
+                          !confirm("Record an already submitted application?")
+                        )
+                          return;
+                        run(() => request("jobs/" + n, { status: s }));
+                      }}
+                    >
+                      <h2>{s}</h2>
+                      {filtered
+                        .filter((j) => j.status === s)
+                        .map((j) => (
+                          <button
+                            draggable
+                            key={j.id}
+                            onDragStart={(e) =>
+                              e.dataTransfer.setData("text/plain", String(j.id))
+                            }
+                            onClick={() => open(j.id)}
+                          >
+                            <b>{j.title}</b>
+                            <small>{j.company}</small>
+                          </button>
+                        ))}
+                    </section>
+                  ))}
+                </div>
+              ) : (
+                <section className="card recommendations">
+                  <div className="between">
+                    <h2>{filtered.length} jobs</h2>
+                    <button
+                      className="link"
+                      onClick={() =>
+                        go(hosted ? "Settings" : "Job Source Settings")
+                      }
+                    >
+                      <SlidersHorizontal size={16} />
+                      Preferences
+                    </button>
+                  </div>
+                  <JobList
+                    jobs={filtered.slice(0, limit)}
+                    open={open}
+                    save={save}
+                    tracker={tracker || page === "Application Queue"}
+                  />
+                  {filtered.length > limit && (
+                    <button className="btn more" onClick={() => I(limit + 25)}>
+                      Show more
+                    </button>
+                  )}
+                </section>
+              )}
+            </>
+          )}
+        </main>
+      </div>
+      {dialog && (
+        <Modal title={dialog} close={() => setDialog("")}>
+          {dialog === "Add job" ? (
+            <AddJob
+              {...context}
+              sector={
+                page === "Federal Jobs"
+                  ? "Federal"
+                  : page === "Private Jobs"
+                    ? "Private"
+                    : ""
+              }
+            />
+          ) : dialog === "Job details" && job ? (
+            <JobDetails key={id} {...context} job={job} />
+          ) : dialog === "Search" ? (
+            <>
+              <input
+                autoFocus
+                placeholder="Find a job, employer or page"
+                value={ask}
+                onChange={(e) => A(e.target.value)}
+              />
+              {all
+                .filter((x) => x.toLowerCase().includes(ask.toLowerCase()))
+                .slice(0, 4)
+                .map((x) => (
+                  <button key={x} className="result" onClick={() => go(x)}>
+                    {x}
+                    <ChevronRight />
+                  </button>
+                ))}
+              {jobs
+                .filter((j) => find(j, ask))
+                .slice(0, 10)
+                .map((j) => (
+                  <button
+                    className="result"
+                    key={j.id}
+                    onClick={() => open(j.id)}
+                  >
+                    {j.title} · {j.company}
+                    <ChevronRight />
+                  </button>
+                ))}
+            </>
+          ) : (
+            <>
+              {notices.map((j) => (
+                <button
+                  className="result"
+                  key={j.id}
+                  onClick={() => open(j.id)}
+                >
+                  {j.company} · {j.followup || j.status}
+                  <ChevronRight />
+                </button>
+              ))}
+              {!notices.length && <p>No follow-ups or pending reviews.</p>}
+            </>
+          )}
+        </Modal>
+      )}
+      {busy && (
+        <div className="busy">
+          <LoaderCircle />
+          {busy}
+        </div>
+      )}
+      {(note || error) && (
+        <button
+          role="alert"
+          className={"toast " + (error ? "error" : "")}
+          onClick={() => {
+            E("");
+            N("");
+          }}
+        >
+          {error ? <X /> : <Check />}
+          {error || note}
+        </button>
+      )}
+    </div>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);

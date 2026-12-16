@@ -1,0 +1,61 @@
+<!doctype html><meta charset="utf-8" /><style>
+  body {
+    width: 335px;
+    padding: 12px;
+    color: #eef2ff;
+    background: #111520;
+    font: 14px system-ui;
+  }
+  input,
+  button {
+    font: inherit;
+    background: #252b3b;
+    color: inherit;
+    border: 0;
+    border-radius: 6px;
+    padding: 8px;
+    margin: 4px 0;
+  }
+  button {
+    background: #6554da;
+    cursor: pointer;
+  }
+  label {
+    display: block;
+    margin-bottom: 8px;
+    overflow-wrap: anywhere;
+  }
+  small {
+    color: #bbc4d4;
+  }
+  textarea,
+  input[type="text"] {
+    width: 95%;
+  }
+  h2 {
+    margin: 0;
+  }
+</style>
+<h2>JobForge</h2>
+<p id="platform"></p>
+<details id="pair">
+  <summary>Local pairing key</summary>
+  <input type="password" id="key" placeholder="Paste key" /><button id="save">
+    Pair
+  </button>
+</details>
+<p>
+  <button id="quick">Import to JobForge</button>
+  <button id="import">Review or paste posting</button>
+  <button id="side">Open application sidebar</button>
+</p>
+<small
+  >Highlight a job description on the page to import just that text. Check all
+  fields in JobForge. Only select fields you want to share. Employers may save
+  changes immediately. Repeat on each page. Review sensitive questions and
+  upload approved files manually.</small
+>
+<p id="status" role="status"></p>
+<div id="list"></div>
+<script src="mapping.js"></script>
+<script src="popup.js"></script>

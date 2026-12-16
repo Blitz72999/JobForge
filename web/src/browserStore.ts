@@ -1,0 +1,314 @@
+import { type Job, type Data, type State, day } from "./api";
+import { compose, normalize, report, matrix } from "./localMatch";
+import { readResume, download, exportDraft } from "./browserFiles";
+import { pullBoards } from "./publicFeeds";
+import { eligible } from "./discovery";
+const db = new Promise<IDBDatabase>((resolve, reject) => {
+  const request = indexedDB.open("JobForgePrivate", 1);
+  request.onupgradeneeded = () => request.result.createObjectStore("records");
+  request.onsuccess = () => resolve(request.result);
+  request.onerror = () =>
+    reject(Error("Enable site storage for this browser workspace."));
+});
+async function record(key: string, value?: unknown, clear = false) {
+  const store = await db;
+  return new Promise<any>((resolve, reject) => {
+    const tx = store.transaction(
+      "records",
+      value === undefined ? "readonly" : "readwrite",
+    );
+    const table = tx.objectStore("records");
+    if (clear) table.clear();
+    const req = value === undefined ? table.get(key) : table.put(value, key);
+    tx.oncomplete = () => resolve(req.result);
+    tx.onabort = () =>
+      reject(Error("Could not save. Check available browser storage."));
+  });
+}
+let current: State;
+const stamp = () => new Date().toISOString();
+async function initial(): Promise<State> {
+  const response = await fetch("/workspace.json");
+  if (!response.ok) throw Error("Could not load the initial workspace.");
+  return response.json();
+}
+async function loadWorkspace(): Promise<State> {
+  const data: State = (await record("state")) || current || (await initial());
+  if (data.demo || data.jobs.some((j) => j.sample === true)) {
+    data.jobs = data.jobs.filter((j) => j.sample !== true);
+    if (data.demo)
+      data.profiles = data.profiles.filter(
+        (p) => p.email !== "alex@example.com" || p.name !== "Alex Morgan",
+      );
+    data.demo = false;
+    data.preview = false;
+    data.activity = data.activity.filter(
+      (a) => a.message !== "Sample workspace created",
+    );
+    await record("state", data);
+  }
+  return data;
+}
+export async function localRequest(
+  path: string,
+  body: any,
+  method?: string,
+): Promise<any> {
+  if (path === "progress") return { active: false };
+  if (path === "state") {
+    current = await loadWorkspace();
+    return structuredClone(current);
+  }
+  const feeds = path.startsWith("search?")
+    ? await pullBoards(current.jobs)
+    : null;
+  const state = structuredClone(feeds ? await loadWorkspace() : current),
+    profile = state.profiles[0],
+    id = Date.now();
+  const url = new URL("/" + path, location.origin),
+    [, kind, n, op] = url.pathname.split("/");
+  const job = state.jobs.find((j) => j.id === +n);
+  const recalc = (j: Job) => {
+    j.report =
+      state.demo && !j.sample
+        ? null
+        : report(j, state.profiles[0], state.settings);
+    delete j.analysis;
+  };
+  function status(j: Job, next: string) {
+    if (next === j.status) return;
+    if (next === "Applied") {
+      if (j.applied) throw Error("Already recorded as applied.");
+      j.applied = day(new Date());
+      j.submitted = structuredClone({
+        drafts: j.drafts,
+        answers: j.answers,
+        report: j.report,
+      });
+    }
+    if (next === "Shortlisted") j.saved = true;
+    if (next === "Discovered") j.saved = false;
+    j.history.push({ stamp: stamp(), status: next });
+    j.status = next;
+  }
+  async function write(
+    value?: any,
+    messages = ["Saved " + kind + " " + (op || "")],
+  ) {
+    const time = stamp();
+    state.activity.unshift(
+      ...messages.map((message, i) => ({
+        message,
+        stamp: time,
+        id: id + "-" + i,
+      })),
+    );
+    await record("state", state);
+    current = state;
+    return value;
+  }
+  if (kind === "import") {
+    const file = body.get("file"),
+      parsed = await readResume(file);
+    await record("file" + id, file);
+    state.files.unshift({ name: file.name, id, stamp: stamp() });
+    return write({ ...parsed, original: id });
+  }
+  if (kind === "original") {
+    const file = await record("file" + n);
+    return download(file, file.name);
+  }
+  if (kind === "profile") {
+    if (!body.name?.trim() || !body.verified)
+      throw Error("Verify your profile first.");
+    if (state.demo) {
+      state.profiles = [];
+      state.demo = false;
+      for (const j of state.jobs)
+        if (j.sample) {
+          j.drafts = {};
+          delete j.submitted;
+        }
+    }
+    state.profiles.unshift({ ...body, id, stamp: stamp() });
+    state.jobs.forEach(recalc);
+    return write();
+  }
+  if (
+    kind === "data" &&
+    method === "DELETE" &&
+    url.searchParams.get("confirm") === "DELETE"
+  ) {
+    const empty = { ...state, settings: (await initial()).settings };
+    Object.assign(empty, {
+      demo: false,
+      jobs: [],
+      profiles: [],
+      files: [],
+      activity: [],
+      answers: [],
+    });
+    await record("state", empty, true);
+    current = empty;
+    sessionStorage.removeItem("jobforge-search-private");
+    sessionStorage.removeItem("jobforge-search-federal");
+    return;
+  }
+  if (kind === "settings") {
+    if (
+      body.threshold < 0 ||
+      body.threshold > 100 ||
+      body.minimum < 0 ||
+      Object.values<number>(body.weights).some((w) => w < 0 || w > 100)
+    )
+      throw Error("Check pay and percentage ranges.");
+    state.settings = body;
+    state.jobs.forEach(recalc);
+    return write();
+  }
+  if (kind === "backup")
+    return download(
+      new Blob([JSON.stringify(state, null, 2)]),
+      "JobForge-browser-records.json",
+    );
+  if (kind === "shortlist") {
+    let count = 0;
+    for (const j of state.jobs)
+      if (body.ids.includes(j.id) && eligible(j)) {
+        status(j, "Shortlisted");
+        j.saved = true;
+        count++;
+      }
+    return write(count);
+  }
+  function insert(row: Data, jobId: number) {
+    if (
+      state.jobs.some(
+        (j) =>
+          !j.sample &&
+          ((j.url && j.url === row.url) ||
+            (!(
+              j.requisition &&
+              row.requisition &&
+              j.requisition !== row.requisition
+            ) &&
+              [j.title, j.company, j.location].join("|").toLowerCase() ===
+                [row.title, row.company, row.location]
+                  .join("|")
+                  .toLowerCase())),
+      )
+    )
+      return false;
+    const newJob = {
+      ...row,
+      id: jobId,
+      stamp: stamp(),
+      drafts: {},
+      history: [],
+      answers: [],
+      status: "Discovered",
+      notes: "",
+      applied: "",
+      followup: "",
+      saved: false,
+    } as unknown as Job;
+    recalc(newJob);
+    state.jobs.unshift(newJob);
+    return true;
+  }
+  if (feeds) {
+    let count = 0;
+    let next = Math.max(id, ...state.jobs.map((j) => j.id + 1));
+    const added = new Map<string, number>();
+    for (const row of feeds.postings)
+      if (insert(row, next++)) {
+        count++;
+        added.set(row.company, (added.get(row.company) || 0) + 1);
+      }
+    const reports = Array.from(feeds.counts, ([company, total]) => {
+      const n = added.get(company) || 0;
+      return `${company} · ${total} IT jobs found · ${n} new · ${total - n} already imported`;
+    });
+    return write({ count, errors: feeds.errors, reports }, [
+      ...feeds.errors,
+      `Manual search · ${count} new jobs, ${feeds.errors.length} feed errors`,
+      ...reports,
+    ]);
+  }
+  if (kind === "jobs" && !n) {
+    if (!insert(normalize({ source: "Manual", ...body }), id))
+      throw Error("This job is already saved.");
+    return write(id);
+  }
+  if (job) {
+    if (!op) {
+      if (body.status) status(job, body.status);
+      if (body.saved != null) {
+        job.saved = body.saved;
+        if (["Shortlisted", "Discovered"].includes(job.status))
+          status(job, job.saved ? "Shortlisted" : "Discovered");
+      }
+      for (const k of ["notes", "followup", "applied"])
+        if (body[k]) job[k] = body[k];
+      if ("notes" in body) job.notes = body.notes;
+      if ("followup" in body) job.followup = body.followup;
+      return write();
+    }
+    if (op === "correct") {
+      job.original ??= structuredClone(job);
+      Object.assign(job, normalize(body));
+      recalc(job);
+      return write();
+    }
+    if (op === "matrix")
+      return matrix(job, state.demo && !job.sample ? undefined : profile);
+    if (op === "export")
+      return exportDraft(
+        job.drafts[url.searchParams.get("kind")!],
+        url.searchParams.get("fmt")!,
+        job.id,
+      );
+    if (!profile || (state.demo && !job.sample))
+      throw Error(
+        "Upload and verify your master resume to tailor this posting.",
+      );
+    if (op === "revision") {
+      if (!body.text?.trim()) throw Error("Draft cannot be empty.");
+      job.drafts[body.kind] = {
+        ...job.drafts[body.kind],
+        ...body,
+        updated: stamp(),
+      };
+      return write();
+    }
+    const opts = {
+      mode: url.searchParams.get("mode") || "Balanced",
+      tone: job.federal ? "Formal federal" : "Professional",
+      pages: 2,
+      template: "Master",
+      kind: job.federal ? "Federal resume" : "Resume",
+    };
+    if (op === "analyze") {
+      const d = await compose(job, profile, opts);
+      job.analysis = { method: d.method, evidence: d.evidence };
+      return write();
+    }
+    if (op === "generate" || op === "prepare") {
+      const list =
+        op === "prepare"
+          ? [opts, { ...opts, kind: "Cover letter", template: "Modern" }]
+          : [body];
+      for (const v of list)
+        if (
+          op === "generate" ||
+          url.searchParams.get("replace") === "true" ||
+          !job.drafts[v.kind]
+        )
+          job.drafts[v.kind] = await compose(job, profile, v);
+      if (["Discovered", "Shortlisted", "Preparing"].includes(job.status))
+        status(job, op === "prepare" ? "Ready for review" : "Preparing");
+      return write();
+    }
+  }
+  throw Error("This feature requires the local Windows installation.");
+}

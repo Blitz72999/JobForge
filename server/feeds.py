@@ -1,0 +1,436 @@
+"""Only fixed public API hosts. A source line contains provider and board slug."""
+
+import html
+import json
+import re
+from datetime import UTC, datetime
+from pathlib import Path
+from time import monotonic
+
+import httpx
+import keyring
+from bs4 import BeautifulSoup
+
+from .jobs import BOARD_NAMES, Job, it_role
+
+
+def plain(s):
+    return BeautifulSoup(html.unescape(s or ""), "html.parser").get_text("\n", strip=True)[:48000]
+
+
+TRAVEL = json.loads(Path(__file__).with_name("travel.json").read_text(encoding="utf8"))
+
+
+def travel_label(*objects):
+    for obj in objects:
+        for field in (
+            "TravelCode",
+            "TravelPercentage",
+            "TravelRequirement",
+            "TravelRequired",
+            "TravelPercentageCode",
+        ):
+            value = obj.get(field)
+            if isinstance(value, list):
+                value = value[0] if value else None
+            if isinstance(value, dict):
+                value = value.get("Code") if str(value.get("Code")) in TRAVEL else value.get("Name")
+            if value is None or isinstance(value, bool):
+                continue
+            text = str(value).strip()
+            if text in TRAVEL:
+                return TRAVEL[text]
+            if re.search(r"not required|no travel|^none$", text, re.I):
+                return TRAVEL["0"]
+            if re.search(r"occasional", text, re.I):
+                return TRAVEL["1"]
+            match = re.search(r"\b(\d{1,3})\s*(?:%|percent|$)", text, re.I)
+            if match and int(match[1]) <= 100:
+                for limit, code in ((0, "0"), (25, "2"), (50, "5"), (75, "7"), (100, "8")):
+                    if int(match[1]) <= limit:
+                        return TRAVEL[code]
+    return ""
+
+
+class IncompleteSearch(Exception):
+    def __init__(self, jobs, reason):
+        super().__init__(reason)
+        self.jobs = jobs
+
+
+def usa_pages(url, headers, params):
+    page = 1
+    received = 0
+    seen = set()
+    while True:
+        res = httpx.get(url, headers=headers, params={**params, "Page": page}, timeout=40)
+        res.raise_for_status()
+        result = res.json()["SearchResult"]
+        items = result["SearchResultItems"]
+        total = int(result.get("SearchResultCountAll") or 0)
+        pages = int((result.get("UserArea") or {}).get("NumberOfPages") or 0)
+        if not items:
+            if total > received or (page > 1 and page <= pages):
+                raise ValueError("Early end")
+            break
+        ids = {
+            str(item.get("MatchedObjectId") or item["MatchedObjectDescriptor"]["PositionURI"])
+            for item in items
+        }
+        if not ids - seen:
+            raise ValueError("Repeated page")
+        seen.update(ids)
+        yield items
+        received += len(items)
+        if total:
+            if received >= total:
+                break
+        elif pages:
+            if page >= pages:
+                break
+        elif len(items) < params["ResultsPerPage"]:
+            break
+        page += 1
+
+
+def usa_search(url, headers, params, slug):
+    jobs = []
+    unreadable = 0
+    missing = {}
+    try:
+        for items in usa_pages(url, headers, params):
+            batch = normalize("USAJOBS", slug, items)
+            jobs.extend(batch)
+            unreadable += len(items) - len(batch)
+            by_url = {
+                a["MatchedObjectDescriptor"]["PositionURI"]: str(a["MatchedObjectId"])
+                for a in items
+                if a.get("MatchedObjectId")
+                and (a.get("MatchedObjectDescriptor") or {}).get("PositionURI")
+            }
+            for j in batch:
+                if j.url in by_url and not travel_label({"TravelRequirement": j.travel}):
+                    missing[by_url[j.url]] = j
+    except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError) as exc:
+        if not jobs:
+            raise
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        raise IncompleteSearch(
+            jobs,
+            f"Incomplete search after {len(jobs)} readable postings. Retry to finish."
+            + (f" HTTP {status}" if status else ""),
+        ) from exc
+    # Some Full responses omit travel. Match IDs in the official filtered summaries.
+    if missing:
+        labels = {}
+        try:
+            for code, label in TRAVEL.items():
+                query = {**params, "Fields": "Min", "ResultsPerPage": 500, "TravelPercentage": code}
+                for items in usa_pages(url, headers, query):
+                    for item in items:
+                        key = str(item.get("MatchedObjectId"))
+                        if key in missing:
+                            labels.setdefault(key, set()).add(label)
+        except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError) as exc:
+            raise IncompleteSearch(
+                jobs, "Postings retrieved, but travel lookup was incomplete. Refresh to retry."
+            ) from exc
+        for key, values in labels.items():
+            if len(values) == 1:
+                missing[key].travel = next(iter(values))
+    if unreadable:
+        raise IncompleteSearch(jobs, f"{unreadable} unreadable postings skipped.")
+    return jobs
+
+
+def fetch(line, keyword=""):
+    provider, _, slug = line.strip().partition(" ")
+    if not re.fullmatch(r"[\w-]{1,80}", slug):
+        raise ValueError("Use a provider followed by a board slug or USAJOBS keyword")
+    endpoints = {
+        "Greenhouse": f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true",
+        "Lever": f"https://api.lever.co/v0/postings/{slug}?mode=json",
+        "Ashby": f"https://api.ashbyhq.com/posting-api/job-board/{slug}?includeCompensation=true",
+        "SmartRecruiters": f"https://api.smartrecruiters.com/v1/companies/{slug}/postings?limit=100",
+        "USAJOBS": "https://data.usajobs.gov/api/search",
+    }
+    if provider not in endpoints:
+        raise ValueError("Unsupported public feed")
+    params = {}
+    headers = {}
+    if provider == "USAJOBS":
+        headers = {
+            "User-Agent": keyring.get_password("JobForge", "usermail"),
+            "Authorization-Key": keyring.get_password("JobForge", "usakey"),
+        }
+        if not all(headers.values()):
+            raise ValueError("Set USAJOBS credentials")
+        params = {"ResultsPerPage": 100, "Fields": "Full"}
+        if re.fullmatch(r"\d{4}", slug):
+            params["JobCategoryCode"] = slug
+        if keyword or "JobCategoryCode" not in params:
+            params["Keyword"] = keyword or slug
+        return usa_search(endpoints[provider], headers, params, slug)
+    res = httpx.get(endpoints[provider], headers=headers, params=params or None, timeout=20)
+    res.raise_for_status()
+    data = res.json()
+    if provider == "Lever":
+        data = [a for a in data if it_role({"title": a.get("text") or ""})]
+    if provider == "SmartRecruiters":
+        return smart_pages(endpoints[provider], slug, data)
+    if provider == "Ashby":
+        data["jobs"] = [
+            a
+            for a in data["jobs"]
+            if a.get("isListed", True) and it_role({"title": a.get("title") or ""})
+        ]
+    if provider == "Greenhouse":
+        data["jobs"] = [a for a in data["jobs"] if it_role({"title": a.get("title") or ""})]
+    return normalize(provider, slug, data)
+
+
+def normalize(provider, slug, data):
+    jobs = []
+    records = (
+        data
+        if isinstance(data, list)
+        else data.get(
+            "jobs", data.get("content", data.get("SearchResult", {}).get("SearchResultItems", []))
+        )
+    )
+    for a in records:
+        try:
+            j = dict(
+                company=BOARD_NAMES.get(f"{provider} {slug}", slug.replace("-", " ").title()),
+                sector="Private",
+                source=provider,
+                requisition=str(a.get("id") or ""),
+            )
+            if provider == "USAJOBS":
+                b = a["MatchedObjectDescriptor"]
+                d = (b.get("UserArea") or {}).get("Details") or {}
+                pay = (b.get("PositionRemuneration") or [{}])[0]
+                grade = (b.get("JobGrade") or [{}])[0].get("Code", "")
+                low, high = str(d.get("LowGrade") or ""), str(d.get("HighGrade") or "")
+                grades = "–".join(dict.fromkeys(f"{grade}-{g}" for g in [low, high] if g))
+                codes = [
+                    str(x["Code"]).zfill(4) for x in b.get("JobCategory") or [] if x.get("Code")
+                ]
+                series = (
+                    slug
+                    if slug in codes or (slug.isdigit() and not codes)
+                    else next((c for c in codes if not c.endswith("00")), codes[0] if codes else "")
+                )
+                countries = {x.get("CountryCode") for x in b.get("PositionLocation") or []}
+                country = next(
+                    (
+                        c
+                        for c in countries
+                        if c
+                        and c.lower() in {"us", "usa", "united states", "united states of america"}
+                    ),
+                    "",
+                )
+
+                def yesno(key):
+                    val = d.get(key)
+                    if val is None:
+                        return ""
+                    return {"true": "Yes", "false": "No", "1": "Yes", "0": "No"}.get(
+                        str(val).lower(), str(val)
+                    )
+
+                schedule = ", ".join(x.get("Name", "") for x in b.get("PositionSchedule", []))
+                j.update(
+                    title=b["PositionTitle"],
+                    company=b["OrganizationName"],
+                    url=b["PositionURI"],
+                    location=b["PositionLocationDisplay"],
+                    requisition=b["PositionID"],
+                    sector="Federal",
+                    schedule=schedule,
+                    employment=schedule,
+                    appointment=", ".join(
+                        x.get("Name", "") for x in b.get("PositionOfferingType", [])
+                    ),
+                    travel=travel_label(d, b),
+                    relocation=yesno("Relocation") or yesno("RelocationExpensesReimbursed"),
+                    telework=yesno("TeleworkEligible") or yesno("TeleworkEligibility"),
+                    mode="Remote" if yesno("RemoteIndicator") == "Yes" else "",
+                    salary=" - ".join(
+                        str(pay[k]) for k in ("MinimumRange", "MaximumRange") if pay.get(k)
+                    )
+                    + " "
+                    + str(pay.get("Description") or ""),
+                    description=plain(
+                        (d.get("JobSummary") or "") + "\n" + (b.get("QualificationSummary") or "")
+                    ),
+                    specialized=plain(b.get("QualificationSummary") or ""),
+                    eligibility=str((d.get("WhoMayApply") or {}).get("Name", "")),
+                    documents=d.get("RequiredDocuments") or "",
+                    series=series,
+                    country=country,
+                    grade=grades,
+                    deadline=b["ApplicationCloseDate"][:10],
+                    posted=b["PublicationStartDate"][:10],
+                )
+            elif provider == "Lever":
+                j.update(
+                    title=a["text"],
+                    country=a.get("country") or "",
+                    posted=datetime.fromtimestamp(a["createdAt"] / 1000, UTC).date().isoformat()
+                    if a.get("createdAt")
+                    else "",
+                    location=a["categories"].get("location", ""),
+                    description=plain(
+                        (a.get("description") or a.get("descriptionPlain") or "")
+                        + "\n"
+                        + "\n".join(x["text"] + "\n" + x["content"] for x in a.get("lists", []))
+                    ),
+                    url=a["hostedUrl"],
+                    employment=a["categories"].get("commitment", ""),
+                    mode=a.get("workplaceType", "").title(),
+                )
+            elif provider == "Greenhouse":
+                j.update(
+                    title=a["title"],
+                    company=a.get("company_name")
+                    or ("SentinelOne" if slug == "sentinellabs" else j["company"]),
+                    sector="Private",
+                    location=a["location"]["name"],
+                    description=plain(a["content"]),
+                    url=a["absolute_url"],
+                    posted=(a.get("first_published") or "")[:10],
+                )
+            elif provider == "Ashby":
+                sites = [a, *(a.get("secondaryLocations") or [])]
+                countries = {
+                    ((site.get("address") or {}).get("postalAddress") or {}).get("addressCountry")
+                    for site in sites
+                }
+                country = next(
+                    (c for c in countries if c and c.lower() in {"us", "usa", "united states"}), ""
+                )
+                j.update(
+                    title=a["title"],
+                    location="; ".join(
+                        dict.fromkeys(site["location"] for site in sites if site.get("location"))
+                    ),
+                    country=country or (next(iter(countries)) if len(countries) == 1 else "") or "",
+                    description=plain(a["descriptionPlain"]),
+                    url=a["jobUrl"],
+                    posted=a["publishedAt"][:10],
+                    mode=a.get("workplaceType") or "",
+                    employment=a.get("employmentType") or "",
+                    salary=(a.get("compensation") or {}).get("compensationTierSummary") or "",
+                )
+            else:
+                j.update(
+                    title=a["name"],
+                    country=a["location"].get("country") or "",
+                    mode="Remote"
+                    if a["location"].get("remote")
+                    else "Hybrid"
+                    if a["location"].get("hybrid")
+                    else "",
+                    employment=(a.get("typeOfEmployment") or {}).get("label") or "",
+                    company=a["company"]["name"],
+                    location=a["location"].get("fullLocation") or a["location"].get("city", ""),
+                    url=f"https://jobs.smartrecruiters.com/{slug}/{a['id']}",
+                    posted=a["releasedDate"][:10],
+                )
+            jobs.append(Job(**j))
+        except (
+            KeyError,
+            ValueError,
+            IndexError,
+            TypeError,
+            AttributeError,
+            OverflowError,
+            OSError,
+        ):
+            continue
+    if records and not jobs:
+        raise ValueError("No readable postings")
+    return jobs
+
+
+def smart_pages(url, slug, data):
+    # Offsets count all listings, including the ones excluded by the IT filter.
+    rows = data["content"]
+    total = int(data.get("totalFound", len(rows)))
+    offset = len(rows)
+    seen = {a.get("id") for a in rows}
+    failure = ""
+    while offset < total:
+        try:
+            if not offset:
+                raise ValueError()
+            response = httpx.get(f"{url}&offset={offset}", timeout=20)
+            response.raise_for_status()
+            page = response.json()
+            batch = page["content"]
+            if int(page.get("offset", offset)) != offset or not batch:
+                raise ValueError()
+            fresh = [a for a in batch if a.get("id") not in seen]
+            if not fresh:
+                raise ValueError()
+            seen.update(a.get("id") for a in fresh)
+            rows.extend(fresh)
+            offset += len(batch)
+        except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError):
+            failure = f"Incomplete board after {offset} of {total} postings. Refresh to retry."
+            break
+    jobs = normalize(
+        "SmartRecruiters", slug, [a for a in rows if it_role({"title": a.get("name") or ""})]
+    )
+    if failure:
+        raise IncompleteSearch(jobs, failure)
+    return jobs
+
+
+def smart_details(slug, jobs, known):
+    """Fetch only new IT ads, using fixed public paths and a bounded time budget."""
+    ready = []
+    deadline = monotonic() + 35
+    with httpx.Client(timeout=7) as client:
+        for job in jobs:
+            key = job.requisition
+            if key in known:
+                ready.append(job)
+                continue
+            if monotonic() >= deadline or not re.fullmatch(r"[0-9]+", key):
+                continue
+            try:
+                response = client.get(
+                    f"https://api.smartrecruiters.com/v1/companies/{slug}/postings/{key}"
+                )
+                if response.status_code == 429:
+                    deadline = 0
+                response.raise_for_status()
+                data = response.json()
+                sections = data["jobAd"]["sections"]
+                text = plain(
+                    "\n".join(
+                        (sections.get(k) or {}).get("text") or ""
+                        for k in ["jobDescription", "qualifications", "additionalInformation"]
+                    )
+                )
+                if str(data["id"]) != key or not text or data.get("active") is False:
+                    continue
+                url = data.get("postingUrl") or ""
+                ready.append(
+                    Job(
+                        **{
+                            **job.model_dump(),
+                            "description": text,
+                            "required": plain((sections.get("qualifications") or {}).get("text")),
+                            "url": url
+                            if url.startswith("https://jobs.smartrecruiters.com/")
+                            else job.url,
+                        }
+                    )
+                )
+            except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError):
+                continue
+    return ready, len(jobs) - len(ready)

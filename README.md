@@ -1,0 +1,133 @@
+# JobForge
+
+A personal, single-user IT job search and application workspace. Start with verified information, review the suggestions and submit applications yourself. No employer submission or email service is connected.
+
+## Browser workspace
+
+The private site stores files, profile versions, jobs and drafts in IndexedDB on this device. Use a trusted browser profile. Site storage can be erased by the browser. There is no sync with Windows or other devices. In **Settings** you can export a JSON record of the workspace without original files, download the Windows package or erase browser data. Keep copies of your originals and exports. Browser data and exports contain personal information.
+
+Start with **Master Resume** to verify your information. The site lets you filter saved jobs, open an external search on USAJOBS or Indeed and use **Add job** to paste an announcement. Use **Private Jobs → Refresh feeds** to import IT postings from Okta, Zscaler and SentinelOne (Greenhouse), Palantir (Lever), Vanta (Ashby) and Arista Networks (SmartRecruiters). Your browser requests those public feeds directly without sending your resume or local filters. Scheduling, additional sources, optional Ollama, pairing and the answer library are Windows features. Only search terms and location selections go to a search site when you open its link.
+
+## Searching for IT jobs
+
+- Choose **Federal Jobs** for agency postings. You can filter by occupational series, GS grade, annual pay, appointment, schedule, travel ceiling, relocation, telework, specialty and location. **Generate shortlist** ranks new postings that meet your filters and match threshold. Adjust the minimum and number of jobs, review the candidates and save them to your shortlist and queue. Check the hiring path and specialized experience before applying. A score cannot confirm eligibility.
+- Choose **Private Jobs** for employment type, IT specialty, pay, workplace, experience, location and mileage. Distances are estimates from US ZIP coordinates. Use a ZIP or city and two-letter state. Nationwide remote jobs without a city are excluded from a radius. The first stated minimum years of experience maps to entry below 2, junior from 2, mid-level from 4, senior from 6 and expert from 8. You can correct inferred levels.
+- Pay filters require an overlapping annual range. A $75k minimum may include a posting whose range starts below $75k and ends above it. Unknown fields generally drop out when filtered. Telework N/A includes unlisted values. Filters are independent per menu and persist in the tab until reset.
+
+## First start on Windows 11
+
+Updating an existing installation? Stop JobForge and back up the entire **data** folder as described under Privacy below. Extract the new release into a separate folder and copy the backed-up **data** folder next to **START_JOBFORGE.bat** before starting. Keep the old installation until you verify your records.
+
+1. Extract the entire ZIP to a private writable folder, outside OneDrive or another synced folder. Keep the folder and database on a BitLocker-protected drive. Do not run from inside a ZIP.
+2. Double-click **START_JOBFORGE.bat**. On first launch it runs **SETUP_JOBFORGE.ps1**. Setup uses your installed Python 3.11+ launcher or tries a per-user Python 3.12 installation with winget. Internet access is needed for dependencies. The ZIP includes the compiled interface. A Git checkout also requires Node.js 22.12+ and npm to build it. Python 3.12 x64 and Node 24 are the development targets.
+3. If Ollama is missing and Windows Package Manager is available, type **Y** when prompted to install it. The launcher starts Ollama if needed and downloads Qwen 2.5 7B once (about 4.7 GB) unless a model is already selected. Keep the window open through the download. If setup fails, you can use the built-in tools and retry on the next launch.
+4. Wait for Firefox to open [JobForge](http://localhost:3000). Keep the terminal open. The launcher falls back to the default browser when Firefox is installed in a custom location. Open that URL in Firefox yourself if needed.
+5. Double-click **STOP_JOBFORGE.bat** or press Ctrl+C in the running window to stop. Scheduled work needs the backend running. You can close the browser. Stopping JobForge leaves Ollama running.
+
+For manual setup, open PowerShell in the extracted folder and run the following command after inspecting the script. This uses a per-process execution policy.
+
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\SETUP_JOBFORGE.ps1
+
+## Resume formatting
+
+**Master** is the default for new private and federal resumes, including application packages. In **Resume Studio**, choose **Formatting → Master** and open **Preview formatted resume**. Select **Save draft** to apply the style to existing draft text without regenerating it. Review before approval. Modern and Classic remain available. Cover letters keep their own formatting.
+
+The Master template uses a centered contact line followed directly by the professional summary on private resumes, navy section rules, bold job and degree titles, italic dates, indented bullets and a numbered footer. Keep the generated section headings on separate lines. Use `Title | Employer`, a date line, and one bullet per line. Separate projects with a blank line. Review automatically grouped skills. PDF uses embedded Carlito fonts. Editable Word documents use Calibri and may reflow if fonts differ. Plain text retains the draft without styling. The template adjusts spacing before asking you to shorten an overlong draft. No content is omitted to meet a page limit.
+
+## First application
+
+- Open **Master Resume**, import a text-based PDF, DOCX or UTF-8 TXT and review each field. Put a job header above its duties, use one "- " bullet per line, and leave a blank line between employers. Enter projects on separate lines. Verify the content and save a version. Original uploads remain available even if the parsed version is discarded.
+- Use **Add job** to paste the description and supply its title, employer and application URL. Expand the extra fields to specify mandatory and preferred criteria. Check the posting after import. **Review extracted fields** lets you correct the information while preserving the original.
+- Open **Job Source Settings** to manage automatic imports. New installations check six public boards every 12 hours while running. Upgrading the original three-board starter list adds Palantir, Vanta and Arista Networks. Custom lists, paused providers and your existing schedule are preserved. To include the new boards in a custom list, select **Add all six starter boards** and **Save settings**. Check that each desired provider is enabled. You can pause the schedule or change sources. For automated discovery enter one provider and public board slug per line. Examples of syntax include `Greenhouse stripe`, `Lever companyslug`, `Ashby companyslug`, `SmartRecruiters AristaNetworks` and `USAJOBS 2210`. Replace sample slugs with the board from the employer's public posting. USAJOBS requires an API key and email saved through Windows Credential Manager. Use **Private Jobs → Refresh feeds** or **Federal Jobs → Search USAJOBS**. Manual sector searches import IT roles and apply the visible filters. Neither manual nor scheduled IT collection requires a resume. Search results default to newest first. Matching and optional shortlisting are separate. Refresh adds new postings and preserves saved jobs, including postings that later close. Verify the original before applying. Federal search uses your configured USAJOBS series or defaults to 2210. Enter a four-digit series to override it. Empty results can mean the board has no matching roles.
+- Review matches, missing evidence and potential disqualifiers. Adjust weights by selecting your profile at the bottom of the sidebar. Check **Skills for matching** on your master resume and remove unsupported suggestions before verification. Bookmark jobs to shortlist. Open a posting and select **Generate Application Package** to prepare a resume and cover letter together. The template follows the sector. **Review cover letter** switches documents for the same posting. **Prepare missing documents** keeps a saved document and creates the missing one. Full regeneration asks before replacing edits and clearing approvals. Expand both previews in the package and check the approval count. The checks compare profile versions and look for expected contact and job details in the saved text. Confirm dates, responsibilities, and other claims yourself. Use the individual studios for more control. Compare the resume, review the letter and save edits before export. Regeneration replaces the current draft. Prior revisions are included in backup exports.
+- For federal posts, verify the current [USAJOBS resume instructions](https://usajobshelp.opm.gov/hc/en-us/articles/52839989720851-How-do-I-write-a-resume-for-a-federal-job) and your announcement. Choose Federal resume in the studio. Include dates and hours per week for each role and agency-specific details in the profile. The two-page cap is enforced on the local layout. Inspect the actual rendered file, especially after editing in Word.
+- On Windows, open **Screening questions** from a package or choose **Answer Library**. Add up to 30 questions, choose the job and set any word and character caps. **Draft unanswered questions** reuses matching approved answers, salary or availability, or calls your local Ollama model. **Generate new answer** requests a fresh draft. Auto chooses STAR for behavioral prompts. Direct produces short prose. STAR requests situation, task, action and result from one work or project example. When a result clause is recognized, JobForge preserves its wording. Unsupported output may leave the field blank with excerpts for manual writing. Review each response, select the ones to keep and use **Approve & save**. Check names and facts even on reused answers. Handle sensitive questions directly on the employer page. Select saved answers in **Application review** and submit manually. Set **Applied** only after submission. Record follow-ups and interview notes. The bell shows due follow-ups and applications ready for review.
+
+## Optional search APIs on Windows
+
+1. Open **Job Source Settings**. You can pause individual board providers while retaining their configured boards. Federal searches use the official USAJOBS key and account email. Public employer boards use the slugs listed above.
+2. For JSearch, register directly at [OpenWeb Ninja](https://www.openwebninja.com/api/jsearch) and enter that service’s API key. The direct endpoint uses its own credentials. Google for Jobs coverage may include LinkedIn, Indeed, Glassdoor or ZipRecruiter and varies by location and listing. For [Adzuna](https://developer.adzuna.com/overview), enter an app ID and app key. Choose **Save credentials** on each card. Windows Credential Manager stores secrets separately from workspace backups.
+3. Check **Include** for the desired providers and click **Save settings**. In **Private Jobs**, enter a keyword and location and press **Refresh feeds**. Blank inputs use the saved defaults. Each enabled API automatically retrieves up to five pages per refresh and combines them with employer feeds. Adjust **pages per refresh** separately for each provider (1–5). JSearch follows the next cursor, even on an empty page. Adzuna requests numbered pages with 30 results per page. Search results are still filtered locally. Reset filters if your provider returned related roles with different wording. Verify current details on the original posting. Adzuna descriptions can be excerpts.
+4. Scheduled private API calls require both automatic refresh and the separate private API schedule checkbox. Both new providers start disabled. Limits apply per provider and local database, counting attempts on the local day and over the last 31 calendar days. Defaults are 5 daily and 180 per 31 days for each provider. Each page attempt uses one request, even on failure. One five-page refresh can use the full default daily allowance. Manual and scheduled searches share these limits. Refreshes start at page one. Earlier pages still import if a later page fails. Set zero to pause. Provider limits, billable units, reset dates and charges may differ. Set provider-side spending limits where available. Deleting the workspace resets local counters. Credentials can be removed individually.
+5. Hosted browser storage remains separate. Use the installed app for key-based sources. Never paste credentials into a posting, a search field or the public Sources list.
+6. In Job Source Settings, use **Test JSearch** or **Test Adzuna** after saving credentials. Each test uses one request with saved defaults and imports nothing. A connected response gives readable postings before IT and duplicate checks. Activity shows source names, counts and errors. A direct OpenWeb Ninja key is required for JSearch.
+
+## Local inference and scheduling
+
+Both editions include the MIT-licensed Model2Vec potion-base-2M model. It ranks your verified text against qualifications, skills and posting details on the device. Templates use your evidence, prioritize relevant bullets within a job, and show missing skills separately. Match ratings are weighted estimates from explicit evidence and preferences. Check every suggested claim and exported page.
+
+### Optional local AI writing on Windows
+
+1. **START_JOBFORGE.bat** checks for Ollama at 127.0.0.1 port 11434. When starting its own service it sets `OLLAMA_NO_CLOUD=1` and binds to loopback. To disable cloud features in an independently running Ollama app, add the same variable to your Windows account, then quit and reopen Ollama. JobForge accepts local models only. If installation failed, install [Ollama for Windows](https://ollama.com/download/windows) and restart JobForge.
+2. Check **System → AI Model Settings**. The first successful setup selects Qwen 2.5 7B with a 4,096-token context for an RTX 4060 Ti with 8 GB of VRAM. If you already selected a model the launcher keeps it. Choose 3B for lower memory use. To recover a removed model use **Detect models** and the corresponding download button. After setup, selecting built-in writing and saving keeps automatic setup off. To skip the launcher step entirely set the Windows environment variable `JOBFORGE_OLLAMA` to `0` before launching. This leaves any saved model selection intact.
+3. Verify your master resume, open a saved job and generate a fresh draft. Ollama writes the cover letter body and, in Balanced or Aggressive mode, the resume summary. Conservative mode preserves the original summary. Check the method shown on the draft and review every claim against the supporting excerpts. The automated checks can miss errors. If the model is unavailable or a draft fails validation twice, JobForge labels the template fallback.
+
+### Review experience bullet suggestions
+
+Choose **Resume Studio** and generate a fresh private or federal resume with Ollama selected. Balanced considers up to four of the highest-ranked bullets. Aggressive considers up to twelve in small batches and asks for stronger openings. Conservative keeps original experience wording and order. For best results, use one bullet per line starting with a dash, • or * followed by a space under Experience. Duplicate lines, sensitive lines, and unusually short or long bullets can be skipped.
+
+In **Review experience bullets**, compare the highlighted words. **Keep original** is selected initially. Choose **Use suggestion** to change only that line in the working draft. You can switch back or edit the text directly. Manually edited or ambiguous lines must be reviewed in the editor. Use **Save draft** to retain your choices before exporting. Regenerating replaces the current working draft. Your verified master stays unchanged.
+
+Review tools, quantities, scope and responsibility yourself. Automated checks cannot verify every claim. A model can return no usable changes, and bullet suggestions can still be available when the summary uses a template.
+
+Once installed, local drafting works offline with saved jobs. JobForge sends selected resume excerpts and posting details to Ollama on 127.0.0.1 port 11434. No OpenAI API key or inference fees are required. Refreshing online job sources still uses the internet and any applicable provider quotas. The hosted browser edition uses the built-in model and templates.
+
+Every mode supports user-initiated package generation. Manual and Assisted keep drafting on demand. Semi-autonomous checks configured boards at the chosen interval and drafts for newly discovered jobs meeting the threshold. Advanced assisted also enables user-initiated Firefox suggestions. The scheduler checks for due work every 30 seconds, including on startup. All modes compute deterministic estimates. Inspect activity logs and refresh the workspace to see background changes.
+
+## Firefox
+
+1. In Firefox open **about:debugging**, select **This Firefox → Load Temporary Add-on**, and select **extension/manifest.json**. Reload after restarting Firefox. Pin JobForge Assistant to the toolbar.
+2. In the local app open **Browser Extension → Generate pairing key**. Paste the key in the popup and press **Pair**. Key replacement or revocation invalidates the previous key. Keep your Firefox profile private. The temporary extension stores the bearer key in local extension storage.
+3. On an authorized job page choose **Import to JobForge** for immediate import. Optionally select the description first to limit the imported description. Choose **Review or paste posting** for editable fields or when extraction fails. Check the title, employer, location and qualifications. Select **Open in JobForge to tailor** to go straight to that job. If it already exists, the saved copy opens. Review extracted qualifications in the app. When a site restricts page access, use manual entry.
+4. In **Master Resume → Firefox autofill records**, review the employment and education entries extracted on upload. The parser recognizes `Title | Employer` followed by `Location • May 2022 – Present` and duties, or dates and location on the heading. It accepts `School | Degree | Major` and `Degree in Field | School` followed by graduation and concentration lines. Missing dates stay blank. Use YYYY-MM for month fields. Older profiles can show suggestions for empty or unchanged imported sections. Check them and select **Save verified version** before using Firefox. Manual edits to these records are separate from the resume text. After editing the text, choose **Rebuild from resume text** to replace recognized sections in the editor after confirmation.
+5. Choose **Advanced assisted** in Settings. On an employer application, open the extension and select **Open application sidebar**. Select **Connect to local JobForge**, choose the corresponding saved job and click **Review fields on this page**. Check the displayed site and job carefully. The optional **Page access and privacy → Allow this site** grants the extension access to the current HTTPS host across page loads. Without that grant, reopen the toolbar popup after navigating. You can revoke access in the sidebar. Switching tabs or sites clears the selection. Refresh jobs and documents after changing approvals.
+6. Verify the mapping for each existing employment or education entry. Add repeated sections on the employer page if necessary. Check desired fields. The sidebar lists detected empty required fields and counts distinct reviewed steps using locally stored hashes of page headings and labels per job. This is a review history, not a completion percentage. Recheck after dynamic changes and scan each new page. Supported custom dropdowns require a linked listbox and one exact matching option. Hidden fields, embedded frames and other custom controls may require manual entry.
+7. On narrative questions, choose a style, draft unanswered questions, review supporting facts and edit any wording. Check each response to include it. **Save reviewed answers for reuse** stores only selected responses against this job. **Fill selected fields** shares the selected values with the current employer form. Employers may save values immediately. Save wanted answers before switching pages or rescanning. Review the actual form after filling.
+8. Use **Prepare approved attachments** to download a selected approved PDF or DOCX. Manually attach the file, complete sensitive questions, advance and submit yourself. No automatic navigation, upload or submission. The Firefox assistant requires the Windows app. The hosted page does not provide local inference or pairing.
+
+
+## Privacy, backup and troubleshooting
+
+The local server binds to loopback. It assumes a trusted OS account, local applications and browser extensions. Keep the account and browser profile private. Do not expose this service through a reverse proxy or shared network. The local database and backups contain unencrypted personal information. Public job APIs receive board and search parameters. The desktop launcher disables demo mode.
+
+- **Settings → Export backup** creates a portable JSON and original-file ZIP without pairing or USAJOBS secrets. For a restorable database backup, stop the service and copy the entire **data** directory. Restore that copy only while stopped, then rerun setup for migrations. Revoke pairing before making a restorable backup. **Delete workspace data** clears app records and Windows API entries. Remove external backup copies and clear the extension storage separately.
+- Set **JOBFORGE_DATA** to a private directory before setup and startup to relocate storage. **JOBFORGE_OPEN=0** suppresses automatic browser launch.
+- If setup fails after Python installation, reopen PowerShell, verify `py -3 --version`, and rerun setup. If port 3000 is occupied, stop the other JobForge instance. Refresh after a server restart to establish a new session.
+- A scanned document needs local OCR before import. Split long unbroken URLs or edit down a draft that overflows its page limit. Review the job source slug, network or API key when a feed fails. Do not retry through access restrictions.
+
+## Development
+
+Install requirements-dev.txt in a virtual environment. In **web**, run `npm ci` then `npm run build`. In the project root run `python -m playwright install chromium firefox`, `python -m pytest -q`, and `ruff check server tests migrations`. Set JF_FIREFOX=1 to run the UI test with Playwright Firefox. Tests use a temporary database and synthetic pages. Launch with `python -m server.launch`. Run `python scripts/package.py` from a Git checkout after rebuilding the web app. Architecture, scope, and remaining work are documented in ARCHITECTURE.md, REQUIREMENTS.md and ROADMAP.md.
+
+
+For the separate browser build, run the following commands from the project root after installing dependencies. The browser workspace starts empty. The product test intercepts static asset requests and uses synthetic data.
+
+    cd web
+    npx vite build --mode site --outDir ../work/browser-build
+    cd ..
+    python -m scripts.site_workspace work/browser-build
+    python -m pytest -q tests/test_browser_workspace.py
+
+Copy the verified Windows ZIP to the root of that output before deployment. Model and location resources are checked in under web/public with their licenses. To regenerate them, run `python scripts/resources.py PATH` with a directory containing the original potion-base-2M tokenizer.json and model.safetensors.
+
+### US-only discovery and source counts
+
+**US only** starts checked on Overview, Private Jobs, Federal Jobs and Recommended Jobs. The switch is shared across these views and remembered in this browser. It uses country and location text, including explicit US remote listings, states, DC and US territories. It hides unconfirmed locations such as “Remote” alone. Uncheck it to see all imported locations immediately. It does not change source queries, scheduling or the Application Tracker.
+
+Refresh feeds reports IT jobs found, new jobs and previously imported jobs for each successful feed before display filters. On Windows, Activity Logs also records counts for scheduled searches. A working feed may have zero new jobs. Check Job Source Settings for missing or paused boards.
+
+### Employer board coverage
+
+The six public boards need no API keys. Each source searches one employer. SmartRecruiters follows the board’s result count in batches of 100 and requests descriptions and qualifications separately for new IT roles. The first refresh can take longer. JobForge limits the time spent on these requests per board. If it reports missing details, refresh later to pick up the remaining postings. The browser edition uses the six built-in boards. Windows can also use custom sources.
+
+### Federal search and travel
+
+On Windows, choose **Federal Jobs → Occupational series → 2210 — Information Technology Management** and **Search USAJOBS**. Clear the keyword for the full series. Select **All five IT series** to query 2210, 1550, 0335, 0854 and 0391 separately. **Any saved series** displays all locally saved federal jobs and searches your configured USAJOBS sources or 2210 by default. The browser edition filters local records and links to the public search site.
+
+The desktop service requests each page of 100 results and reports incomplete searches. Refresh to retry. JobForge keeps previously imported jobs and application records. A refresh can fill missing travel and country information. If the full posting omits travel, the app can request six additional filtered summary searches per series, with pagination as needed, and match announcements by ID.
+
+Travel checkboxes match distinct USAJOBS categories. For example, select both **Not required** and **Occasional travel** to see either. Clear all boxes to include unknown travel. The counts reflect local postings after other filters, including US only. They can differ from the live site because of location filtering, duplicate announcements and saved jobs that have since closed.
+
+### Activity history
+
+**Activity Logs** shows the latest entries first, 25 per page. Use First, Previous, Next or Last above or below the list. Refresh returns to page one with the latest entries. Desktop history stays in place while you page through it, even if another search finishes. Check **Show old individual imports** to include older per-job messages. Feed imports now log summary counts per source and for the search, plus any errors.

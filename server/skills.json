@@ -1,0 +1,187 @@
+{
+  "Python": [],
+  "JavaScript": [],
+  "AWS": [
+    "Amazon Web Services"
+  ],
+  "Azure": [],
+  "Linux": [],
+  "Windows": [],
+  "Windows Server": [],
+  "Active Directory": [
+    "AD DS"
+  ],
+  "Entra ID": [
+    "Azure AD",
+    "Microsoft Entra ID"
+  ],
+  "DNS": [],
+  "DHCP": [],
+  "TCP/IP": [
+    "TCP IP"
+  ],
+  "PowerShell": [
+    "Power Shell"
+  ],
+  "Microsoft 365": [
+    "Office 365",
+    "O365",
+    "M365"
+  ],
+  "Intune": [
+    "Microsoft Intune"
+  ],
+  "ServiceNow": [],
+  "Networking": [],
+  "Cisco": [],
+  "VMware": [],
+  "Hyper-V": [],
+  "SIEM": [
+    "security information and event management"
+  ],
+  "Splunk": [],
+  "EDR": [
+    "endpoint detection and response"
+  ],
+  "Incident Response": [],
+  "Wireshark": [],
+  "SQL": [],
+  "Docker": [],
+  "Kubernetes": [],
+  "Troubleshooting": [],
+  "Bash": [],
+  "NIST": [],
+  "ITIL": [],
+  "Security+": [
+    "CompTIA Security+"
+  ],
+  "Terraform": [],
+  "Okta": [],
+  "Jamf": [],
+  "VPN": [],
+  "macOS": [],
+  "Group Policy": [],
+  "Exchange Online": [],
+  "Microsoft Defender": [],
+  "Endpoint Management": [],
+  "Windows 11": [],
+  "SharePoint": [],
+  "Microsoft Teams": [],
+  "Microsoft Office": [],
+  "Help Desk": [
+    "Helpdesk"
+  ],
+  "Service Desk": [
+    "ServiceDesk"
+  ],
+  "Desktop Support": [],
+  "IT Support": [],
+  "IT Operations": [],
+  "Asset Management": [],
+  "ITSM": [
+    "IT Service Management"
+  ],
+  "SCCM": [],
+  "Autopilot": [],
+  "Jira": [],
+  "Zendesk": [],
+  "Red Hat": [],
+  "Ubuntu": [],
+  "CentOS": [],
+  "Unix": [],
+  "Ansible": [],
+  "Patch Management": [],
+  "Backup": [],
+  "Disaster Recovery": [],
+  "Network Administration": [],
+  "Network Engineering": [],
+  "Routing": [],
+  "Switching": [],
+  "Firewalls": [],
+  "VLAN": [],
+  "BGP": [],
+  "OSPF": [],
+  "CCNA": [],
+  "Network+": [],
+  "A+": [],
+  "Fortinet": [],
+  "Palo Alto": [],
+  "Juniper": [],
+  "Network Security": [],
+  "Cloud Security": [],
+  "Cybersecurity": [
+    "Cyber Security"
+  ],
+  "Information Security": [],
+  "Penetration Testing": [
+    "Pen Testing",
+    "Pentesting"
+  ],
+  "Security Testing": [],
+  "Application Security": [],
+  "Red Team": [],
+  "Blue Team": [],
+  "Threat Hunting": [],
+  "Threat Intelligence": [],
+  "Digital Forensics": [],
+  "Vulnerability Management": [],
+  "Vulnerability Assessment": [],
+  "Security Operations": [],
+  "Security Engineering": [],
+  "Security Architecture": [],
+  "Security Monitoring": [],
+  "SOC": [
+    "Security Operations Center"
+  ],
+  "SOAR": [],
+  "IDS": [],
+  "IPS": [],
+  "Microsoft Sentinel": [],
+  "CrowdStrike": [],
+  "Qualys": [],
+  "Tenable": [],
+  "Nessus": [],
+  "IAM": [
+    "identity and access management"
+  ],
+  "MFA": [],
+  "SSO": [],
+  "Zero Trust": [],
+  "PKI": [],
+  "Active Directory Federation Services": [],
+  "Risk Management": [],
+  "RMF": [],
+  "NIST 800-53": [],
+  "FISMA": [],
+  "FedRAMP": [],
+  "ISO 27001": [],
+  "CISSP": [],
+  "CISM": [],
+  "CISA": [],
+  "CEH": [],
+  "OSCP": [],
+  "DevSecOps": [],
+  "DevOps": [],
+  "CI/CD": [],
+  "Git": [],
+  "GitHub Actions": [],
+  "Google Cloud": [
+    "GCP"
+  ],
+  "Power BI": [],
+  "Java": [],
+  "C++": [],
+  "C#": [],
+  "Rust": [],
+  "TypeScript": [],
+  "React": [],
+  "HTML": [],
+  "CSS": [],
+  "PostgreSQL": [],
+  "MySQL": [],
+  "Oracle": [],
+  "SQL Server": [],
+  "Agile": [],
+  "Scrum": [],
+  "Customer Service": []
+}

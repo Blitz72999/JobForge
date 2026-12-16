@@ -1,0 +1,73 @@
+# Prioritized implementation backlog
+
+1. Establish local storage, migrations, API security and reviewed profile versions.
+2. Normalize postings, deduplicate, discover and score matches.
+3. Tailor and compare documents, export locally and integrate Ollama.
+4. Add federal evidence review and federal documents.
+5. Track status changes, screening answers, reminders and scheduled work.
+6. Pair Firefox and test adapters on synthetic forms.
+7. Exercise the responsive interface and harden privacy boundaries.
+8. Package Windows scripts, document and verify installation.
+
+## Delivery status and follow-up priorities
+
+Windows startup now checks for a local service, offers installation through winget and prepares the selected preset on first use. Test the native installer, interrupted downloads, startup and GPU inference on Windows 11. Automated tests simulate these startup paths. Verify imported jobs and degrees before saving. Layouts without recognizable headings and dates can still require manual correction.
+
+The package review shows the sector-specific resume and letter, checks expected profile and job details, and links to the Windows Answer Library. Verify on Windows with local Ollama. The checks do not evaluate narrative consistency or validate every claim. The Answer Library and Firefox sidebar now offer local Direct and STAR screening drafts with review and job-scoped reuse. Validate output and response times on the target Windows GPU. Synthetic forms passed in Firefox and Chromium using a simulated extension API. Native sidebar permissions, actual employer portals and attachment downloads on Windows remain unverified.
+
+The first implementation spans all eight phases. The test suite covers a local workflow, fictional application forms, evidence validation, scheduling, profile history, duplicate rejection, exports and session boundaries. A read-only Greenhouse request returned public postings. No applications were submitted.
+
+1. Validate installation, credential storage, native Firefox add-on and real Ollama inference on the target Windows 11 PC. The automated browser checks run on Linux. Mock Ollama responses test the output boundary. Other public feed integrations need live contract checks, including authenticated USAJOBS.
+2. Expand board coverage and pagination. USAJOBS and SmartRecruiters use a first page of up to 100. SmartRecruiters can return only posting summaries. LinkedIn, Indeed, Workday, iCIMS and custom sites use intentional page imports. City distances use approximate ZIP centroids. Unknown locations, experience or salaries can survive filtering. Check grade, salary units and requirements manually.
+3. Improve extraction of complex resumes, chronological employment records, additional languages and agency-specific rules. No OCR or automatic federal eligibility decision. Scoring uses keyword evidence, not duration arithmetic or employer ATS access. Validate agency instructions with the announcement.
+4. Expand the conservative drafting templates and evidence ranking. Local Ollama drafts cover letter bodies and Balanced or Aggressive resume summaries. Balanced and Aggressive offer optional line-by-line experience rewrites for private and federal resumes. Review factual accuracy and extraction of wrapped bullets on more resume formats. Validate GPU memory use, latency and writing quality on the Windows RTX 4060 Ti system. PDF pagination is deterministic. Word font substitution can change DOCX layout. Verify print preview before submission.
+5. Extend reviewed autofill to additional custom widgets, nested frames and additional history layouts. Current site selectors and generic standard controls are best effort. Fields can be missed. Work authorization, legal or sensitive answers, uploads and final submission remain manual. The extension has no signed distribution build.
+6. Add richer revision browsing, backup import, background completion notifications and incremental state loading for very large histories. The current portable export is for inspection and manual migration. Restorable backups use an offline database copy.
+
+## Sector search and tailoring update
+
+Implemented separate IT searches, verified skills, shortlist generation, job-specific paired drafts and the browser workspace. Fixtures cover original-file extraction, static workspace persistence, resume and letter exports, selected posting import, federal feed mappings and eligibility checks for saving a shortlist. Live authenticated USAJOBS, real employer forms, Windows setup, the installed Firefox extension and local Ollama remain target-machine checks. Location and experience parsing are estimates. Browser storage is per device and clearing it removes personal records. Custom sources and scheduling require the installed app.
+
+The browser dashboard now initializes without sample data. A migration test checks removal of marked sample jobs while preserving a personal job and its drafts. Existing browser workspaces update when reopened.
+
+
+## Feed and page import update
+
+Three public Greenhouse feeds were checked in an isolated desktop database. Fixture tests cover unfiltered IT collection, duplicate detection, browser refresh, selected text and structured salary extraction. Native Firefox pairing on Windows, authenticated USAJOBS, and browser network policy at the deployed origin remain to be verified. Refresh adds jobs and leaves existing tracked records intact.
+
+
+## Search API integration
+
+JSearch and Adzuna use fixed HTTPS endpoints and Windows credentials. Fixtures exercise request shapes, source labels, duplicate handling, caps, credential removal and schedule isolation. Live authenticated searches and native Credential Manager integration remain unverified. Private APIs query one US results page per refresh. Third-party index coverage and freshness vary.
+
+## Letter quality and PDF import
+
+Both editions use relevant first-person work examples and role-specific closing paragraphs. The letter editor flags missing evidence. Review newly generated wording and proposed priorities before sending. Existing drafts require explicit regeneration. PDF import recognizes repeated numbered headers, continued experience sections, wrapped bullets and additional project and certification headings. Extraction quality varies with PDF layout.
+
+## Master resume style
+
+The Master layout is available on Windows and in the browser for private and federal resumes. Automated tests check the preview, styling, role pagination, page limits and exports. Check Word pagination on Windows with the installed fonts. Unusual headings and manually changed section boundaries may need correction in Resume Studio.
+
+## Provider diagnostics
+
+Test JSearch and Test Adzuna use one metered request each. Fixture checks cover tracking IDs, nested responses, empty results, quota failures and redaction. Authenticated Windows calls still require the user's local service accounts. Master private resumes omit the target heading. Federal announcements remain in place.
+
+## Geographic filter and employer diagnostics
+
+Verified the three public starter boards in an isolated desktop database. Automated fixtures cover per-board counts, repeat imports and the shared US-only display switch. Country and location matching is approximate. Ambiguous or incomplete locations may need manual review with the switch off. Custom employer boards, authenticated providers and local Windows network conditions remain unverified for this release.
+
+## Expanded starter feeds
+
+Checked the public Lever Palantir, Ashby Vanta and SmartRecruiters AristaNetworks APIs through desktop discovery in an isolated database. All three returned US IT roles and descriptions. Refreshing again added no duplicates. Browser tests use fixtures. The deployed browser's network policy, personal Windows configuration and future employer board changes remain unverified. SmartRecruiters currently reads the first 100 postings per board, then fetches new IT details within a time budget.
+
+## Federal pagination and travel
+
+Fixture checks cover 361 announcements across four pages, USAJOBS travel codes and missing-field lookup, grouped series, interrupted and repeated pages, retry behavior, the five-series search and browser interactions. Authenticated live USAJOBS results and target Windows performance remain unverified.
+
+## Private search pagination
+
+Desktop JSearch cursor and Adzuna numbered searches use independent page and request limits. Fixture tests cover overlapping, empty and repeated pages, partial results, usage limits, one-request connection tests and scheduled searches. Authenticated searches still require verification on Windows. SmartRecruiters board pagination was checked on the public Arista Networks board. Details remain subject to the per-refresh time budget.
+
+## Activity history
+
+Verified summary-only feed logging, browsing beyond 200 stored events, optional legacy import rows, and stable pagination while new activity arrives using disposable databases. Native Windows verification remains outstanding.

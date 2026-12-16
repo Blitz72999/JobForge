@@ -1,0 +1,38 @@
+{
+  "styles": {
+    "name":    ["Bold", 19, "1F4E79", 24, 0],
+    "contact": ["Regular", 9, "4B525A", 11, 1],
+    "target":  ["Bold", 10, "1F3041", 12, 2],
+    "heading": ["Bold", 11, "1F4E79", 14, 5],
+    "title":   ["Bold", 10, "1F3041", 12, 3],
+    "date":    ["Italic", 10, "646C74", 12, 0],
+    "skill":   ["Bold", 10, "2D343C", 12, 1],
+    "note":    ["Italic", 10, "2D343C", 12, 0],
+    "body":    ["Regular", 10, "2D343C", 12, 0],
+    "bullet":  ["Regular", 10, "2D343C", 12, 0.5],
+    "footer":  ["Regular", 8, "788088", 10, 0]
+  },
+  "headings": {
+    "PROFESSIONAL SUMMARY":"PROFESSIONAL SUMMARY",
+    "QUALIFICATIONS SUMMARY":"QUALIFICATIONS SUMMARY",
+    "TECHNICAL SKILLS":"TECHNICAL SKILLS",
+    "EXPERIENCE":"PROFESSIONAL EXPERIENCE",
+    "PROFESSIONAL EXPERIENCE":"PROFESSIONAL EXPERIENCE",
+    "RELEVANT EMPLOYMENT":"RELEVANT EMPLOYMENT",
+    "FEDERAL EMPLOYMENT DETAILS":"FEDERAL EMPLOYMENT DETAILS",
+    "HIRING ELIGIBILITY":"HIRING ELIGIBILITY",
+    "CLEARANCE":"CLEARANCE",
+    "PROJECTS":"NOTABLE PROJECTS",
+    "NOTABLE PROJECTS":"NOTABLE PROJECTS",
+    "EDUCATION":"EDUCATION",
+    "CERTIFICATIONS":"CERTIFICATION(S)",
+    "CERTIFICATION(S)":"CERTIFICATION(S)"
+  },
+  "skills": {
+    "Networking & Security Tools":"network|vpn|tcp|dns|dhcp|vlan|firewall|wi-?fi|nmap|wireshark|nessus|burp|metasploit|routing|cisco|switch|bgp|ftp server",
+    "Scripting & Data":"powershell|python|script|sql|data|reporting|ftp|bash|java|c\\+\\+|c#|ruby|automation|git|api|excel|terraform",
+    "Security & Identity":"security|identity|vulnerab|entra|directory|workspace|iam|mfa|splunk|edr|knowbe4|risk|siem|^nist|sso|authentic|compliance|okta|incident|soc |threat",
+    "ITSM & Enterprise Platforms":"365|itsm|jira|jql|connectwise|five9|front|slack|chrome|google|drive|service|aws|cloud|azure|sharepoint|ticket|help desk|crm|salesforce",
+    "Systems & Endpoint Administration":"windows|intune|endpoint|rmm|patch|action1|workstation|hardware|admin|linux|server|macos|troubleshoot|it support|desktop|vmware|jamf|kubernetes|docker|deployment"
+  }
+}

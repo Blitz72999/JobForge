@@ -1,0 +1,90 @@
+export const hosted = import.meta.env.MODE === "site";
+export type Data = Record<string, any>;
+export type Job = Data & {
+  id: number;
+  title: string;
+  company: string;
+  location: string;
+  mode: string;
+  status: string;
+  salary: string;
+  source: string;
+  saved: boolean;
+  stamp: string;
+  applied: string;
+  drafts: Record<string, Data>;
+  history: Data[];
+  answers: Data[];
+  report: Data | null;
+};
+export interface State {
+  jobs: Job[];
+  settings: Data;
+  profiles: Data[];
+  autofillUpdates?: Data;
+  activity: Data[];
+  files: Data[];
+  answers: Data[];
+  statuses: string[];
+  demo: boolean;
+  preview: boolean;
+  paired: boolean;
+}
+export async function request(
+  path: string,
+  body?: any,
+  method?: string,
+  file = false,
+) {
+  if (hosted)
+    return (await import("./browserStore")).localRequest(path, body, method);
+  const form = body instanceof FormData;
+  const r = await fetch("/api/" + path, {
+    method: method ?? (body !== undefined ? "POST" : "GET"),
+    headers: {
+      "X-JobForge": "1",
+      ...(!form && body !== undefined
+        ? { "Content-Type": "application/json" }
+        : {}),
+    },
+    body: form ? body : JSON.stringify(body),
+  });
+  if (!r.ok) {
+    const d = (await r.json().catch(() => ({}))).detail;
+    throw Error(
+      Array.isArray(d)
+        ? d.map((x) => x.loc.slice(1).join(" ") + " " + x.msg).join(", ")
+        : d || "Request failed. Check the local service.",
+    );
+  }
+  if (file) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(await r.blob());
+    a.download =
+      r.headers.get("content-disposition")?.split('"')[1] || "JobForge";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    return;
+  }
+  return r.json();
+}
+export type Run = (
+  fn: () => Promise<any>,
+  message?: string,
+  refresh?: boolean,
+) => Promise<any>;
+export function day(d: Date) {
+  return [
+    d.getFullYear(),
+    String(d.getMonth() + 1).padStart(2, "0"),
+    String(d.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+export const labelDate = (d: string) =>
+  new Date(d).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+export const rank = (a: Job, b: Job) =>
+  (b.report?.score ?? -1) - (a.report?.score ?? -1);

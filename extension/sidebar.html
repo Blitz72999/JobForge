@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>JobForge Assistant</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #0b101b;
+        color: #f1f5ff;
+        font: 14px/1.5 system-ui;
+        overflow-wrap: anywhere;
+      }
+      header {
+        padding: 15px;
+        background: #141d2c;
+        border-bottom: 1px solid #324055;
+      }
+      h1 {
+        font-size: 18px;
+        margin: 0;
+      }
+      h2 {
+        font-size: 15px;
+        margin: 14px 0 6px;
+      }
+      p {
+        margin: 6px 0;
+      }
+      small,
+      summary {
+        color: #b0bfd3;
+      }
+      main {
+        padding: 14px;
+      }
+      label {
+        display: block;
+        margin: 8px 0;
+      }
+      button,
+      select,
+      textarea {
+        border: 1px solid #384960;
+        border-radius: 7px;
+        font: inherit;
+        background: #192437;
+        color: inherit;
+        padding: 7px;
+        margin: 4px 0;
+      }
+      button,
+      summary {
+        cursor: pointer;
+      }
+      button:hover {
+        border-color: #48e4c5;
+      }
+      button:disabled {
+        opacity: 0.5;
+      }
+      .primary {
+        background: #4be1c0;
+        color: #0d2024;
+        font-weight: 650;
+        width: 100%;
+      }
+      select,
+      textarea {
+        display: block;
+        width: 100%;
+      }
+      input {
+        accent-color: #41d7be;
+      }
+      #status {
+        color: #6be3cd;
+        position: sticky;
+        top: 0;
+        background: #0b101b;
+        padding: 6px 0;
+        z-index: 1;
+      }
+      section,
+      details {
+        padding: 9px 0;
+        border-bottom: 1px solid #314054;
+      }
+      .warn {
+        color: #ffd18b;
+      }
+      article {
+        background: #121c2b;
+        padding: 10px;
+        border-radius: 8px;
+        margin: 10px 0;
+      }
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>JobForge Assistant</h1>
+      <div id="page">Detecting this page…</div>
+      <small id="host"></small>
+    </header>
+    <main>
+      <details>
+        <summary>Page access and privacy</summary>
+        <p>
+          Allow this site to detect each new step while the sidebar is open.
+          Only checked fields are shared. Employers may save changes
+          immediately.
+        </p>
+        <button id="permit">Allow this site</button>
+        <button id="forget">Revoke site access</button>
+      </details>
+      <button id="connect">Connect to local JobForge</button>
+      <label
+        >Saved application<select id="job">
+          <option value="">Choose a job</option>
+        </select></label
+      >
+      <div id="docs"></div>
+      <button id="scan" class="primary">Review fields on this page</button>
+      <p id="status" role="status"></p>
+      <div id="progress"></div>
+      <div id="list"></div>
+      <small
+        >Upload files, handle sensitive questions, continue and submit on the
+        employer site yourself.</small
+      >
+    </main>
+    <script src="mapping.js"></script>
+    <script src="sidebar.js"></script>
+  </body>
+</html>

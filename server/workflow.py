@@ -1,0 +1,243 @@
+import time
+from datetime import date
+from threading import Event, RLock, Thread
+
+from fastapi import HTTPException
+
+from .aggregators import SourceError, private_search
+from .db import Session, add, audit, latest, now, rows
+from .feeds import IncompleteSearch, fetch, smart_details
+from .jobs import BOARD_NAMES, IT_SERIES, OLD_BOARDS, STATUSES, Settings, ingest, it_role, match
+from .materials import Options, compose
+
+mutex = RLock()
+
+
+def settings(db):
+    saved = latest(db, "settings")
+    defaults = Settings().model_dump()
+    if saved and "autoFeeds" not in saved and not saved.get("boards", "").strip():
+        saved = {**saved, "boards": defaults["boards"]}
+    if (
+        saved.get("boardVersion", 1) < 2
+        and {line.strip() for line in saved.get("boards", "").splitlines() if line.strip()}
+        == OLD_BOARDS
+    ):
+        saved = {**saved, "boards": defaults["boards"]}
+    return {**defaults, **saved}
+
+
+def federal(j):
+    if j.get("sector"):
+        return j["sector"] == "Federal"
+    return bool(j["series"] or j["grade"] or j["source"] == "USAJOBS")
+
+
+def profile(db):
+    p = latest(db, "profile")
+    if not p or not p.get("verified"):
+        raise HTTPException(409, "Review and verify your master resume first.")
+    return p
+
+
+def report(db, r):
+    j = r.body
+    return dict(
+        r.public(), report=match(j, latest(db, "profile"), settings(db)), federal=federal(j)
+    )
+
+
+def change(db, r, **values):
+    j = r.body
+    status = values.get("status", j["status"])
+    if status not in STATUSES:
+        raise HTTPException(422, "Unknown status")
+    if status != j["status"]:
+        if status == "Applied" and j["applied"]:
+            raise HTTPException(409, "Already recorded as applied.")
+        if status == "Applied":
+            values.update(
+                applied=values.get("applied") or date.today().isoformat(),
+                submitted=dict(
+                    drafts=j["drafts"],
+                    answers=j["answers"],
+                    report=match(j, latest(db, "profile"), settings(db)),
+                ),
+            )
+        if status in ("Discovered", "Shortlisted"):
+            values.setdefault("saved", status == "Shortlisted")
+        values["history"] = j["history"] + [dict(status=status, stamp=now())]
+        audit(db, "Application moved to " + status)
+    r.body = dict(j, **values)
+
+
+def save_draft(db, r, d):
+    if d["kind"] == "Federal resume":
+        d["pages"] = min(2, d["pages"])
+    d = dict(d, updated=now())
+    add(db, "revision", dict(job=r.id, **d))
+    change(
+        db,
+        r,
+        drafts={**r.body["drafts"], d["kind"]: d},
+        status="Preparing"
+        if r.body["status"] in ["Discovered", "Shortlisted"]
+        else r.body["status"],
+    )
+    audit(db, d["kind"] + (" approved" if d["approved"] else " drafted"))
+
+
+def generate(db, r, opt):
+    version = rows(db, "profile", 1).first()
+    d = compose(profile(db), r.body, settings(db), opt)
+    save_draft(db, r, dict(d, profileId=version.id))
+
+
+def discover(s, keyword="", scheduled=False, sector="", series="", location=""):
+    new = 0
+    errors = []
+    reports = []
+    lines = [line.strip() for line in s["boards"].splitlines() if line.strip()]
+    if sector == "Federal":
+        lines = [line for line in lines if line.startswith("USAJOBS ")]
+        if series == "all":
+            lines = ["USAJOBS " + code for code in IT_SERIES]
+        elif series or not lines:
+            lines = ["USAJOBS " + (series or "2210")]
+    elif sector == "Private":
+        lines = [line for line in lines if not line.startswith("USAJOBS ")]
+    paused = s.get("pausedFeeds", [])
+    if sector == "Federal" and "USAJOBS" in paused:
+        return {"count": 0, "errors": ["Enable USAJOBS in Job Source Settings."]}
+    sources = [(line, False) for line in dict.fromkeys(lines) if line.split()[0] not in paused]
+    if sector != "Federal" and (not scheduled or s["scheduleApis"]):
+        sources.extend((name, True) for name in ("JSearch", "Adzuna") if s[name])
+    if not sources and not scheduled:
+        return {"count": 0, "errors": ["Enable a source in Job Source Settings."]}
+    for line, metered in sources:
+        detail = ""
+        try:
+            if metered:
+                jobs, pages, more = private_search(line, s, keyword, location)
+                detail = (
+                    f" · {pages} page"
+                    + ("s" if pages != 1 else "")
+                    + (" · page limit reached" if more else "")
+                )
+            else:
+                jobs = fetch(line, keyword)
+        except IncompleteSearch as exc:
+            jobs = exc.jobs
+            errors.append(line + " · " + str(exc))
+        except SourceError as exc:
+            errors.append(line + " · " + str(exc))
+            continue
+        except Exception as exc:
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            errors.append(
+                line[:100]
+                + " · "
+                + (f"HTTP {status}" if status else "check board, network or credentials")
+            )
+            continue
+        if line.startswith("SmartRecruiters ") and jobs:
+            with Session() as db:
+                known = {
+                    r.body["requisition"]
+                    for r in rows(db, "job")
+                    if r.body["source"] == "SmartRecruiters"
+                }
+            jobs, missed = smart_details(line.split()[1], jobs, known)
+            if missed:
+                errors.append(
+                    f"{line} · {missed} posting details unavailable. Retry on next refresh."
+                )
+        before = new
+        eligible = 0
+        with mutex, Session.begin() as db:
+            existing = list(rows(db, "job"))
+            for job in jobs:
+                j = job.model_dump()
+                if not it_role(j):
+                    continue
+                eligible += 1
+                r, created = ingest(db, job, existing)
+                if not created:
+                    if job.source == r.body["source"] == "USAJOBS":
+                        # Repair older imports without replacing reviewed values or application history.
+                        changes = {
+                            k: j[k]
+                            for k in ("travel", "country", "series")
+                            if j[k] and not r.body.get(k)
+                        }
+                        if (
+                            r.body.get("series", "").endswith("00")
+                            and job.series[:2] == r.body["series"][:2]
+                        ):
+                            changes["series"] = job.series
+                        if changes:
+                            r.body = {**r.body, **changes}
+                    continue
+                new += 1
+                if (
+                    scheduled
+                    and s["autonomy"] in ("Semi-autonomous", "Advanced assisted")
+                    and latest(db, "profile")
+                ):
+                    m = match(j, profile(db), s)
+                    if (
+                        m["score"] is not None
+                        and m["score"] >= s["threshold"]
+                        and m["recommendation"] != "Skip"
+                    ):
+                        for kind in ("Federal resume" if federal(j) else "Resume", "Cover letter"):
+                            generate(
+                                db,
+                                r,
+                                Options(
+                                    kind=kind,
+                                    tone="Formal federal" if federal(j) else "Professional",
+                                ),
+                            )
+                        change(db, r, status="Ready for review")
+        name = line.split()[0] + " " + BOARD_NAMES[line] if line in BOARD_NAMES else line
+        added = new - before
+        reports.append(
+            f"{name}{detail} · {eligible} IT jobs found · {added} new · {eligible - added} already imported"
+        )
+    with Session.begin() as db:
+        for report in reports:
+            audit(db, report)
+        audit(
+            db,
+            ("Scheduled" if scheduled else "Manual")
+            + f" search · {new} new jobs, {len(errors)} feed errors"
+            + (" · " + ", ".join(e.split(" · ")[0] for e in errors) if errors else ""),
+        )
+        for error in errors:
+            audit(db, error)
+    return {"count": new, "errors": errors, "reports": reports}
+
+
+def schedule(stop: Event):
+    while not stop.wait(30):
+        try:
+            with Session.begin() as db:
+                s = settings(db)
+                if not s["autoFeeds"] or not (
+                    s["boards"].strip() or (s["scheduleApis"] and (s["JSearch"] or s["Adzuna"]))
+                ):
+                    continue
+                if time.time() - latest(db, "run").get("time", 0) < s["interval"] * 3600:
+                    continue
+                add(db, "run", {"time": time.time()})
+            discover(s, scheduled=True)
+        except Exception:
+            with Session.begin() as db:
+                audit(db, "Scheduled discovery interrupted. Check settings.")
+
+
+def start_scheduler():
+    stop = Event()
+    Thread(target=schedule, args=(stop,), daemon=True).start()
+    return stop

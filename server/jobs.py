@@ -1,0 +1,499 @@
+import functools
+import json
+import math
+import re
+from datetime import datetime
+from pathlib import Path
+from typing import Literal
+from urllib.parse import urlsplit
+
+import zipcodes
+from pydantic import Field, model_validator
+
+from .db import add, audit, rows
+from .profile import Input
+from .skills import detect, listed
+
+STATUSES = [
+    "Discovered",
+    "Shortlisted",
+    "Preparing",
+    "Ready for review",
+    "Applied",
+    "Interviewing",
+    "Assessment",
+    "Offer",
+    "Rejected",
+    "Withdrawn",
+    "Archived",
+]
+ROLES = "Systems Administrator, IT Administrator, IT Support Engineer, Desktop Support Engineer, IT Operations Analyst, SOC Analyst, Cybersecurity Analyst, Security Analyst, Vulnerability Analyst, Security Operations Analyst, Network Administrator, IT Automation Engineer, Federal IT Specialist"
+WEIGHTS = {
+    "Required": 30,
+    "Preferred": 5,
+    "Skills": 25,
+    "Experience": 15,
+    "Education": 10,
+    "Salary": 8,
+    "Location": 7,
+}
+
+
+IT_SERIES = json.loads(Path(__file__).with_name("series.json").read_text(encoding="utf8"))
+BOARD_NAMES = json.loads(Path(__file__).with_name("boards.json").read_text(encoding="utf8"))
+STARTER_BOARDS = "\n".join(BOARD_NAMES)
+OLD_BOARDS = {key for key in BOARD_NAMES if key.startswith("Greenhouse ")}
+
+
+class Settings(Input):
+    pausedFeeds: list[Literal["Greenhouse", "Lever", "Ashby", "SmartRecruiters", "USAJOBS"]] = (
+        Field(default_factory=list)
+    )
+    JSearch: bool = False
+    Adzuna: bool = False
+    scheduleApis: bool = False
+    apiQuery: str = Field("information technology", min_length=1, max_length=150)
+    apiLocation: str = Field("", max_length=150)
+    JSearchPages: int = Field(5, ge=1, le=5)
+    AdzunaPages: int = Field(5, ge=1, le=5)
+    JSearchDaily: int = Field(5, ge=0, le=10000)
+    JSearchPeriod: int = Field(180, ge=0, le=100000)
+    AdzunaDaily: int = Field(5, ge=0, le=10000)
+    AdzunaPeriod: int = Field(180, ge=0, le=100000)
+    autoFeeds: bool = True
+    roles: str = ROLES
+    base: str = "Peekskill, NY"
+    radius: int = Field(35, ge=0, le=3000)
+    extras: str = (
+        "New York City, NYC, Manhattan, Brooklyn, Queens, Bronx, Staten Island, New York NY"
+    )
+    remote: bool = True
+    minimum: int = Field(50000, ge=0)
+    levels: str = "Junior, Mid-level"
+    employment: str = "Full-time"
+    threshold: int = Field(75, ge=0, le=100)
+    weights: dict[str, int] = WEIGHTS
+    autonomy: Literal["Manual", "Assisted", "Semi-autonomous", "Advanced assisted"] = "Assisted"
+    boardVersion: int = 2
+    boards: str = STARTER_BOARDS
+    interval: int = Field(12, ge=1, le=168)
+    model: str = ""
+    temperature: float = Field(0.1, ge=0, le=1)
+    context: int = Field(4096, ge=2048, le=16384)
+
+    @model_validator(mode="after")
+    def validate_settings(self):
+        if (
+            self.weights.keys() != WEIGHTS.keys()
+            or not all(0 <= w <= 100 for w in self.weights.values())
+            or not sum(self.weights.values())
+        ):
+            raise ValueError("Invalid weights")
+        if len(self.boards.splitlines()) > 20:
+            raise ValueError("Max 20 feeds")
+        if "cloud" in self.model.lower():
+            raise ValueError("Local models only")
+        return self
+
+
+class Job(Input):
+    country: str = ""
+    sector: Literal["", "Private", "Federal"] = ""
+    schedule: str = ""
+    appointment: str = ""
+    travel: str = ""
+    relocation: str = ""
+    telework: str = ""
+    category: str = ""
+    level: str = ""
+    title: str = Field(min_length=1, max_length=250)
+    company: str = Field(min_length=1, max_length=200)
+    location: str = ""
+    salary: str = ""
+    mode: str = ""
+    employment: str = ""
+    experience: str = ""
+    education: str = ""
+    required: str = ""
+    preferred: str = ""
+    skills: str = ""
+    description: str = ""
+    posted: str = ""
+    deadline: str = ""
+    url: str = ""
+    requisition: str = ""
+    source: str = "Manual"
+    clearance: str = ""
+    citizenship: str = ""
+    series: str = ""
+    grade: str = ""
+    specialized: str = ""
+    eligibility: str = ""
+    substitution: str = ""
+    assessment: str = ""
+    documents: str = ""
+
+    @model_validator(mode="after")
+    def normalize(self):
+        if self.url:
+            u = urlsplit(self.url)
+            if (
+                u.scheme not in ("http", "https")
+                or not u.hostname
+                or u.username
+                or "\\" in self.url
+                or any(c.isspace() for c in self.url)
+            ):
+                raise ValueError("Invalid application URL")
+            if self.source == "Manual":
+                self.source = next(
+                    (
+                        s
+                        for s in [
+                            "LinkedIn",
+                            "Indeed",
+                            "USAJOBS",
+                            "Greenhouse",
+                            "Lever",
+                            "Workday",
+                            "Ashby",
+                            "SmartRecruiters",
+                            "iCIMS",
+                        ]
+                        if s.lower() in u.hostname.lower()
+                    ),
+                    "Company",
+                )
+        desc = self.description
+        if not self.mode:
+            m = re.search(
+                r"\b(hybrid|remote|on[- ]?site)\b(?! (?:access|support|desktop|management|control))",
+                self.location + " " + desc[:1000],
+                re.IGNORECASE,
+            )
+            if m:
+                self.mode = m[0].title().replace("Onsite", "On-site")
+        for k, pattern in {
+            "salary": r"\$\s?\d[\d,]*(?:\.\d+)?[kK]?(?:\s*(?:-|–|to)\s*\$?\d[\d,]*(?:\.\d+)?[kK]?)?",
+            "series": r"(?:\bseries\s*[:#-]? ?|\bGS-)(\d{4})\b",
+            "employment": r"\b(?:full[- ]time|part[- ]time|contract|internship)\b",
+            "requisition": r"(?:announcement|requisition|job) (?:id|number)[:# ]+([\w-]+)",
+            "deadline": r"(?:deadline|closes?)[: ]+([\d/-]+)",
+        }.items():
+            if not getattr(self, k) and (m := re.search(pattern, desc, re.IGNORECASE)):
+                setattr(self, k, m[m.lastindex or 0])
+        if re.fullmatch(r"\d{1,2}/\d{1,2}/\d{4}", self.deadline):
+            self.deadline = datetime.strptime(self.deadline, "%m/%d/%Y").date().isoformat()
+        lines = re.split(r"[\n•]+|(?<=\.)\s+", desc)
+        for k, pattern in {
+            "experience": r"\d+\+?\s+years?",
+            "education": "bachelor|degree|diploma",
+            "required": "required|must have|minimum qualifications",
+            "preferred": "preferred|nice to have",
+            "clearance": "clearance|top secret",
+            "citizenship": "citizen",
+            "specialized": "specialized experience",
+            "eligibility": "hiring (path|authorit)|eligible|eligibility",
+            "substitution": "substitut",
+            "assessment": "assessment|questionnaire",
+            "documents": "required documents|sf-50|dd-214|transcripts",
+        }.items():
+            if not getattr(self, k):
+                setattr(
+                    self,
+                    k,
+                    "\n".join(
+                        x.strip()
+                        for x in lines
+                        if re.search(pattern, x, re.IGNORECASE)
+                        and (k != "required" or "preferred" not in x.lower())
+                    )[:4000],
+                )
+        text = "\n".join([self.required, self.specialized, self.description, self.preferred])
+        if not self.skills:
+            self.skills = ", ".join(detect(text))
+        if not self.schedule:
+            self.schedule = self.employment
+        for field, pat in {
+            "grade": r"\bGS[- ]?\d{1,2}\b(?:\s*(?:-|–|to|/)\s*(?:GS[- ]?)?\d{1,2}\b)?",
+            "appointment": r"\b(permanent|temporary|term|seasonal)\b",
+            "travel": r"travel(?: required)?\s*[:\-]?\s*(?:up to )?(\d{1,3}\s*%|not required|none|occasional travel)",
+            "relocation": r"relocation(?: expenses)?\s*[:\-]?\s*(not authorized|authorized|yes|no)\b",
+            "telework": r"telework(?: eligible)?\s*[:\-]?\s*(not eligible|eligible|yes|no|n/a)\b",
+        }.items():
+            if not getattr(self, field) and (m := re.search(pat, text, re.I)):
+                setattr(self, field, m[m.lastindex or 0])
+        return self
+
+
+def contains(text, word):
+    return bool(re.search(r"(?<!\w)" + re.escape(word) + r"(?!\w)", text, re.IGNORECASE))
+
+
+def items(text):
+    return [s.strip() for s in re.split("[,;\n•]", text) if s.strip()]
+
+
+def key(s):
+    return re.sub(r"\W", "", s.lower())
+
+
+def same(a, b):
+    def url(x):
+        return x["url"].split("?")[0].rstrip("/").lower()
+
+    if a["url"] and a["url"] == b["url"]:
+        return True
+    if key(a["company"]) != key(b["company"]):
+        return False
+    if a["source"].split(" · ")[0] != b["source"].split(" · ")[0] and any(
+        j["source"].startswith(("Adzuna", "JSearch")) for j in (a, b)
+    ):
+        if (
+            a["location"]
+            and key(a["location"]) == key(b["location"])
+            and key(a["title"]) == key(b["title"])
+        ):
+            return True
+    if a["requisition"] and b["requisition"]:
+        return key(a["requisition"]) == key(b["requisition"])
+    return (a["url"] and url(a) == url(b) and "?" not in a["url"]) or (
+        key(a["title"]) == key(b["title"]) and key(a["location"]) == key(b["location"])
+    )
+
+
+def ingest(db, job, existing=None):
+    j = job.model_dump()
+    for other in existing if existing is not None else rows(db, "job"):
+        if same(j, other.body):
+            return other, False
+    row = add(
+        db,
+        "job",
+        dict(
+            j,
+            status="Discovered",
+            saved=False,
+            notes="",
+            followup="",
+            applied="",
+            history=[],
+            drafts={},
+            answers=[],
+        ),
+    )
+    if existing is not None:
+        existing.append(row)
+    else:
+        audit(db, "Individual posting added")
+    return row, True
+
+
+@functools.lru_cache(512)
+def coords(place):
+    parts = place.split(",")
+    kw = {"city": parts[0].strip().title()}
+    if len(parts) > 1 and len(parts[1].strip()) == 2:
+        kw["state"] = parts[1].strip().upper()
+    choices = zipcodes.filter_by(**kw)
+    if choices and len({x["state"] for x in choices}) == 1:
+        return tuple(math.radians(float(choices[0][n])) for n in ["lat", "long"])
+
+
+def nearby(j, s):
+    loc = j["location"]
+    if j["mode"].lower() == "remote":
+        loc = re.sub(r"\b(remote|fully)\b", "", loc, flags=re.IGNORECASE).strip(" -(),")
+        return s["remote"] and (
+            not loc
+            or bool(
+                re.search(r"\b(us|u\.s|usa|united states|remote|worldwide)\b", loc, re.IGNORECASE)
+            )
+            or bool(coords(loc))
+        )
+    if not loc:
+        return None
+    if any(key(x) in key(loc) for x in items(s["extras"])) or key(loc) == key(s["base"]):
+        return True
+    a, b = coords(s["base"]), coords(loc)
+    if not a or not b:
+        return None
+    return 3959 * math.hypot(a[0] - b[0], (a[1] - b[1]) * math.cos(a[0])) <= s["radius"]
+
+
+def salary(j):
+    ns = re.findall(r"\d+(?:\.\d+)?k?", j["salary"].lower().replace(",", ""))
+    if not ns:
+        return None
+    n = max(float(x.rstrip("k")) * (1000 if x.endswith("k") else 1) for x in ns)
+    return n if n >= 1000 else None
+
+
+def it_role(j):
+    if re.search(r"physical security|security guard", j["title"], re.I):
+        return False
+    return j.get("series") in IT_SERIES or bool(
+        re.search(
+            r"\b(?:IT|information (?:technology|security|systems)|cyber\w*|infosec|network\w*|systems? (?:admin\w*|engineer|specialist|analyst)|sysadmin|security (?:operations|analyst|engineer|specialist|architect|consultant|administrator|tester)|SOC|help ?desk|technical support|desktop support|service desk|end user|support engineer|pentest\w*|penetration test\w*|red team|offensive security|devsecops|devops|cloud|infrastructure|incident response|vulnerability|threat|digital forensics|computer (?:science|scientist|support)|software|identity and access|database administrator)\b",
+            j["title"],
+            re.I,
+        )
+    )
+
+
+def in_scope(j, s):
+    role = (
+        j.get("series") in IT_SERIES
+        or any(key(x) in key(j["title"]) for x in items(s["roles"]))
+        or not s["roles"]
+    )
+    level = next(
+        (
+            x
+            for x in ["senior", "junior", "mid-level", "director", "lead", "intern"]
+            if contains(j["title"], x)
+        ),
+        None,
+    )
+    return (
+        role
+        and (not level or not s["levels"] or level in s["levels"].lower())
+        and (
+            not j["employment"]
+            or not s["employment"]
+            or key(j["employment"]) in key(s["employment"])
+        )
+        and (salary(j) is None or salary(j) >= s["minimum"])
+        and nearby(j, s) is not False
+    )
+
+
+STOP = set(
+    [
+        "with",
+        "have",
+        "years",
+        "required",
+        "preferred",
+        "experience",
+        "minimum",
+        "knowledge",
+        "skills",
+        "qualifications",
+        "ability",
+        "must",
+        "working",
+        "strong",
+        "using",
+        "work",
+        "and",
+        "for",
+        "the",
+        "are",
+        "you",
+        "specialized",
+    ]
+)
+
+
+def tokens(text):
+    return {
+        w
+        for w in re.findall(r"[\w#+.-]+", text.lower().replace(".", " "))
+        if (len(w) > 2 or w.isdigit()) and w not in STOP
+    }
+
+
+def overlap(need, evidence):
+    words = tokens(need)
+    return len(words & tokens(evidence)) / max(1, len(words))
+
+
+def evidence(p):
+    return "\n".join(
+        p.get(x, "")
+        for x in [
+            "summary",
+            "skills",
+            "education",
+            "certifications",
+            "experience",
+            "projects",
+            "federal",
+        ]
+    )
+
+
+def match(j, p, s):
+    if not p:
+        return None
+    proof = evidence(p)
+    verified = {k.casefold() for k in listed(p.get("skills", ""))}
+    needed = listed(j["skills"])
+    scores = {}
+    missing = []
+    flags = []
+    for label in ["Required", "Preferred", "Skills", "Experience", "Education"]:
+        reqs = items(j[label.lower()] + ("\n" + j["specialized"] if label == "Required" else ""))
+        if label == "Skills":
+            reqs = needed
+        if not reqs:
+            continue
+        values = []
+        for x in reqs:
+            v = (
+                int(x.casefold() in verified)
+                if label == "Skills"
+                else (1 if x.lower() in proof.lower() else overlap(x, proof))
+            )
+            values.append(v)
+            if v < 0.65:
+                missing.append(label + " · " + x)
+        scores[label] = round(100 * sum(values) / len(values))
+    if salary(j) is not None:
+        scores["Salary"] = 100 if salary(j) >= s["minimum"] else 0
+    near = nearby(j, s)
+    if near is not None:
+        scores["Location"] = 100 if near else 0
+    for k in ["citizenship", "clearance", "eligibility", "specialized"]:
+        if j[k]:
+            flags.append("Confirm " + k + " · " + j[k])
+    if (
+        j.get("sector") == "Federal"
+        or not j.get("sector")
+        and (j["series"] or j["grade"] or j["source"] == "USAJOBS")
+    ):
+        flags.append("Review hiring path, grade, deadline and agency instructions manually.")
+    if "Required" in scores and scores["Required"] < 65:
+        flags.append("Some required evidence is missing")
+    weights = s["weights"]
+
+    def average(exclude=""):
+        den = sum(weights[k] for k in scores if k != exclude)
+        return (
+            round(sum(weights[k] * v for k, v in scores.items() if k != exclude) / den)
+            if den
+            else None
+        )
+
+    score = average()
+    rec = "Review"
+    if score is not None and any(
+        k in scores for k in ("Skills", "Required", "Experience", "Education")
+    ):
+        if score >= s["threshold"] and not flags:
+            rec = "Apply"
+        elif (average("Preferred") if average("Preferred") is not None else 100) < s[
+            "threshold"
+        ] - 20 and score < s["threshold"]:
+            rec = "Skip"
+    return dict(
+        score=score,
+        scores=scores,
+        missing=missing,
+        flags=flags,
+        recommendation=rec,
+        transferable=[x for x in needed if x.casefold() in verified],
+        skillGaps=[x for x in needed if x.casefold() not in verified],
+        explanation="Weighted evidence and keyword overlap. Unspecified criteria are excluded. Check dates, proficiency and eligibility yourself. This estimate is not an employer ATS score.",
+    )

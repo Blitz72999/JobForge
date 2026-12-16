@@ -1,0 +1,297 @@
+import series from "../../server/series.json";
+import travelCodes from "../../server/travel.json";
+import { day, rank, type Job } from "./api";
+export const specialties: Record<string, RegExp> = {
+  Cybersecurity:
+    /\b(cyber\w*|infosec|information security|security (?:analyst|specialist|consultant)|vulnerability|GRC|IAM|IT security|RMF|security compliance)\b/i,
+  "IT Operations":
+    /\b(IT ops|IT operations|operations analyst|infrastructure|cloud|devops|platform engineer|site reliability|SRE|IT automation|data center|IT management)\b/i,
+  "IT Service Desk & End User Support":
+    /help ?desk|service ?desk|desktop|end.user|support (engineer|technician|specialist|analyst)|tech(nical)? support|customer support|user support|IT support|field support/i,
+  "Network Engineering & Administration":
+    /\b(network\w*|NOC|telecom\w*|networks?|routing|switching|wireless|LAN|WAN)\b/i,
+  "Offensive Security & Testing":
+    /penetration test|pen ?test|offensive security|security test|red team|ethical hack|vulnerability (?:test|assessment)/i,
+  "Security Engineering & Architecture":
+    /security (?:engineer|architect)|secure architecture|devsecops|cloud security|identity (?:and access|engineer)|application security/i,
+  "Security Operations & Incident Response":
+    /\bSOC\b|security operations|incident response|threat|digital forensic|blue team|security monitoring/i,
+  "System Administration":
+    /systems? (?:admin|engineer)|sysadmin|IT admin|windows admin|linux admin|server admin|endpoint admin|systems management/i,
+};
+export const levels = [
+  "Entry level / new grad",
+  "Junior",
+  "Mid-level",
+  "Senior",
+  "Expert",
+];
+export const ranges = ["0–2", "2–4", "4–6", "6–8", "8+"];
+export const grades = Array.from({ length: 15 }, (_, i) => "GS-" + (i + 1));
+export function categories(j: Job) {
+  const title = j.title,
+    explicit = j.category ? [j.category] : [];
+  const found = Object.entries(specialties)
+    .filter(([, re]) => re.test(title))
+    .map(([name]) => name);
+  const general =
+    /\b(IT|information technology|information systems|software|computer (science|scientist|specialist)|security|systems analyst|database|programmer)\b/i.test(
+      title,
+    ) && !/physical security|security guard|security officer/i.test(title);
+  const it =
+    found.length ||
+    general ||
+    /^(2210|1550|0335|0854|0391)$/.test(j.series) ||
+    explicit.length;
+  if (!it) return [];
+  if (!found.length && general)
+    for (const [name, re] of Object.entries(specialties))
+      if (re.test(j.required + " " + j.specialized)) found.push(name);
+  if (found.some((n) => n.includes("Security") || n.includes("Incident")))
+    found.push("Cybersecurity");
+  return Array.from(new Set(["Information Technology", ...explicit, ...found]));
+}
+export function experience(j: Job) {
+  if (j.level) return j.level;
+  const m = (j.experience + " " + j.description).match(
+    /\b(\d{1,2})(?:\s*[-–]\s*\d+)?\+?\s*(?:years?|yrs?)\b/i,
+  );
+  if (m) return levels[Math.min(4, Math.floor(+m[1] / 2))];
+  return (
+    levels[
+      [
+        /entry.level|new grad|intern/i,
+        /junior|\bjr\b/i,
+        /mid[- ]level/i,
+        /senior|\bsr\b/i,
+        /expert|principal|staff engineer|architect/i,
+      ].findIndex((r) => r.test(j.title))
+    ] || ""
+  );
+}
+export function pay(j: Job) {
+  if (/hour|per hr|\/hr|weekly|monthly/i.test(j.salary)) return [];
+  const amounts = (
+    j.salary
+      ?.toLowerCase()
+      .replaceAll(",", "")
+      .match(/\d+(?:\.\d+)?k?/g) ?? []
+  )
+    .map((x) => parseFloat(x) * (x.endsWith("k") ? 1000 : 1))
+    .filter((x) => x >= 1000);
+  return amounts.length ? [Math.min(...amounts), Math.max(...amounts)] : [];
+}
+export function gs(grade: string) {
+  if (!grade || !/\bgs\b|\bgs\d|^\d/i.test(grade)) return [];
+  const nums = (grade.match(/\d+/g) || [])
+    .map(Number)
+    .filter((n) => n > 0 && n <= 15);
+  if (nums.length === 2 && /\d\s*(?:-|–|to)\s*(?:GS-?)?\d/i.test(grade))
+    return grades
+      .map((_, i) => i + 1)
+      .filter((i) => i >= nums[0] && i <= nums[1]);
+  return nums;
+}
+const tidy = (s: string = "") => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+export type Point = [number, number];
+export type Atlas = Map<string, Point | null>;
+export function indexPlaces(rows: [string, string, string, number, number][]) {
+  const map: Atlas = new Map(),
+    states = new Map<string, string>();
+  for (const [zip, city, state, lat, lng] of rows) {
+    const point: Point = [lat, lng],
+      key = tidy(city),
+      full = key + state.toLowerCase();
+    map.set(zip, point);
+    if (!map.has(full)) map.set(full, point);
+    if (!map.has(key)) {
+      states.set(key, state);
+      map.set(key, point);
+    }
+    if (states.get(key) !== state) map.set(key, null);
+  }
+  map.set("nyc", map.get("newyorkny") || null);
+  map.set("newyorkcity", map.get("newyorkny") || null);
+  return map;
+}
+export function locate(map: Atlas, place: string) {
+  const zip = place.match(/\b\d{5}\b/)?.[0];
+  const clean = place
+    .replace(/,?\s*(?:United States|USA)$/i, "")
+    .replace(/,\s*New York$/i, ", NY")
+    .replace(/\b(hybrid|on.site|remote)\b/gi, "");
+  return map.get(zip || tidy(clean));
+}
+export function miles(a: Point, b: Point) {
+  const rad = Math.PI / 180;
+  return (
+    7918 *
+    Math.asin(
+      Math.min(
+        1,
+        Math.hypot(
+          Math.sin(((a[0] - b[0]) * rad) / 2),
+          Math.sqrt(Math.cos(a[0] * rad) * Math.cos(b[0] * rad)) *
+            Math.sin(((a[1] - b[1]) * rad) / 2),
+        ),
+      ),
+    )
+  );
+}
+export const defaults = {
+  q: "",
+  specialty: "",
+  min: "",
+  max: "",
+  grade: "",
+  series: "",
+  schedule: "",
+  appointment: "",
+  travelCodes: [] as string[],
+  relocation: "",
+  telework: "",
+  type: "",
+  location: "",
+  distance: "",
+  level: "",
+  sort: "Newest",
+  saved: "",
+  remote: "",
+};
+export type Filters = typeof defaults;
+export const occupations: Record<string, string> = series;
+export const travelOptions: Record<string, string> = travelCodes;
+export function travelCode(j: Job) {
+  const value = String(j.travel ?? "").trim();
+  if (Object.hasOwn(travelOptions, value)) return value;
+  if (/not required|none|no travel|^no$/i.test(value)) return "0";
+  if (/occasional/i.test(value)) return "1";
+  const num = value.match(/\b(\d{1,3})\s*(?:%|percent|$)/i);
+  if (!num || +num[1] > 100) return "";
+  const n = +num[1];
+  return n === 0 ? "0" : n <= 25 ? "2" : n <= 50 ? "5" : n <= 75 ? "7" : "8";
+}
+export function searchJobs(
+  jobs: Job[],
+  fed: boolean,
+  f: Filters,
+  map: Atlas,
+  travelCounts?: Record<string, number>,
+): Job[] {
+  const here = locate(map, f.location);
+  const dist = (j: Job) => {
+    const there = locate(map, j.location || "");
+    return here && there ? miles(here, there) : Infinity;
+  };
+  const matches = jobs.filter((j) => {
+    if (
+      !!j.federal !== fed ||
+      (f.saved && !j.saved && j.status !== "Shortlisted")
+    )
+      return false;
+    const cats = categories(j);
+    if (f.specialty && !cats.includes(f.specialty)) return false;
+    if (
+      f.q &&
+      ![
+        j.title,
+        j.company,
+        j.description,
+        j.skills,
+        j.required,
+        j.series,
+        j.requisition,
+        j.source,
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(f.q.toLowerCase().trim())
+    )
+      return false;
+    const [low, high] = pay(j);
+    if (
+      (f.min && (!high || high < +f.min)) ||
+      (f.max && (!low || low > +f.max)) ||
+      (f.min && f.max && +f.min > +f.max)
+    )
+      return false;
+    if (
+      f.location &&
+      !f.distance &&
+      !tidy(j.location).includes(tidy(f.location)) &&
+      (!here || dist(j) > 0)
+    )
+      return false;
+    if (f.distance && (!here || dist(j) > +f.distance)) return false;
+    if (f.remote && tidy(j.mode) !== tidy(f.remote)) return false;
+    if (fed) {
+      if (f.grade && !gs(j.grade).includes(+f.grade.slice(3))) return false;
+      if (
+        f.series === "all"
+          ? !Object.hasOwn(occupations, j.series)
+          : f.series && !String(j.series).includes(f.series.trim())
+      )
+        return false;
+      if (
+        f.schedule &&
+        !tidy(j.schedule || j.employment).includes(tidy(f.schedule))
+      )
+        return false;
+      if (
+        f.appointment &&
+        !tidy(j.appointment || "").includes(tidy(f.appointment))
+      )
+        return false;
+      const relocation = /^yes|^authorized/i.test(j.relocation)
+        ? "Authorized"
+        : /^no|not authorized/i.test(j.relocation)
+          ? "Not authorized"
+          : "";
+      if (f.relocation && relocation !== f.relocation) return false;
+      const telework = /^yes|^eligible|^available/i.test(j.telework)
+        ? "Eligible"
+        : /^no|not eligible/i.test(j.telework)
+          ? "Not eligible"
+          : "N/A";
+      if (f.telework && f.telework !== telework) return false;
+      const code = travelCode(j);
+      if (travelCounts) travelCounts[code] = (travelCounts[code] || 0) + 1;
+      if (f.travelCodes.length && !f.travelCodes.includes(code)) return false;
+    } else {
+      if (
+        f.type &&
+        !tidy(j.employment + " " + (j.schedule || "") + " " + j.title).includes(
+          tidy(f.type === "Internship" ? "intern" : f.type),
+        )
+      )
+        return false;
+      if (f.level && experience(j) !== f.level) return false;
+    }
+    return true;
+  });
+  const comparators: Record<string, (a: Job, b: Job) => number> = {
+    "Highest pay": (a, b) => (pay(b)[1] || 0) - (pay(a)[1] || 0),
+    Newest: (a, b) => (b.posted || b.stamp).localeCompare(a.posted || a.stamp),
+    Location: (a, b) => a.location.localeCompare(b.location),
+    Distance: (a, b) => dist(a) - dist(b),
+    "Job type": (a, b) => a.employment.localeCompare(b.employment),
+    "Closing soon": (a, b) =>
+      (a.deadline || "9999").localeCompare(b.deadline || "9999"),
+    "Best match": rank,
+  };
+  return matches
+    .sort((a, b) => comparators[f.sort]?.(a, b) || b.id - a.id)
+    .map((j) => ({
+      ...j,
+      distance: Number.isFinite(dist(j)) ? Math.round(dist(j)) : null,
+    }));
+}
+export function eligible(j: Job) {
+  return (
+    j.federal &&
+    j.status === "Discovered" &&
+    !j.applied &&
+    (!j.deadline || j.deadline.slice(0, 10) >= day(new Date())) &&
+    j.report?.score != null
+  );
+}

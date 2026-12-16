@@ -1,0 +1,210 @@
+from fastapi.testclient import TestClient
+
+from server.main import app
+
+
+def test_lifecycle():
+    with TestClient(app, base_url="http://localhost:3000") as c:
+        assert c.get("/api/state").status_code == 403
+        c.headers["X-JobForge"] = "1"
+        assert c.get("/api/state").status_code == 403
+        c.get("/")
+        assert c.get("/api/state", headers={"Origin": "https://bad.site"}).status_code == 403
+        assert c.get("/api/ext/profile").status_code == 403
+        p = c.post("/api/import", files={"file": ("resume.txt", b"Test User\nSkills: DNS")}).json()
+        assert c.post("/api/profile", json=dict(p, verified=True)).is_success
+        j = dict(company="Example", title="Test", skills="DNS")
+        path = "/api/jobs/" + str(c.post("/api/jobs", json=j).json())
+        assert c.post("/api/jobs", json=j).status_code == 409
+        assert c.post(path + "/generate", json={}).is_success
+        assert c.get(path + "/export?kind=Resume&fmt=pdf").content.startswith(b"%PDF")
+        for status in ["Ready for review", "Applied", "Interviewing"]:
+            assert c.post(path, json={"status": status}).is_success
+        assert c.post(path, json={"status": "Applied"}).status_code == 409
+        j = c.get("/api/state").json()["jobs"][0]
+        assert j["submitted"]["drafts"] and j["applied"]
+        assert c.get("/api/backup").content.startswith(b"PK")
+        assert c.delete("/api/data?confirm=DELETE").is_success
+        assert not c.get("/api/state").json()["jobs"]
+
+
+def test_pair_review_and_prepare():
+    with TestClient(app, base_url="http://localhost:3000") as c:
+        c.get("/")
+        c.headers["X-JobForge"] = "1"
+        auth = {"Authorization": "Bearer " + c.post("/api/pair").json()}
+        assert c.get("/api/ext/profile", headers=auth).status_code == 403
+        c.post("/api/settings", json={"autonomy": "Advanced assisted"})
+        c.post(
+            "/api/profile",
+            json={"name": "Test", "verified": True, "clearance": "sensitive", "skills": "DNS"},
+        )
+        fields = c.get("/api/ext/profile", headers=auth).json()["fields"]
+        assert "clearance" not in fields and fields["name"] == "Test"
+        j = {"title": "IT", "company": "Test", "description": "Original"}
+        id = c.post("/api/ext/import", headers=auth, json=j).json()
+        assert c.post(f"/api/jobs/{id}/correct", json=dict(j, description="Edited")).is_success
+        assert c.post(f"/api/jobs/{id}/prepare").is_success
+        job = c.get("/api/state").json()["jobs"][0]
+        assert job["original"]["description"] == "Original" and len(job["drafts"]) == 2
+        c.post("/api/pair?revoke=true")
+        assert c.get("/api/ext/profile", headers=auth).status_code == 403
+
+
+def test_tailor_from_selected_post_and_shortlist():
+    with TestClient(app, base_url="http://localhost:3000") as c:
+        c.get("/")
+        c.headers["X-JobForge"] = "1"
+        auth = {"Authorization": "Bearer " + c.post("/api/pair").json()}
+        text = b"Test User\nExperience\n- Managed Linux endpoints with PowerShell and Office 365."
+        profile = c.post("/api/import", files={"file": ("a.txt", text)}).json()
+        assert "Microsoft 365" in profile["skills"]
+        c.post("/api/profile", json=dict(profile, verified=True)).raise_for_status()
+        j = {
+            "company": "Fixture Agency",
+            "title": "IT Specialist",
+            "sector": "Federal",
+            "description": "Series 2210. GS-11. Linux and Kubernetes required. Full-time. Permanent. Travel up to 25%. Telework eligible. Relocation not authorized. Closes 12/31/2099. Announcement number ABC123.",
+        }
+        opened = c.post("/api/ext/open", headers=auth, json=j).json()
+        assert (
+            opened["created"]
+            and not c.post("/api/ext/open", headers=auth, json=j).json()["created"]
+        )
+        other = c.post("/api/jobs", json=dict(j, company="Industry", sector="Private")).json()
+        expired = c.post("/api/jobs", json=dict(j, company="Closed", deadline="2001-01-01")).json()
+        path = "/api/jobs/" + str(opened["id"])
+        assert c.post("/api/shortlist", json={"ids": [opened["id"], other, expired]}).json() == 1
+        c.post(path + "/prepare?replace=true").raise_for_status()
+        posts = {x["company"]: x for x in c.get("/api/state").json()["jobs"]}
+        post = posts["Fixture Agency"]
+        assert post["saved"] and not posts["Industry"]["federal"] and not posts["Closed"]["saved"]
+        assert post["deadline"] == "2099-12-31" and post["travel"] == "25%"
+        assert post["series"] == "2210" and post["grade"] == "GS-11"
+        assert post["report"]["transferable"] == ["Linux"] and post["report"]["skillGaps"] == [
+            "Kubernetes"
+        ]
+        assert set(post["drafts"]) == {"Federal resume", "Cover letter"}
+        for d in post["drafts"].values():
+            assert "Kubernetes" not in d["text"] and "Linux" in d["text"]
+            assert "Model2Vec" in d["method"] and "ABC123" in d["text"]
+            assert d["checks"] and not d["approved"]
+
+
+def test_manual_package_and_answers():
+    with TestClient(app, base_url="http://localhost:3000") as c:
+        c.get("/")
+        c.headers["X-JobForge"] = "1"
+        c.post("/api/settings", json={"autonomy": "Manual"}).raise_for_status()
+        job = c.post(
+            "/api/jobs",
+            json=dict(title="IT Specialist", company="Fixture", description="Linux administration"),
+        ).json()
+        path = f"/api/jobs/{job}"
+        assert c.post(path + "/prepare").status_code == 409
+        c.post(
+            "/api/profile",
+            json=dict(
+                name="Taylor Example",
+                experience="- Managed Linux servers for 25 users.",
+                verified=True,
+            ),
+        ).raise_for_status()
+        c.post(path + "/generate", json={}).raise_for_status()
+        c.post(
+            path + "/revision", json=dict(kind="Resume", text="Reviewed edit", approved=True)
+        ).raise_for_status()
+        c.post(path + "/prepare").raise_for_status()
+
+        def current():
+            return c.get("/api/state").json()["jobs"][0]
+
+        assert current()["drafts"]["Resume"]["text"] == "Reviewed edit"
+        assert current()["drafts"]["Resume"]["approved"]
+        c.post(path + "/prepare?replace=true&mode=Aggressive").raise_for_status()
+        drafts = current()["drafts"]
+        assert current()["status"] == "Ready for review"
+        assert set(drafts) == {"Resume", "Cover letter"}
+        assert len({d["profileId"] for d in drafts.values()}) == 1
+        assert all(d["mode"] == "Aggressive" and not d["approved"] for d in drafts.values())
+        assert (
+            "Fixture" in drafts["Cover letter"]["text"]
+            and "Fixture" not in drafts["Resume"]["text"]
+        )
+        q = dict(job=job, question="Describe your Linux experience.")
+        assert c.post("/api/propose", json=q).json() == "Managed Linux servers for 25 users."
+        c.post("/api/answers", json=dict(q, answer="Reviewed response")).raise_for_status()
+        assert c.post("/api/propose", json=q).json() == "Reviewed response"
+        assert (
+            c.post("/api/propose", json=dict(job=job, question="Do you have a clearance?")).json()
+            == ""
+        )
+
+
+def test_extension_application_context_and_review():
+    with TestClient(app, base_url="http://localhost:3000") as c:
+        c.get("/")
+        c.headers["X-JobForge"] = "1"
+        auth = {"Authorization": "Bearer " + c.post("/api/pair").json()}
+        assert c.get("/api/ext/jobs", headers=auth).status_code == 403
+        c.post("/api/settings", json={"autonomy": "Advanced assisted"}).raise_for_status()
+        text = "Test User\nExperience\nSupport | Test Org | 2020-01 - 2023-07\n- Supported DNS.\nEducation\nTest School | BS | Computing"
+        p = c.post("/api/import", files={"file": ("resume.txt", text.encode())}).json()
+        assert p["roles"][0]["employer"] == "Test Org" and p["schools"][0]["degree"] == "BS"
+        c.post("/api/profile", json=dict(p, verified=True)).raise_for_status()
+        job = c.post(
+            "/api/jobs", json=dict(company="Employer", title="Analyst", description="Support DNS")
+        ).json()
+        c.post(f"/api/jobs/{job}/prepare").raise_for_status()
+        path = f"/api/ext/document/{job}?kind=Resume"
+        assert c.get(path, headers=auth).status_code == 409
+        c.post(
+            f"/api/jobs/{job}/revision",
+            json=dict(kind="Resume", text="Reviewed resume", approved=True),
+        ).raise_for_status()
+        assert c.get(path, headers=auth).content.startswith(b"%PDF")
+        assert c.get("/api/ext/jobs", headers=auth).json()[0]["documents"] == ["Resume"]
+        q = dict(question="Why this job?", job=job, answer="I enjoy support.")
+        q2 = dict(question="What are your strengths?", job=job, answer="DNS")
+        assert (
+            c.post(
+                "/api/ext/review", headers=auth, json=dict(items=[q, dict(q2, characters=2)])
+            ).status_code
+            == 422
+        )
+        assert not c.get("/api/state").json()["answers"]
+        assert c.post("/api/ext/review", headers=auth, json=dict(items=[q, q2])).json() == 2
+        assert len(c.get(f"/api/ext/profile?job={job}", headers=auth).json()["answers"]) == 2
+        assert not c.get("/api/ext/profile", headers=auth).json()["answers"]
+        assert (
+            c.post(
+                "/api/ext/screen", headers=auth, json=dict(question=q["question"], job=job)
+            ).json()["method"]
+            == "Approved answer"
+        )
+
+
+def test_activity_history():
+    from server.db import Session, audit
+
+    with Session.begin() as db:
+        for i in range(227):
+            audit(db, f"Summary {i}")
+        audit(db, "Job imported from USAJOBS")
+    with TestClient(app, base_url="http://localhost:3000") as client:
+        assert client.get("/api/activity").status_code == 403
+        client.get("/")
+        client.headers["X-JobForge"] = "1"
+        first = client.get("/api/activity").json()
+        assert first["total"] == 227 and len(first["items"]) == 25
+        assert first["items"][0]["message"] == "Summary 226"
+        with Session.begin() as db:
+            audit(db, "Recently finished search")
+        second = client.get("/api/activity", params={"page": 2, "through": first["through"]}).json()
+        assert second["items"][0]["message"] == "Summary 201"
+        last = client.get("/api/activity", params={"page": 10, "through": first["through"]}).json()
+        assert [a["message"] for a in last["items"]] == ["Summary 1", "Summary 0"]
+        all_rows = client.get("/api/activity?imports=true").json()
+        assert all_rows["total"] == 229
+        assert all_rows["items"][1]["message"] == "Job imported from USAJOBS"
+        assert client.get("/api/activity?page=0").status_code == 422
