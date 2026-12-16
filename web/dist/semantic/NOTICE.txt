@@ -1,0 +1,2 @@
+Model2Vec potion-base-2M (MinishLab), MIT. https://huggingface.co/minishlab/potion-base-2M
+Quantized per token to int8 for offline CPU inference. Original model SHA-256 f95ffde02ad06f63ae38eb9d400038cd5ccaf8411ec3cb650c6025113f96cbb8
