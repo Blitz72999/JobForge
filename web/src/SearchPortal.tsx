@@ -334,9 +334,11 @@ export function SearchPortal({
               Refresh feeds also queries {enabled.join(" and ")} for “
               {f.q.trim() || state.settings.apiQuery}”. Refresh continues each
               saved search.{" "}
-              {state.settings.singleApiRequest
-                ? "One request per enabled API. "
-                : "Automatic pagination is on. "}
+              {enabled.includes("JSearch") && state.settings.JSearchRecentFirst
+                ? "JSearch checks today’s jobs in batches of up to five pages, then uses remaining credits for one history request. "
+                : state.settings.singleApiRequest
+                  ? "One request per enabled API. "
+                  : "Automatic pagination is on. "}
               {enabled.includes("JSearch") &&
                 `JSearch requests up to ${state.settings.JSearchPages * 10} jobs using up to ${state.settings.JSearchPages} credits. `}
               {enabled.includes("Adzuna") &&

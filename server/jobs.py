@@ -58,6 +58,8 @@ class Settings(Input):
     locationAsked: bool = False
     apiLocation: str = Field("", max_length=150)
     singleApiRequest: bool = True
+    JSearchRecentFirst: bool = True
+    JSearchHistoryReserve: int = Field(0, ge=0, le=20)
     JSearchPages: int = Field(5, ge=1, le=20)
     AdzunaPageSize: int = Field(50, ge=1, le=500)
     AdzunaPages: int = Field(5, ge=1, le=5)

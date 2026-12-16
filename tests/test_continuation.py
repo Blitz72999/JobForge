@@ -12,6 +12,7 @@ def config(monkeypatch):
         boards="",
         homeState="NY",
         JSearch=True,
+        JSearchRecentFirst=False,
         JSearchPages=20,
         JSearchDaily=150,
         scheduleApis=True,

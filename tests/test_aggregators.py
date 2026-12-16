@@ -82,6 +82,7 @@ def test_api_sources(monkeypatch):
             json={
                 "boards": "",
                 "JSearch": True,
+                "JSearchRecentFirst": False,
                 "Adzuna": True,
                 "AdzunaDaily": 1,
                 "JSearchPeriod": 1,

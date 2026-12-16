@@ -4,7 +4,15 @@ from threading import Event, Lock, RLock, Thread
 
 from fastapi import HTTPException
 
-from .aggregators import SourceError, plan_hint, private_search, query_plan, save_progress
+from .aggregators import (
+    SourceError,
+    batch_report,
+    plan_hint,
+    private_search,
+    query_plan,
+    recent_first,
+    save_progress,
+)
 from .db import Session, add, audit, latest, now, rows
 from .feeds import IncompleteSearch, fetch, smart_details
 from .jobs import BOARD_NAMES, IT_SERIES, OLD_BOARDS, STATUSES, Settings, ingest, it_role, match
@@ -141,22 +149,25 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
         try:
             if metered:
                 plan = query_plan(line, s, keyword, location, nationwide, restart)
-                if plan.get("done") or plan.get("paused"):
-                    reports.append(line + " · " + plan_hint(line, plan))
-                    continue
-                jobs, pages, more = private_search(line, s, keyword, location, plan=plan)
-                if s["singleApiRequest"]:
-                    detail = f" · 1 request · {len(jobs)} readable"
-                    if line == "JSearch":
-                        detail += f" · {pages} {'credit' if pages == 1 else 'credits'} reserved"
-                    if more:
-                        detail += " · more available"
+                if "recent" in plan:
+                    jobs = recent_first(s, plan)
                 else:
-                    detail = (
-                        f" · {pages} page"
-                        + ("s" if pages != 1 else "")
-                        + (" · page limit reached" if more else "")
-                    )
+                    if plan.get("done") or plan.get("paused"):
+                        reports.append(line + " · " + plan_hint(line, plan))
+                        continue
+                    jobs, pages, more = private_search(line, s, keyword, location, plan=plan)
+                    if s["singleApiRequest"]:
+                        detail = f" · 1 request · {len(jobs)} readable"
+                        if line == "JSearch":
+                            detail += f" · {pages} {'credit' if pages == 1 else 'credits'} reserved"
+                        if more:
+                            detail += " · more available"
+                    else:
+                        detail = (
+                            f" · {pages} page"
+                            + ("s" if pages != 1 else "")
+                            + (" · page limit reached" if more else "")
+                        )
             else:
                 jobs = fetch(line, keyword)
         except IncompleteSearch as exc:
@@ -190,9 +201,12 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
         with mutex, Session.begin() as db:
             if plan:
                 save_progress(db, plan)
-                detail = " · " + plan_hint(line, plan) + detail
-                if plan.get("pending", {}).get("done"):
-                    detail += " · US next" if plan["local"] else " · end of results"
+                if "recent" in plan:
+                    detail = " · " + batch_report(plan)
+                else:
+                    detail = " · " + plan_hint(line, plan) + detail
+                    if plan.get("pending", {}).get("done"):
+                        detail += " · US next" if plan["local"] else " · end of results"
             existing = list(rows(db, "job"))
             for job in jobs:
                 j = job.model_dump()

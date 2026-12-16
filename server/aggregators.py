@@ -75,20 +75,43 @@ def query_plan(name, s, keyword, location, nationwide=False, restart=False):
     place = "" if nationwide else (location.strip() or home or s["apiLocation"])
     automatic = bool(home and not location.strip() and not nationwide)
     size = s["AdzunaPageSize"] if name == "Adzuna" else 0
+    daily = name == "JSearch" and s["JSearchRecentFirst"]
+    day = date.today().isoformat()
     with Session() as db:
         while True:
             identity = json.dumps([name, term.casefold(), place.casefold(), size])
             key = "search_" + hashlib.sha256(identity.encode()).hexdigest()
             progress = {} if restart else latest(db, key)
-            if automatic and place and progress.get("done"):
+            saved = latest(db, key + "_today") if daily and not restart else {}
+            recent = saved if saved.get("day") == day else {}
+            # A history reserve can finish local history ahead of today's results.
+            if automatic and place and progress.get("done") and not recent.get("cursor"):
                 place = ""
                 continue
             break
-    return dict(key=key, term=term, place=place, local=automatic and bool(place), **progress)
+        plan = dict(key=key, term=term, place=place, local=automatic and bool(place), **progress)
+        if daily:
+            plan["recent"] = dict(key=key + "_today", term=term, place=place, **recent)
+            plan["recent"]["day"] = day
+            plan["restart"] = restart
+    return plan
 
 
 def plan_hint(name, plan):
     label = plan["place"] or "United States"
+    if "recent" in plan:
+        recent = plan["recent"]
+
+        def status(scope, complete, initial):
+            if scope.get("paused"):
+                return "paused"
+            if scope.get("done"):
+                return complete
+            return "continue" if scope.get("cursor") else initial
+
+        today = status(recent, "checked", "new search")
+        history = status(plan, "complete", "first batch")
+        return f"{label} · Today {today} · History {history}"
     if plan.get("paused"):
         return f"{label} · continuation paused. Restart this search or choose another scope."
     if plan.get("done"):
@@ -99,6 +122,8 @@ def plan_hint(name, plan):
 
 
 def save_progress(db, plan):
+    if "recent" in plan:
+        save_progress(db, plan["recent"])
     if "pending" not in plan:
         return
     # Commit the continuation in the same transaction as the corresponding jobs.
@@ -126,8 +151,17 @@ def private_search(name, s, keyword, location, *, test=False, plan=None):
         page = plan.get("page", 1) + step - 1
         try:
             units = reserve(name, s, requested)
+            plan["reserved"] = units
             batch, next_cursor, more = private_page(
-                name, s, plan["term"], plan["place"], values, page, cursor, units
+                name,
+                s,
+                plan["term"],
+                plan["place"],
+                values,
+                page,
+                cursor,
+                units,
+                today="day" in plan,
             )
         except SourceError as exc:
             if cursor and str(exc).startswith(("HTTP 400 ", "HTTP 410 ", "HTTP 422 ")):
@@ -170,7 +204,91 @@ def private_search(name, s, keyword, location, *, test=False, plan=None):
     return jobs, units if single else step, more
 
 
-def private_page(name, s, keyword, location, values, page, cursor, units):
+def available(plan):
+    return not (plan.get("paused") or plan.get("done"))
+
+
+def recent_first(s, plan):
+    """Run today's batches and one all-dates continuation inside a shared page budget."""
+    with Session() as db:
+        used = usage(db, "JSearch")
+    remaining = min(
+        s["JSearchPages"], s["JSearchDaily"] - used["today"], s["JSearchPeriod"] - used["period"]
+    )
+    recent = plan["recent"]
+    if not available(recent) and not available(plan):
+        return []
+    if remaining <= 0:
+        raise SourceError(
+            "Daily request limit reached"
+            if used["today"] >= s["JSearchDaily"]
+            else "31-day request limit reached"
+        )
+    floor = min(s["JSearchHistoryReserve"], remaining) if available(plan) else 0
+    jobs = {}
+    for scope, holdback in [(recent, floor), (plan, 0)]:
+        if not available(scope) or remaining <= holdback:
+            continue
+        is_today = scope is recent
+        while remaining > holdback:
+            pages = min(5, remaining - holdback) if is_today else remaining
+            options = {**s, "singleApiRequest": True, "JSearchPages": pages}
+            # Use the same pagination and loop checks for each request, including
+            # the cursor just returned within this refresh.
+            step = {**scope, **scope.get("pending", {})}
+            for key in ("reserved", "pending", "recent"):
+                step.pop(key, None)
+            try:
+                batch, _, more = private_search("JSearch", options, "", "", plan=step)
+            except (SourceError, IncompleteSearch) as error:
+                for job in getattr(error, "jobs", []):
+                    jobs.setdefault(job.requisition or job.url, job)
+                if not jobs and "reserved" not in step:
+                    raise
+                label = "Today" if is_today else "History"
+                raise IncompleteSearch(list(jobs.values()), f"{label} · {error}") from error
+            finally:
+                if "reserved" in step:
+                    remaining -= step["reserved"]
+                    scope["spent"] = scope.get("spent", 0) + step["reserved"]
+                    scope["calls"] = scope.get("calls", 0) + 1
+                if "pending" in step:
+                    scope["pending"] = step["pending"]
+                    if is_today:
+                        scope["pending"]["day"] = recent["day"]
+            if is_today and plan["restart"]:
+                # Only reset history once the requested restart has actually succeeded.
+                plan["pending"] = {}
+            for job in batch:
+                jobs.setdefault(job.requisition or job.url, job)
+            if not is_today or not more or step["reserved"] < pages:
+                break
+    return list(jobs.values())
+
+
+def batch_report(plan):
+    recent = plan["recent"]
+    calls = recent.get("calls", 0) + plan.get("calls", 0)
+    label = plan["place"] or "United States"
+    message = f"{label} · {calls} request{'s' if calls != 1 else ''} · credits reserved for today’s jobs {recent.get('spent', 0)}, history {plan.get('spent', 0)}"
+    for title, scope in (("Today", recent), ("History", plan)):
+        progress = scope.get("pending", scope)
+        if progress.get("paused"):
+            message += f" · {title} paused"
+        elif progress.get("done"):
+            message += f" · {title} complete"
+        elif progress.get("cursor"):
+            message += f" · {title} has more"
+    if (
+        plan["local"]
+        and plan.get("pending", plan).get("done")
+        and not recent.get("pending", recent).get("cursor")
+    ):
+        message += " · US next"
+    return message
+
+
+def private_page(name, s, keyword, location, values, page, cursor, units, *, today=False):
     term = keyword
     city = location
     headers = {"Accept": "application/json"}
@@ -186,6 +304,8 @@ def private_page(name, s, keyword, location, values, page, cursor, units):
             ),
             "num_pages": units,
         }
+        if today:
+            params["date_posted"] = "today"
         if cursor:
             params["cursor"] = cursor
         headers["x-api-key"] = values[0]

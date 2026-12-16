@@ -1703,6 +1703,67 @@ function SearchProvider({
           ? "Each page contains up to 10 jobs and costs one credit. JobForge reserves the requested credits before sending, including failed or short responses. Your remaining limits can reduce the batch."
           : "JobForge requests 50 results by default. Your Adzuna plan may cap results or reject larger sizes. A smaller value can resolve a page-size error."}
       </p>
+      <p>
+        These limits only control JobForge.{" "}
+        <a
+          className="link"
+          target="_blank"
+          rel="noreferrer"
+          href={
+            name === "JSearch"
+              ? "https://www.openwebninja.com/api/jsearch#pricing"
+              : "https://developer.adzuna.com/login"
+          }
+        >
+          View {name} plans and limits ↗
+        </a>
+      </p>
+      {name === "JSearch" && (
+        <>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={v.JSearchRecentFirst}
+              onChange={(e) =>
+                set({ ...v, JSearchRecentFirst: e.target.checked })
+              }
+            />
+            Prioritize today’s JSearch postings
+          </label>
+          {v.JSearchRecentFirst && (
+            <>
+              <p>
+                Check today’s listings in batches of up to five pages. Use the
+                remaining credits for one request from your saved all-dates
+                search. Completed daily searches reset tomorrow.
+              </p>
+              <Fields
+                v={v}
+                set={set}
+                fields="JSearchHistoryReserve:Credits to reserve for history per refresh (0–20):number"
+              />
+              <p className="hint">
+                Zero lets today’s listings use the entire budget. Reserve
+                credits to keep older searches moving on busy days.
+              </p>
+              {Math.min(v.JSearchPages, v.JSearchDaily, v.JSearchPeriod) > 0 &&
+                (v.JSearchHistoryReserve >=
+                Math.min(v.JSearchPages, v.JSearchDaily, v.JSearchPeriod) ? (
+                  <p>
+                    History can use your full budget. Lower the reserve to check
+                    today’s jobs first.
+                  </p>
+                ) : Math.min(v.JSearchPages, v.JSearchDaily, v.JSearchPeriod) <=
+                    5 && !v.JSearchHistoryReserve ? (
+                  <p>
+                    One batch can use your entire budget. Reserve one credit for
+                    history to run both searches.
+                  </p>
+                ) : null)}
+            </>
+          )}
+        </>
+      )}
       <Fields
         v={secret}
         set={edit}
@@ -2359,10 +2420,14 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
                 set({ ...v, singleApiRequest: e.target.checked })
               }
             />
-            One request per API per refresh
+            {v.JSearchRecentFirst
+              ? "One Adzuna request per refresh"
+              : "One request per API per refresh"}
           </label>
           <p>
-            When checked, JSearch bundles pages and Adzuna returns one page.
+            {v.JSearchRecentFirst
+              ? "JSearch uses its own daily and historical batches. When checked, Adzuna returns one page."
+              : "When checked, JSearch bundles pages and Adzuna returns one page."}
             Uncheck to follow additional pages in separate requests. This
             applies to manual and scheduled refreshes. Tests use one page. Set
             either usage limit to zero to pause a provider.

@@ -79,3 +79,7 @@ JSearch batches use the documented search-v2 num_pages parameter with a 20-page 
 ## State-first discovery and posting review
 
 Use fixture tests for saved progress, state and nationwide scope, API credit limits and local field suggestions. Native Windows geolocation, provider-specific cursor lifetime, pagination on changing live results and actual billing remain unverified. State detection is an approximate nearest-ZIP suggestion. Manual selection is available. Field suggestions are local heuristics and can miss unusual wording.
+
+## Daily JSearch discovery
+
+Fixture coverage includes five-page batches, separate daily and historical continuations, date rollover, reserved history credits, partial failures, state transitions, credit caps and duplicate handling. Actual provider billing, cursor lifetime, the precise boundary of JSearch’s today filter and native Windows behavior remain unverified. A completed daily search may miss listings posted later that day until a restart or historical refresh.

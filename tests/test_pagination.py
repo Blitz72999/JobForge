@@ -36,6 +36,7 @@ def query(monkeypatch):
 
         monkeypatch.setattr(aggregators.httpx, "get", request)
         options.setdefault("singleApiRequest", False)
+        options.setdefault("JSearchRecentFirst", False)
         s = Settings(boards="", scheduleApis=scheduled, **{name: True}, **options).model_dump()
         report = workflow.discover(
             s, keyword="network", location="Boston", sector="Private", scheduled=scheduled
@@ -184,7 +185,12 @@ def test_one_call_per_provider_with_full_batches(monkeypatch):
 
     monkeypatch.setattr(aggregators.httpx, "get", request)
     s = Settings(
-        boards="", JSearch=True, Adzuna=True, JSearchPages=20, JSearchDaily=20
+        boards="",
+        JSearch=True,
+        JSearchRecentFirst=False,
+        Adzuna=True,
+        JSearchPages=20,
+        JSearchDaily=20,
     ).model_dump()
     report = workflow.discover(s, sector="Private")
     assert len(calls) == 2 and report["count"] == 250 and not report["errors"]
