@@ -4,7 +4,7 @@ from threading import Event, Lock, RLock, Thread
 
 from fastapi import HTTPException
 
-from . import adzuna_fields, desktop
+from . import adzuna_fields, desktop, enrichment
 from .aggregators import (
     SourceError,
     batch_report,
@@ -14,7 +14,7 @@ from .aggregators import (
     recent_first,
     save_progress,
 )
-from .db import Session, add, audit, latest, now, rows
+from .db import Session, add, audit, get, latest, now, rows
 from .expanded import ExpandedSearch
 from .feeds import IncompleteSearch, fetch, smart_details
 from .jobs import (
@@ -135,11 +135,29 @@ def discover(
         search_lock.release()
 
 
+def prepare_if_recommended(db, r, s):
+    j = r.body
+    m = match(j, profile(db), s)
+    if m["score"] is not None and m["score"] >= s["threshold"] and m["recommendation"] != "Skip":
+        for kind in ("Federal resume" if federal(j) else "Resume", "Cover letter"):
+            generate(
+                db,
+                r,
+                Options(
+                    kind=kind,
+                    tone="Formal federal" if federal(j) else "Professional",
+                ),
+            )
+        change(db, r, status="Ready for review")
+
+
 def _discover(s, keyword, scheduled, sector, series, location, nationwide, restart):
     new = 0
     new_federal = 0
     errors = []
     reports = []
+    duplicate_postings = []
+    pending_adzuna = []
     lines = [line.strip() for line in s["boards"].splitlines() if line.strip()]
     if sector == "Federal":
         lines = [line for line in lines if line.startswith("USAJOBS ")]
@@ -237,6 +255,8 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
                 eligible += 1
                 r, created = ingest(db, job, existing)
                 if not created:
+                    if job.source.split(" · ")[0] in enrichment.SOURCES:
+                        duplicate_postings.append(j)
                     if job.source == r.body["source"] == "Adzuna":
                         adzuna_fields.backfill(r, job)
                     if job.source == r.body["source"] == "USAJOBS":
@@ -262,28 +282,22 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
                     and s["autonomy"] in ("Semi-autonomous", "Advanced assisted")
                     and latest(db, "profile")
                 ):
-                    m = match(j, profile(db), s)
-                    if (
-                        m["score"] is not None
-                        and m["score"] >= s["threshold"]
-                        and m["recommendation"] != "Skip"
-                    ):
-                        for kind in ("Federal resume" if federal(j) else "Resume", "Cover letter"):
-                            generate(
-                                db,
-                                r,
-                                Options(
-                                    kind=kind,
-                                    tone="Formal federal" if federal(j) else "Professional",
-                                ),
-                            )
-                        change(db, r, status="Ready for review")
+                    if job.source == "Adzuna":
+                        pending_adzuna.append(r.id)
+                    else:
+                        prepare_if_recommended(db, r, s)
         name = line.split()[0] + " " + BOARD_NAMES[line] if line in BOARD_NAMES else line
         added = new - before
         reports.append(
             f"{name}{detail} · {eligible} IT jobs found · {added} new · {eligible - added} already imported"
         )
-    with Session.begin() as db:
+    with mutex, Session.begin() as db:
+        if any(not name.startswith("USAJOBS ") for name, _ in sources):
+            enrichment.enrich(db, duplicate_postings, automatic=True)
+            for job_id in pending_adzuna:
+                r = get(db, "job", job_id)
+                if r.body["status"] == "Discovered" and not r.body["drafts"]:
+                    prepare_if_recommended(db, r, s)
         for report in reports:
             audit(db, report)
         audit(

@@ -1,3 +1,4 @@
+import { AdzunaStatus } from "./AdzunaStatus";
 import { ActionsButton } from "./JobTools";
 import { SearchCredits } from "./SearchCredits";
 import { inState, stateOptions } from "./usLocation";
@@ -693,6 +694,7 @@ export function SearchPortal({
               </span>
               <span>
                 <b>{j.title}</b>
+                <AdzunaStatus job={j} />
                 {j.source !== "Adzuna" && <small>{j.source}</small>}
                 {j.sample && <span className="sampleLabel">Sample</span>}
                 <small>

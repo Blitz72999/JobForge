@@ -101,6 +101,20 @@ class FullDescription(Input):
     description: str = Field(min_length=1, max_length=50000)
 
 
+def reparse(j, description):
+    """Replace inferred fields while keeping explicit corrections and feed metadata."""
+    locked = protected(j)
+    keep = {k: j[k] for k in Job.model_fields if k in j and (k not in DERIVED or k in locked)}
+    keep["description"] = description
+    parsed = Job(**keep).model_dump()
+    updated = {k: parsed[k] for k in DERIVED if k not in locked}
+    return dict(**updated, description=description, analysis=None)
+
+
+def manual_origin(j):
+    return {"excerpt": j.get("enrichment", {}).get("excerpt", j["description"])}
+
+
 def replace_adzuna_description(db, id, request):
     row = get(db, "job", id)
     j = row.body
@@ -109,25 +123,18 @@ def replace_adzuna_description(db, id, request):
     if request.description == j.get("description"):
         raise HTTPException(422, "Paste the full posting before refreshing fields.")
     manual = corrected(j) | {"description"}
-    locked = protected(j)
-    keep = {k: j[k] for k in Job.model_fields if k in j and (k not in DERIVED or k in locked)}
-    keep["description"] = request.description
     try:
-        parsed = Job(**keep).model_dump()
+        fields = reparse(j, request.description)
     except ValueError as exc:
         raise HTTPException(422, "Check the posting for an invalid date or field.") from exc
-    # Recompute inferred fields. The interface derives specialty and seniority from
-    # the new text. Keep provider data, user corrections, drafts and history.
     original = j.get("original") or {k: j.get(k, "") for k in Job.model_fields}
-    updated = {k: parsed[k] for k in DERIVED if k not in locked}
     row.body = dict(
         j,
-        **updated,
-        description=request.description,
+        **fields,
         original=original,
         manualFields=sorted(manual),
-        analysis=None,
         fullDescription=True,
+        enrichment=manual_origin(j),
     )
     audit(db, "Adzuna posting updated from the full description")
     return {"updated": True}

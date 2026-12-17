@@ -6,12 +6,15 @@ export function JobManagement({ jobs, run }: { jobs: Job[]; run: Run }) {
   const [preview, setPreview] = useState<Data>();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
-  async function perform(action: "missing" | "all" | "preview" | "reset") {
+  async function perform(
+    action: "missing" | "all" | "enrich" | "preview" | "reset",
+  ) {
     setBusy(true);
     setResult("");
     setPreview(undefined);
     const response = await run(
       async () => {
+        if (action === "enrich") return request("job-management/enrich", {});
         if (action === "preview") return request("job-management/preview", {});
         if (action === "reset")
           return request("job-management/reset", {
@@ -70,6 +73,22 @@ export function JobManagement({ jobs, run }: { jobs: Job[]; run: Run }) {
         Missing fields include blanks and N/A. Choose “Re-evaluate all jobs” to
         check previously inferred values too.
       </p>
+      {!hosted && (
+        <>
+          <button
+            className="btn"
+            disabled={busy || !jobs.some((j) => j.source === "Adzuna")}
+            onClick={() => perform("enrich")}
+          >
+            Enrich Adzuna jobs
+          </button>
+          <p className="hint">
+            Check saved JSearch and employer listings for longer descriptions.
+            This also runs after private feed refreshes. Uncertain matches keep
+            the original text.
+          </p>
+        </>
+      )}
       {preview ? (
         <div role="group" aria-label="Confirm job database reset">
           <h3>

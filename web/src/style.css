@@ -1811,3 +1811,18 @@ button.stat label {
 .adzunaDetails h3 { margin: 0; font-size: 15px }
 .adzunaDetails details { margin-top: 12px; border-bottom: 0; padding-bottom: 0 }
 .adzunaDetails .link { display: inline-flex; align-items:center; gap:6px }
+.descriptionStatus {
+  display: block;
+  width: fit-content;
+  margin: 4px 0;
+  padding: 3px 7px;
+  border-radius: 5px;
+  color: var(--sub);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  font-size: 11px;
+  line-height: 1.35;
+  font-weight: 600;
+}
+.descriptionStatus.full { color: var(--mint) }
+.descriptionStatus.review { color: var(--amber) }
+.adzunaDetails details + .link { margin-top: 12px }

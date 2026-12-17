@@ -1,3 +1,4 @@
+import { AdzunaStatus } from "./AdzunaStatus";
 import { JobManagement } from "./JobManagement";
 import { JobSelect } from "./JobTools";
 import { PostingAge } from "./PostingAge";
@@ -595,16 +596,30 @@ function AdzunaDescription({
   const [busy, setBusy] = useState(false);
   return (
     <section className="inset adzunaDetails">
-      <h3>
-        {job.fullDescription
-          ? "Full description added"
-          : "Adzuna search result"}
-      </h3>
+      <div className="toolbar">
+        <h3>
+          {job.enrichment?.source
+            ? "Matched with " + job.enrichment.source
+            : job.fullDescription
+              ? "Full description added"
+              : "Adzuna search result"}
+        </h3>
+        <AdzunaStatus job={job} />
+      </div>
       <p>
-        {job.fullDescription
-          ? "Fields and match ratings use your pasted posting. Existing drafts stay unchanged."
-          : "Adzuna limits search descriptions to 500 characters. Qualifications may be missing from this match."}
+        {job.enrichment?.source
+          ? "Fields and match ratings use the longer listing found locally. Check the original before applying. Existing drafts stay unchanged."
+          : job.fullDescription
+            ? "Fields and match ratings use your pasted posting. Existing drafts stay unchanged."
+            : job.enrichment?.reason ||
+              "Adzuna limits search descriptions to 500 characters. Qualifications may be missing from this match."}
       </p>
+      {job.enrichment?.excerpt && (
+        <details>
+          <summary>Original Adzuna excerpt</summary>
+          <p>{job.enrichment.excerpt}</p>
+        </details>
+      )}
       {job.url && (
         <a className="link" href={job.url} target="_blank" rel="noreferrer">
           Open listing via Adzuna <ExternalLink size={14} />

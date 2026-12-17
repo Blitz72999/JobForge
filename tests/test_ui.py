@@ -887,3 +887,59 @@ def test_recommendations_and_adzuna_description(url):
         page.locator(".listingMain").first.click()
         expect(modal.get_by_text("Full description added", exact=True)).to_be_visible()
         b.close()
+
+
+def test_local_adzuna_enrichment_ui(url, tmp_path):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from server.jobs import Job, ingest
+
+    engine = create_engine("sqlite:///" + str(tmp_path / "jobforge.db"))
+    excerpt = (
+        "Support customers across three sites and maintain our regional network infrastructure."
+    )
+    with Session(engine) as db, db.begin():
+        for name in ("Network Engineer", "Systems Administrator"):
+            for source in ("Adzuna", "Greenhouse"):
+                full = source == "Greenhouse"
+                text = excerpt if name == "Network Engineer" or full else "Join our company."
+                if full:
+                    text += "\nQualifications:\n5 years of experience\nLinux and DNS\nPreferred skills:\nKubernetes\nBenefits:\nHealth insurance and paid leave. Travel up to 15%."
+                job = Job(
+                    source=source,
+                    company="Fixture Inc." if full else "Fixture",
+                    title=name,
+                    location="Boston, MA",
+                    sector="Private",
+                    description=text,
+                )
+                ingest(db, job, [])
+    engine.dispose()
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=shutil.which("chromium"))
+        page = b.new_page()
+        page.set_default_timeout(5500)
+        page.goto(url)
+        private = page.get_by_text("Private Jobs", exact=True).first
+        private.click()
+        expect(page.locator(".listingMain .descriptionStatus.partial")).to_have_count(2)
+        page.locator(".local").click()
+        panel = page.locator(".jobManagement")
+        panel.get_by_text("Enrich Adzuna jobs", exact=True).click()
+        expect(panel.get_by_role("status")).to_contain_text("1 enriched · 1 needs review")
+        private.click()
+        page.locator(".listingMain").get_by_text("Needs review", exact=True).click()
+        modal = page.get_by_role("dialog")
+        expect(modal.get_by_text("could not confirm", exact=False)).to_be_visible()
+        page.keyboard.press("Escape")
+        page.locator(".listingMain").get_by_text("Full description", exact=True).click()
+        expect(modal.get_by_text("Matched with Greenhouse", exact=True)).to_be_visible()
+        modal.get_by_text("Original Adzuna excerpt", exact=True).click()
+        expect(modal.locator(".adzunaDetails").get_by_text(excerpt, exact=True)).to_be_visible()
+        modal.get_by_text("Review extracted fields", exact=True).click()
+        expect(modal.get_by_label("Technical skills", exact=True)).to_have_value(re.compile("DNS"))
+        expect(modal.get_by_role("combobox", name="Experience level", exact=True)).to_have_value(
+            "Mid-level"
+        )
+        b.close()

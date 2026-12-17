@@ -123,3 +123,7 @@ Checked desktop and browser fixtures for numbered competencies, punctuation, rep
 ## Recommended Jobs and Adzuna in 1.10.3
 
 Tests use fixture search results, old combined contract data and pasted qualifications. They check the dashboard cutoff, exclusions, structured fields, protected edits, link retention, recalculated scores and the full-description workflow. Native Windows and authenticated Adzuna searches remain unverified. Adzuna limits search descriptions to 500 characters. Verify inferred details against the original listing.
+
+## Local Adzuna enrichment in 1.11.0
+
+Fixture tests cover the five supported sources, duplicate imports, credit accounting, protected edits, preserved application data, score changes, scheduled drafts, ambiguous openings and browser controls. Live provider coverage, match accuracy on real listings and the native Windows upgrade remain unverified. Different employer names and job titles may prevent a match. Shared boilerplate and reposted positions can make matching uncertain. Longer text can still omit requirements. The Firefox extension is unchanged.

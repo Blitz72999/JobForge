@@ -1,0 +1,267 @@
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from server import aggregators, enrichment, main, workflow
+from server.db import Session, rows
+from server.jobs import Job, Settings, ingest
+
+INTRO = "Maintain the regional data center and support the operations team across three sites."
+LONG = (
+    INTRO
+    + """
+Qualifications:
+5 years of experience in network engineering
+Linux and DNS
+Preferred skills:
+Kubernetes
+Benefits:
+Health insurance and paid leave. Travel up to 15%."""
+)
+
+
+def posting(source="Adzuna", **overrides):
+    ad = source == "Adzuna"
+    data = dict(
+        source=source,
+        title="Network Engineer",
+        company="Fixture",
+        location="Boston, MA",
+        country="US",
+        sector="Private",
+        requisition="987" if ad else "abc",
+        description=INTRO if ad else LONG,
+        url="https://example.org/" + ("short" if ad else "long"),
+    )
+    return Job(**{**data, **overrides})
+
+
+def seed(db, *jobs):
+    return [ingest(db, job, [])[0] for job in jobs]
+
+
+@pytest.mark.parametrize(
+    "source", ["Greenhouse", "Lever", "Ashby", "SmartRecruiters", "JSearch · Indeed"]
+)
+def test_local_matches_reparse_and_rescore_without_provider_calls(source, monkeypatch):
+    monkeypatch.setattr(
+        aggregators.httpx, "get", lambda *a, **kw: pytest.fail("unexpected request")
+    )
+    with TestClient(main.app, base_url="http://localhost:3000") as c:
+        c.get("/")
+        c.headers["X-JobForge"] = "1"
+        c.post(
+            "/api/profile", json={"name": "Test", "verified": True, "skills": "Linux, DNS"}
+        ).raise_for_status()
+        with Session.begin() as db:
+            row, other = seed(
+                db,
+                posting(
+                    appointment="Permanent",
+                    salary="$80000",
+                    description=INTRO + " Python required.",
+                ),
+                posting(source, company="Fixture, Inc.", location="Boston, Massachusetts, US"),
+            )
+            row.body = dict(
+                row.body,
+                manualFields=["travel"],
+                travel="N/A",
+                saved=True,
+                notes="Keep",
+                drafts={"Resume": {"text": "existing"}},
+                history=[{"status": "Shortlisted"}],
+                analysis={"stale": True},
+                category="Wrong",
+                level="Wrong",
+            )
+
+        def read():
+            return next(j for j in c.get("/api/state").json()["jobs"] if j["id"] == row.id)
+
+        before = read()
+        path = "/api/job-management/enrich"
+        assert c.post(path, json={}).json()["updated"] == 1
+        j = read()
+        assert j["enrichment"] == dict(source=source, excerpt=before["description"])
+        assert j["fullDescription"] and j["description"] == LONG
+        assert j["report"]["score"] != before["report"]["score"]
+        assert "DNS" in j["skills"] and "Python" not in j["skills"]
+        assert "5 years" in j["experience"] and "Linux" in j["required"]
+        assert j["preferred"] == "Kubernetes"
+        assert not j["category"] and not j["level"] and j["analysis"] is None
+        for field in (
+            "id",
+            "stamp",
+            "travel",
+            "appointment",
+            "salary",
+            "url",
+            "source",
+            "requisition",
+            "notes",
+            "saved",
+            "history",
+            "drafts",
+        ):
+            assert j[field] == before[field]
+        assert c.post(path, json={}).json()["total"] == 0 and read() == j
+        c.post(
+            f"/api/jobs/{row.id}/description", json={"description": "User supplied complete text."}
+        ).raise_for_status()
+        assert read()["enrichment"] == {"excerpt": before["description"]}
+        with Session() as db:
+            assert not list(rows(db, "usage_JSearch")) and not list(rows(db, "usage_Adzuna"))
+
+
+def test_incoming_duplicate_uses_only_the_requested_page(monkeypatch):
+    requests = []
+
+    def fake(url, **kwargs):
+        requests.append(url)
+        return httpx.Response(
+            200,
+            request=httpx.Request("GET", url),
+            json={
+                "status": "OK",
+                "data": [
+                    {
+                        "job_title": "Network Engineer",
+                        "employer_name": "Fixture",
+                        "job_city": "Boston",
+                        "job_state": "MA",
+                        "job_country": "US",
+                        "job_id": "opaque-id",
+                        "job_description": LONG,
+                        "job_apply_link": "https://example.org/apply",
+                        "job_publisher": "LinkedIn",
+                    }
+                ],
+            },
+        )
+
+    monkeypatch.setattr(aggregators.httpx, "get", fake)
+    monkeypatch.setattr(aggregators.keyring, "get_password", lambda *a: "fixture")
+    with Session.begin() as db:
+        seed(db, posting())
+    s = Settings(boards="", JSearch=True, JSearchPages=1, JSearchRecentFirst=False).model_dump()
+    result = workflow.discover(s, sector="Private")
+    assert (
+        not result["errors"]
+        and result["count"] == 0
+        and "1 already imported" in result["reports"][0]
+    )
+    with Session.begin() as db:
+        (row,) = rows(db, "job")
+        assert row.body["enrichment"]["source"] == "JSearch · LinkedIn"
+        assert row.body["description"] == LONG
+        assert enrichment.enrich(db)["updated"] == 0
+        assert aggregators.usage(db, "JSearch") == dict(today=1, period=1)
+        assert not list(rows(db, "usage_Adzuna"))
+    assert len(requests) == 1 and "openwebninja" in requests[0]
+
+
+def test_ambiguous_cross_board_duplicates_and_conflicting_references(monkeypatch):
+    with Session.begin() as db:
+        seed(db, posting())
+    monkeypatch.setattr(
+        workflow,
+        "fetch",
+        lambda line, keyword: [posting(line.split()[0], description=LONG + " " + line)],
+    )
+    result = workflow.discover(
+        Settings(boards="Greenhouse one\nLever two").model_dump(), sector="Private"
+    )
+    assert result["count"] == 0 and not result["errors"]
+    with Session.begin() as db:
+        (row,) = rows(db, "job")
+        assert row.body["description"] == INTRO
+        assert "Multiple" in row.body["enrichment"]["reason"]
+        assert enrichment.enrich(db)["review"] == 1
+        row.body = dict(row.body, description="Requisition ID: R-33. " + INTRO)
+        wrong = posting("Lever", description="Job ID: R-44. " + LONG).model_dump()
+        right = posting("Ashby", description="Job number: R-33. " + LONG).model_dump()
+        assert enrichment.enrich(db, [wrong])["review"] == 1
+        assert enrichment.enrich(db, [wrong, right])["updated"] == 1
+        assert row.body["enrichment"]["source"] == "Ashby"
+
+
+def test_weak_matches_and_protected_jobs():
+    with Session.begin() as db:
+        (row,) = seed(db, posting())
+        for kw in [
+            dict(location="Lowell, MA"),
+            dict(location="Boston, VA"),
+            dict(country="CA"),
+            dict(company="Different"),
+            dict(title="Junior Network Engineer"),
+            dict(description=LONG + "…"),
+            dict(description=INTRO + " short"),
+        ]:
+            assert enrichment.enrich(db, [posting("Greenhouse", **kw).model_dump()])["updated"] == 0
+            assert "enrichment" not in row.body
+        short = row.body
+        for change in [
+            dict(manualEntry=True),
+            dict(applied="2026-01-01"),
+            dict(submitted={"status": "Applied"}),
+            dict(status="Archived"),
+            dict(fullDescription=True),
+            dict(manualFields=["description"]),
+        ]:
+            row.body = {**short, **change}
+            assert enrichment.enrich(db, [posting("Lever").model_dump()])["total"] == 0
+            assert row.body["description"] == INTRO
+        row.body = dict(short, location="Remote", description="Join our team.")
+        donor = posting("Lever", location="Remote").model_dump()
+        assert enrichment.enrich(db, [donor])["review"] == 1
+        row.body = dict(row.body, requisition="abc")
+        assert enrichment.enrich(db, [donor])["updated"] == 1
+
+
+def test_new_adzuna_uses_saved_board_before_scheduled_drafts(monkeypatch):
+    with Session.begin() as db:
+        seed(db, posting("Lever", company="Fixture Inc.", posted="2026-03-01"))
+        workflow.add(db, "profile", {"verified": True, "skills": "Linux, DNS"})
+    s = Settings(
+        boards="", Adzuna=True, scheduleApis=True, threshold=0, autonomy="Semi-autonomous"
+    ).model_dump()
+    monkeypatch.setattr(
+        workflow,
+        "private_search",
+        lambda *a, **kw: ([posting(posted="2026-03-03", description="Join our team.")], 1, False),
+    )
+    monkeypatch.setattr(workflow, "match", lambda *a: dict(score=99, recommendation="Apply"))
+    generated = []
+    monkeypatch.setattr(
+        workflow, "generate", lambda db, r, opt: generated.append(r.body["description"])
+    )
+    result = workflow.discover(s, scheduled=True, sector="Private")
+    assert not result["errors"] and result["count"] == 1
+    assert generated == [LONG, LONG]
+
+
+def test_one_donor_cannot_overwrite_two_matching_openings():
+    with Session.begin() as db:
+        first, second = seed(db, posting(), posting(requisition="456"))
+        donor = posting("Ashby").model_dump()
+        result = enrichment.enrich(db, [donor])
+        assert result["review"] == 2 and result["updated"] == 0
+        assert first.body["description"] == second.body["description"] == INTRO
+
+
+def test_no_match_for_remote_boilerplate_or_stale_opening():
+    with Session.begin() as db:
+        (row,) = seed(
+            db,
+            posting(
+                location="Remote",
+                description=INTRO
+                + " We need an expert who can automate server provisioning and deployment.",
+            ),
+        )
+        donor = posting("Ashby", location="Remote").model_dump()
+        assert enrichment.enrich(db, [donor])["review"] == 1
+        row.body = dict(row.body, description=INTRO, posted="2026-03-03")
+        assert enrichment.enrich(db, [dict(donor, posted="2025-01-01")])["review"] == 1
+        assert row.body["description"] == INTRO

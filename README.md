@@ -44,6 +44,18 @@ The Windows tray sends one summary after each manual or scheduled refresh that i
 
 You can close the browser tab and leave JobForge running in the tray. If alerts are missing, check **Activity Logs** for new imports and **Windows Settings → System → Notifications** for banner permissions and Do not disturb.
 
+## Local Adzuna enrichment in 1.11.0
+
+On Windows, click **Local mode** at the top right and choose **Job Management → Enrich Adzuna jobs**. This checks existing Adzuna excerpts against JSearch, Greenhouse, Lever, Ashby and SmartRecruiters postings already stored on your computer. No API calls, credentials or credits are required for this check. It also runs automatically after manual and scheduled private feed refreshes, including results that would otherwise be discarded as duplicates. The searches themselves use your normal provider budgets.
+
+JobForge compares the employer and job title, checks location, and looks for supporting evidence in requisition numbers, matching text and posting dates. Open an Adzuna job to see the result.
+
+- **Full description** means JobForge found a substantially longer matching posting or you supplied the description. For an automatic match, the details show the source and original excerpt. Even a longer listing may omit requirements. Confirm the details with the employer.
+- **Partial description** means the excerpt is still in use. A suitable longer listing may become available on a future refresh.
+- **Needs review** means the match was uncertain or the longer text could not be processed. The description stays unchanged. You can still paste the full posting yourself.
+
+An automatic match refreshes inferred fields and the match rating against your profile. It keeps the Adzuna link and ID, structured source fields, corrections, bookmarks, notes, drafts and application history. Manually entered jobs, user-edited descriptions, completed applications and archived postings are skipped. Previously discarded text cannot be recovered unless the listing appears again. There is no need to reset the database.
+
 ## Recommended Jobs and Adzuna in 1.10.3
 
 **Recommended Jobs** ranks already imported private and federal positions against your master resume and available job details. It uses the same cutoff as **Top matches**. The default minimum is 75%. On Windows, change it under **Job Source Settings → Optional match preferences → Minimum match (%)**, then save. In the browser use **Settings → Match threshold (%)**. Unscored, applied, archived, rejected and withdrawn jobs are excluded. US only, search, stage and Saved can narrow the list further. A job marked Review can still meet the score threshold. Check qualifications, dates and eligibility before applying. Changing the threshold does not limit feed imports.

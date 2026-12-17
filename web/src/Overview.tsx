@@ -1,3 +1,4 @@
+import { AdzunaStatus } from "./AdzunaStatus";
 import { ActionsButton } from "./JobTools";
 import { SearchCredits } from "./SearchCredits";
 import { PostingAge } from "./PostingAge";
@@ -111,6 +112,7 @@ export function JobList({
               <Logo company={j.company} />
               <span>
                 <b>{j.title}</b>
+                <AdzunaStatus job={j} />
                 <small>
                   {j.sample ? "Sample · " : ""}
                   {j.company}

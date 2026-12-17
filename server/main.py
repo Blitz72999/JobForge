@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 from sqlalchemy import delete, func, select
 
-from . import ai, desktop, expanded, job_management, screening
+from . import ai, desktop, enrichment, expanded, job_management, screening
 from .aggregators import KEYS, SourceError, plan_hint, private_search, query_plan, usage
 from .aggregators import credentials as read_keys
 from .db import ROOT, Record, Session, add, audit, get, latest, migrate, rows
@@ -438,6 +438,11 @@ def update_job_description(id: int, request: job_management.FullDescription):
     return maintain(job_management.replace_adzuna_description, id, request)
 
 
+@app.post("/api/job-management/enrich")
+def enrich_adzuna():
+    return maintain(enrichment.enrich)
+
+
 @app.post("/api/job-management/review")
 def review_jobs(request: job_management.Review):
     return maintain(job_management.review, request)
@@ -480,6 +485,9 @@ def correct(id: int, job: Job, db=DB):
     original = r.body.get("original") or {k: r.body.get(k, "") for k in new}
     manual = job_management.corrected(r.body)
     manual.update(k for k, v in new.items() if v != r.body.get(k, ""))
+    if new["source"] == "Adzuna" and new["description"] != r.body.get("description"):
+        new["enrichment"] = job_management.manual_origin(r.body)
+        new["fullDescription"] = False
     r.body = {
         **r.body,
         **new,
