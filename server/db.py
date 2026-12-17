@@ -1,15 +1,12 @@
-import os
 from datetime import UTC, datetime
-from pathlib import Path
 
 from alembic import command, config
 from fastapi import HTTPException
 from sqlalchemy import JSON, create_engine, event, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
-ROOT = Path(__file__).resolve().parents[1]
-HOME = Path(os.getenv("JOBFORGE_DATA", ROOT / "data")).resolve()
-HOME.mkdir(parents=True, exist_ok=True, mode=0o700)
+from .paths import HOME, ROOT
+
 engine = create_engine(
     "sqlite:///" + str(HOME / "jobforge.db"),
     connect_args={"timeout": 15, "check_same_thread": False},

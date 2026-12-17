@@ -9,9 +9,11 @@ out = root / "work/JobForge-Windows.zip"
 out.parent.mkdir(exist_ok=True)
 tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=root).decode().split("\0")
 assert (root / "web/dist/index.html").exists()
-paths = [root / path for path in tracked if path] + [
-    p for p in (root / "web/dist").rglob("*") if p.is_file()
-]
+paths = [root / path for path in tracked if path]
+bundle = root / "web/dist"
+assert {p for p in paths if p.is_relative_to(bundle)} == {
+    p for p in bundle.rglob("*") if p.is_file()
+}, "Stage the rebuilt web/dist directory before packaging."
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
     for p in paths:
         name = p.relative_to(root)

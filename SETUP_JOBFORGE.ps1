@@ -23,19 +23,10 @@ if (!(Test-Path '.venv\Scripts\python.exe')) {
 $Python = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
 & $Python -c "import sys;assert sys.version_info >= (3,11), 'Use Python 3.11 or newer'"
 Assert-Exit 'Python version'
-& $Python -m pip install --disable-pip-version-check -r requirements.txt
+& $Python -m server.dependencies
 Assert-Exit 'Python dependencies'
 if (!(Test-Path 'web\dist\index.html')) {
-    if (!(Get-Command npm.cmd -ErrorAction SilentlyContinue)) {
-        throw "This source checkout requires Node.js 22.12 or newer. Install it and rerun setup."
-    }
-    Push-Location web
-    try {
-        npm.cmd ci
-        Assert-Exit 'JavaScript dependencies'
-        npm.cmd run build
-        Assert-Exit 'Interface build'
-    } finally { Pop-Location }
+    throw "Missing Windows interface. Restore web/dist from the latest main branch or extract the full release ZIP, then rerun START_JOBFORGE.bat."
 }
 & $Python -m alembic upgrade head
 Assert-Exit 'Database migration'

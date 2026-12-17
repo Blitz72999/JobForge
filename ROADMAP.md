@@ -143,3 +143,7 @@ Fixtures check active, optional, obtainable and unspecified clearance requiremen
 ## Local skill review and startup in 1.15.0
 
 Automated fixtures exercise the local model boundary, invalid evidence references, duplicate filtering, offline fallback, unsaved review controls and startup indicator. Validate latency, quality and evidence selection using the installed Ollama model on Windows. Extracted quotes come from input lines, but the interpretation can still be inaccurate. Very long resumes may exceed the eight-batch limit.
+
+## GitHub Desktop upgrades in 1.16.0
+
+The main branch now includes the Windows interface. Startup checks the runtime requirements before loading application dependencies. Tests cover unchanged requirements, changed requirements, failed installation and retry, launching without site packages, and bundled entry assets. Verify shortcuts, silent pip execution, Python package upgrades and the tray on a native Windows installation. Stop the app before pulling changes. Pip does not guarantee rollback after an interrupted update.

@@ -7,7 +7,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from .db import HOME, ROOT
+from .paths import HOME, ROOT
 
 TEMPLATE = ROOT / ".venv" / "JobForge.background.lnk"
 OPT_OUT = HOME / ".no-windows-startup"

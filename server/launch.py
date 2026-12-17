@@ -7,10 +7,8 @@ import threading
 import webbrowser
 from pathlib import Path
 
-import uvicorn
-
-from . import desktop
-from .db import HOME
+from . import dependencies, desktop
+from .paths import HOME
 
 signal = HOME / ".stop"
 reopen = HOME / ".open"
@@ -107,6 +105,17 @@ def main(args):
         os.environ.pop("JOBFORGE_PREVIEW", None)
         signal.unlink(missing_ok=True)
         reopen.unlink(missing_ok=True)
+        if os.name == "nt":
+            try:
+                dependencies.sync()
+            except (OSError, subprocess.SubprocessError):
+                desktop.message(
+                    "JobForge could not update its Python packages. Check your connection and "
+                    "restart JobForge to retry. For details see .venv\\dependency-update.log."
+                )
+                return
+        import uvicorn
+
         if os.name == "nt" and "--prepared" not in args:
             from . import local_setup
 
