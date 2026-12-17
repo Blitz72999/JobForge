@@ -1,6 +1,8 @@
 """Parse posting prose independently of the comma-separated technical skills list."""
 
+import json
 import re
+from pathlib import Path
 
 # Keep numbered competencies intact. Only split inline numbers at list boundaries,
 # so "one (1) year", decimal values and years remain part of the requirement.
@@ -96,3 +98,41 @@ def required_rows(job):
         elif key not in rows and not (len(key) >= 18 and key in summary):
             rows[key] = line
     return list(rows.values())
+
+
+# These explanations stay in the source posting, separate from evidence scoring.
+RULES = json.loads(Path(__file__).with_name("match_rules.json").read_text(encoding="utf8"))
+HEADING = re.compile(RULES["heading"], re.I)
+BENEFITS = re.compile(RULES["benefits"], re.I)
+LEGAL = re.compile(RULES["legal"], re.I)
+ADMIN = re.compile("^(?:" + "|".join(RULES["administrative"]) + ")", re.I)
+
+
+def scored_requirement(text):
+    key = identity(text)
+    if HEADING.match(key):
+        return False
+    if re.search(
+        r"\b(?:must have|must possess|years? of experience|specialized experience|security clearance|citizenship)\b",
+        key,
+    ):
+        return True
+    return not (ADMIN.match(key) or (BENEFITS.search(key) and not LEGAL.search(key)))
+
+
+def verification_flags(job):
+    flags = []
+    seen = set()
+    for field in ("citizenship", "clearance", "eligibility"):
+        lines = []
+        for line in job.get(field, "").splitlines():
+            key = identity(line)
+            if not key or key in seen:
+                continue
+            if field == "eligibility" and BENEFITS.search(line) and not LEGAL.search(line):
+                continue
+            seen.add(key)
+            lines.append(line)
+        if lines:
+            flags.append("Confirm " + field + " · " + "\n".join(lines))
+    return flags

@@ -1,3 +1,4 @@
+import rules from "../../server/match_rules.json";
 import type { Data } from "./api";
 
 // Mirror server/qualifications.py. Only technical skills use comma delimiters.
@@ -87,4 +88,43 @@ export function requiredRows(job: Data) {
       rows.set(key, line);
   }
   return [...rows.values()];
+}
+
+const heading = new RegExp(rules.heading, "i");
+const benefits = new RegExp(rules.benefits, "i");
+const legal = new RegExp(rules.legal, "i");
+const administrative = new RegExp(
+  "^(?:" + rules.administrative.join("|") + ")",
+  "i",
+);
+export function scoredRequirement(text: string) {
+  const key = identity(text);
+  if (heading.test(key)) return false;
+  if (
+    /\b(?:must have|must possess|years? of experience|specialized experience|security clearance|citizenship)\b/i.test(
+      key,
+    )
+  )
+    return true;
+  return !(
+    administrative.test(key) ||
+    (benefits.test(key) && !legal.test(key))
+  );
+}
+export function verificationFlags(j: Data) {
+  const seen = new Set<string>(),
+    flags: string[] = [];
+  for (const field of ["citizenship", "clearance", "eligibility"]) {
+    const lines = [];
+    for (const line of (j[field] || "").split(/\r?\n/)) {
+      const key = identity(line);
+      if (!key || seen.has(key)) continue;
+      if (field === "eligibility" && benefits.test(line) && !legal.test(line))
+        continue;
+      seen.add(key);
+      lines.push(line);
+    }
+    if (lines.length) flags.push("Confirm " + field + " · " + lines.join("\n"));
+  }
+  return flags;
 }

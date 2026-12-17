@@ -992,3 +992,105 @@ def test_local_adzuna_enrichment_ui(url, tmp_path):
             "Mid-level"
         )
         b.close()
+
+
+def test_match_insights_and_expired_listings(url):
+    from datetime import date, timedelta
+
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=shutil.which("chromium"))
+        page = b.new_page()
+        page.set_default_timeout(5500)
+        page.goto(url)
+        dates = [(date.today() - timedelta(days=n)).isoformat() for n in (31, 61)]
+        page.evaluate(
+            """async dates=>{
+          const post=async (path,data)=>{
+            const r=await fetch("/api/"+path,{method:"POST",headers:{"Content-Type":"application/json","X-JobForge":"1"},body:JSON.stringify(data)});
+            if(!r.ok) throw Error(await r.text());
+          };
+          await post("profile",{name:"Test",verified:true,skills:"Linux"});
+          await post("settings",{threshold:75,base:"Boston, MA"});
+          const common={title:"Network Engineer",location:"Boston, MA",sector:"Private",skills:"Kubernetes",eligibility:"Must be eligible to work in the US."};
+          await post("jobs",{...common,company:"Possible",posted:dates[0]});
+          await post("jobs",{...common,company:"Expired Example",posted:dates[1]});
+        }""",
+            dates,
+        )
+        page.reload()
+        page.get_by_text("Private Jobs", exact=True).first.click()
+        rows = page.locator(".listing")
+        expect(rows).to_have_count(1)
+        expect(rows).to_contain_text("Possibly expired")
+        page.get_by_role("combobox", name="Availability", exact=True).select_option("expired")
+        expect(rows).to_have_count(1)
+        expect(rows).to_contain_text("Expired Example")
+        page.get_by_role("combobox", name="Availability", exact=True).select_option("default")
+        page.get_by_text("Recommended Jobs", exact=True).first.click()
+        pane = page.locator(".matchInsights")
+        pane.locator("summary").click()
+        expect(pane).to_contain_text("1 of 1")
+        expect(pane).to_contain_text("Checks carry no point deduction")
+        expect(pane).to_contain_text("eligibility")
+        pane.get_by_label("Analyze job sector").select_option("Federal")
+        expect(pane).to_contain_text("0 of 0")
+        pane.get_by_label("Analyze job sector").select_option("Private")
+        pane.get_by_text("Kubernetes", exact=True).click()
+        expect(page.get_by_role("dialog")).to_contain_text("Possible")
+        page.reload()
+        page.locator(".settingsGear").first.click()
+        controls = page.locator(".expirationSettings")
+        controls.get_by_label("Automatically remove expired").uncheck()
+        controls.get_by_role("button", name="Save expiration settings").click()
+        controls.get_by_role("button", name="Preview cleanup").click()
+        expect(controls).to_contain_text("0 eligible for removal · 1 protected")
+        expect(
+            controls.get_by_role("button", name="Remove expired jobs", exact=True)
+        ).to_be_disabled()
+        controls.get_by_text("Cancel", exact=True).click()
+        b.close()
+
+
+def test_older_adzuna_county_labels_with_us_only(url, tmp_path):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from server.jobs import Job, ingest
+
+    engine = create_engine("sqlite:///" + str(tmp_path / "jobforge.db"))
+    with Session(engine) as db, db.begin():
+        for i, changes in enumerate(
+            [
+                {},
+                {"country": "CA"},
+                {"manualEntry": True},
+                {"manualFields": ["location"]},
+                {"url": "https://www.adzuna.com.example.org/land/123"},
+                {"source": "Lever"},
+            ],
+            1,
+        ):
+            job = Job(
+                title="Network Engineer",
+                company=f"Employer {i}",
+                source="Adzuna",
+                sector="Private",
+                location="Seattle, King County",
+                requisition=str(i),
+                url=f"https://www.adzuna.com/land/{i}",
+            )
+            row, _ = ingest(db, job, [])
+            row.body = dict(row.body, **changes)
+    engine.dispose()
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=shutil.which("chromium"))
+        page = b.new_page()
+        page.set_default_timeout(5500)
+        page.goto(url)
+        page.get_by_text("Private Jobs", exact=True).first.click()
+        listings = page.locator(".listing")
+        expect(listings).to_have_count(1)
+        expect(listings).to_contain_text("Employer 1")
+        page.get_by_label("US only", exact=True).uncheck()
+        expect(listings).to_have_count(6)
+        b.close()

@@ -77,3 +77,26 @@ def test_number_is_not_evidence():
     )[0]
     assert row["strength"] == "Strong overlap"
     assert row["requirement"].startswith("9.")
+
+
+def test_separate_evidence_from_instructions_and_verification():
+    profile = {"skills": "Linux"}
+    settings = Settings().model_dump()
+    job = Job(title="IT Specialist", company="Agency", skills="Linux").model_dump()
+    base = match(job, profile, settings)
+    benefits = "You may be eligible for discretionary bonuses."
+    clearance = "Must be eligible for a security clearance."
+    job.update(
+        required="What We’re Looking for (Minimum Qualifications)\nYou will receive credit for all qualifying experience, including volunteer experience.\n#LI-123\n"
+        + benefits,
+        eligibility=benefits + "\n" + clearance,
+        clearance=clearance,
+    )
+    report = match(job, profile, settings)
+    assert report["scores"] == base["scores"] and report["score"] == base["score"]
+    assert report["flags"] == ["Confirm clearance · " + clearance]
+    assert not matrix(job, profile)
+    true_rule = "You must have U.S. citizenship and may be eligible for benefits."
+    job.update(required=true_rule, eligibility=true_rule)
+    assert matrix(job, profile)[0]["requirement"] == true_rule
+    assert "Confirm eligibility · " + true_rule in match(job, profile, settings)["flags"]

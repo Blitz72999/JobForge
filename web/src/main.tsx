@@ -1,3 +1,5 @@
+import { MatchInsights } from "./MatchInsights";
+import { listingVisible } from "./expiration";
 import {
   ActionsButton,
   JobActions,
@@ -7,6 +9,7 @@ import {
 import { suggestFields } from "./suggestFields";
 import { LocationPreference } from "./LocationPreference";
 import { usLocation } from "./usLocation";
+import { manualFields } from "./jobReview";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/inter";
@@ -183,6 +186,24 @@ function MatchThreshold({
     </form>
   );
 }
+// The desktop Adzuna integration queries /jobs/us/ only. Older imports
+// retained city/county labels but discarded the structured country field.
+// This fallback is for display only. Never infer a state or rewrite the job.
+function usListing(j: Job) {
+  if (usLocation(j.location, j.country)) return true;
+  return (
+    j.source === "Adzuna" &&
+    !j.country?.trim() &&
+    !j.manualEntry &&
+    !!j.location?.trim() &&
+    /^\d+$/.test(j.requisition) &&
+    /^https:\/\/www\.adzuna\.com\/(land|details)\//i.test(j.url) &&
+    !manualFields(j).some((k) =>
+      ["country", "location", "source", "requisition", "url"].includes(k),
+    )
+  );
+}
+
 function App() {
   const [state, set] = useState<State>(),
     [stopping, setStopping] = useState(false),
@@ -193,6 +214,7 @@ function App() {
     [documentKind, chooseKind] = useState<string>(),
     [query, Q] = useState(""),
     [mobile, M] = useState(false),
+    [availability, showAvailability] = useState("default"),
     [usOnly, setUSOnly] = useState(localStorage.jobforgeUSOnly !== "off"),
     [light, L] = useState(localStorage.theme === "light"),
     [busy, B] = useState(""),
@@ -266,6 +288,7 @@ function App() {
     return () => clearTimeout(t);
   }, [note]);
   function go(to: string, job?: number, kind?: string) {
+    showAvailability("default");
     pageSet(to === "Interviews" ? "Application Tracker" : to);
     M(false);
     setDialog("");
@@ -291,19 +314,29 @@ function App() {
     );
   useEffect(() => {
     if (
-      hosted ||
       stopping ||
       !state ||
       dialog ||
       busy ||
-      !["Overview", "Private Jobs", "Federal Jobs"].includes(page)
+      ![
+        "Overview",
+        "Private Jobs",
+        "Federal Jobs",
+        "Recommended Jobs",
+        "Application Tracker",
+      ].includes(page)
     )
       return;
-    const latest = state.jobs[0]?.id || 0;
+    const latest = state.jobVersion;
     const t = setInterval(async () => {
       if (document.hidden) return;
       try {
-        if ((await request("latest-job")) !== latest) await refresh();
+        if (
+          (hosted
+            ? day(new Date())
+            : await request("latest-job?version=true")) !== latest
+        )
+          await refresh();
       } catch {}
     }, 20000);
     return () => clearInterval(t);
@@ -353,31 +386,35 @@ function App() {
     "Federal Jobs",
     "Private Jobs",
   ].includes(page);
-  const visible =
-    discoveryPage && usOnly
-      ? jobs.filter((j) => usLocation(j.location, j.country))
-      : jobs;
+  const inCountry = discoveryPage && usOnly ? jobs.filter(usListing) : jobs;
+  const visible = discoveryPage
+    ? inCountry.filter((j) =>
+        listingVisible(j, availability, settings.hidePossible),
+      )
+    : jobs;
   const discovery = { ...context, state: { ...state, jobs: visible } };
-  const hidden = jobs.length - visible.length;
+  const hidden = jobs.length - inCountry.length;
   const find = (j: Job, q: string) =>
     [j.title, j.company, j.location, j.skills, j.source]
       .join(" ")
       .toLowerCase()
       .includes(q.toLowerCase());
-  const filtered = (
+  const candidates = (
     page === "Application Queue"
       ? queue
       : tracker || page === "Recommended Jobs"
         ? visible
         : []
-  )
+  ).filter(
+    (j) =>
+      find(j, query) &&
+      (!stage || j.status === stage) &&
+      (!saved || j.saved) &&
+      (page !== "Federal Jobs" || j.federal),
+  );
+  const filtered = candidates
     .filter(
-      (j) =>
-        find(j, query) &&
-        (!stage || j.status === stage) &&
-        (!saved || j.saved) &&
-        (page !== "Federal Jobs" || j.federal) &&
-        (page !== "Recommended Jobs" || recommended(j, settings.threshold)),
+      (j) => page !== "Recommended Jobs" || recommended(j, settings.threshold),
     )
     .sort(
       sort === "Best match"
@@ -587,6 +624,28 @@ function App() {
                 />{" "}
                 US only
               </label>
+              <label className="listingAvailability">
+                Availability
+                <select
+                  value={availability}
+                  onChange={(e) => {
+                    showAvailability(e.target.value);
+                    I(25);
+                  }}
+                >
+                  <option value="default">
+                    {settings.hidePossible
+                      ? "Active (default)"
+                      : "Active & possibly expired"}
+                  </option>
+                  {!settings.hidePossible && (
+                    <option value="active">Active only</option>
+                  )}
+                  <option value="possible">Possibly expired</option>
+                  <option value="expired">Expired</option>
+                  <option value="all">All listings</option>
+                </select>
+              </label>
               <span>
                 {usOnly
                   ? `${hidden} hidden across searches, including remote jobs without a US location.`
@@ -691,6 +750,13 @@ function App() {
                   </button>
                 )}
               </div>
+              {page === "Recommended Jobs" && profile && (
+                <MatchInsights
+                  jobs={candidates}
+                  settings={settings}
+                  open={open}
+                />
+              )}
               {tracker && board ? (
                 <div className="board">
                   {state.statuses.map((s) => (
@@ -851,7 +917,14 @@ function App() {
                   </button>
                 ))}
               {jobs
-                .filter((j) => find(j, ask))
+                .filter(
+                  (j) =>
+                    listingVisible(
+                      j,
+                      discoveryPage ? availability : "default",
+                      settings.hidePossible,
+                    ) && find(j, ask),
+                )
                 .slice(0, 10)
                 .map((j) => (
                   <button

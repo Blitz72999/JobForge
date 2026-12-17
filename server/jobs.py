@@ -13,7 +13,14 @@ from pydantic import Field, PrivateAttr, model_validator
 from . import adzuna_fields
 from .db import add, audit, rows
 from .profile import Input
-from .qualifications import experience_line, identity, required_rows, requirements
+from .qualifications import (
+    experience_line,
+    identity,
+    required_rows,
+    requirements,
+    scored_requirement,
+    verification_flags,
+)
 from .skills import detect, listed
 
 STATUSES = [
@@ -92,6 +99,10 @@ class Settings(Input):
     jobNotifications: bool = True
     notifyPrivate: bool = True
     notifyFederal: bool = True
+    autoCleanup: bool = True
+    hidePossible: bool = False
+    possibleDays: int = Field(30, ge=1, le=3650)
+    retentionDays: int = Field(30, ge=1, le=3650)
     autoFeeds: bool = True
     roles: str = ROLES
     base: str = "Peekskill, NY"
@@ -530,7 +541,7 @@ def match(j, p, s):
     missing = []
     seen_missing = set()
     required = required_rows(j)
-    flags = []
+    flags = verification_flags(j)
     for label in ["Required", "Preferred", "Skills", "Experience", "Education"]:
         if label == "Skills":
             reqs = needed
@@ -540,6 +551,8 @@ def match(j, p, s):
             reqs = requirements(j[label.lower()])
             if label == "Experience" and not reqs:
                 reqs = [x for x in required if experience_line(x)]
+        if label != "Skills":
+            reqs = [x for x in reqs if scored_requirement(x)]
         if not reqs:
             continue
         values = []
@@ -560,9 +573,6 @@ def match(j, p, s):
     near = nearby(j, s)
     if near is not None:
         scores["Location"] = 100 if near else 0
-    for k in ["citizenship", "clearance", "eligibility"]:
-        if j[k]:
-            flags.append("Confirm " + k + " · " + j[k])
     if (
         j.get("sector") == "Federal"
         or not j.get("sector")

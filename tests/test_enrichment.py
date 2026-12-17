@@ -220,8 +220,11 @@ def test_weak_matches_and_protected_jobs():
 
 
 def test_new_adzuna_uses_saved_board_before_scheduled_drafts(monkeypatch):
+    from datetime import date, timedelta
+
+    today = date.today()
     with Session.begin() as db:
-        seed(db, posting("Lever", company="Fixture Inc.", posted="2026-03-01"))
+        seed(db, posting("Lever", company="Fixture Inc.", posted=str(today - timedelta(days=2))))
         workflow.add(db, "profile", {"verified": True, "skills": "Linux, DNS"})
     s = Settings(
         boards="", Adzuna=True, scheduleApis=True, threshold=0, autonomy="Semi-autonomous"
@@ -229,7 +232,7 @@ def test_new_adzuna_uses_saved_board_before_scheduled_drafts(monkeypatch):
     monkeypatch.setattr(
         workflow,
         "private_search",
-        lambda *a, **kw: ([posting(posted="2026-03-03", description="Join our team.")], 1, False),
+        lambda *a, **kw: ([posting(posted=str(today), description="Join our team.")], 1, False),
     )
     monkeypatch.setattr(workflow, "match", lambda *a: dict(score=99, recommendation="Apply"))
     generated = []

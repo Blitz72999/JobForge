@@ -1,0 +1,25 @@
+{
+  "heading": "^(?:(?:what we[’']re looking for\\s*\\()?(?:minimum|basic|required|preferred|desired) (?:qualifications|requirements|skills|experience|knowledge,? skills,? and abilities)\\)?|qualifications|requirements|education|experience|preferred|required|compensation information|#li-[a-z0-9]+)\\s*:?$",
+  "benefits": "\\beligib(?:le|ility) (?:for |to participate in )(?:[a-z’'-]+ ){0,5}(?:benefits?|bonuses|bonus|restricted stock|equity|commissions?|incentives?|stock|401k|health insurance)\\b",
+  "legal": "citizen|clearance|authoriz|sponsor|hiring|visa|employment eligibility|eligible to work|permanent resident|ts/sci|work permit|lawful|eligible to apply",
+  "administrative": [
+    "you will receive credit for all qualifying experience, including volunteer experience$",
+    "volunteer work helps build critical competencies",
+    "experience refers to paid and unpaid experience, including volunteer work done through",
+    "your resume must clearly describe your relevant experience; if qualifying based on education, your transcripts",
+    "additional information about transcripts is in this document$",
+    "you will be asked to identify which category or categories you meet, and to provide documents",
+    "who may apply: only applicants who meet one of the employment authority categories below are eligible to apply for this job$",
+    "see proof of eligibility for an extensive list of document requirements",
+    "the employing agency is responsible for identifying the specific level of proficiency",
+    "your full resume will need to be uploaded to your usajobs profile",
+    "cyber excepted service positions are not subject to the two-page resume limit$",
+    "your resume and work experience should clearly support your ability to meet these competencies",
+    "the actual base pay offered will be based on a wide range of factors",
+    "us-based employees are also entitled to benefits including",
+    "the pay range provided reflects base pay only",
+    "\\S+ offers different pay ranges based on work location",
+    "the recruiting team can share more details during the hiring process",
+    "the initial length of this overseas tour is"
+  ]
+}

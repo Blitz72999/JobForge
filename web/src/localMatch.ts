@@ -1,5 +1,7 @@
 import {
   experienceLine,
+  scoredRequirement,
+  verificationFlags,
   identity,
   requiredRows,
   requirements,
@@ -146,8 +148,9 @@ export function report(j: Job, p: Data, s: Data) {
   const clauses = requiredRows(j);
   const seen = new Set<string>();
   for (const label of ["Required", "Preferred", "Education", "Experience"]) {
-    const req =
-      label === "Required" ? clauses : requirements(j[label.toLowerCase()]);
+    const req = (
+      label === "Required" ? clauses : requirements(j[label.toLowerCase()])
+    ).filter(scoredRequirement);
     if (label === "Experience" && !req.length)
       req.push(...clauses.filter(experienceLine));
     if (!req.length) continue;
@@ -175,8 +178,7 @@ export function report(j: Job, p: Data, s: Data) {
     flags.push(
       "Review the announcement, specialized experience and hiring eligibility.",
     );
-  for (const k of ["citizenship", "eligibility", "clearance"])
-    if (j[k]) flags.push("Confirm " + k + " · " + j[k]);
+  flags.push(...verificationFlags(j));
   const weight = Object.keys(scores).reduce((v, k) => v + s.weights[k], 0);
   const score = weight
     ? Math.round(
@@ -185,7 +187,7 @@ export function report(j: Job, p: Data, s: Data) {
       )
     : null;
   return {
-    proseVersion: 1,
+    proseVersion: 2,
     score,
     scores,
     missing,
@@ -205,21 +207,23 @@ export function report(j: Job, p: Data, s: Data) {
 }
 export function matrix(j: Job, p?: Data) {
   const history = lines([p?.experience, p?.federal].join("\n"));
-  return requiredRows(j).map((requirement) => {
-    const need = identity(requirement);
-    const best =
-        history.sort((a, b) => overlap(need, b) - overlap(need, a))[0] || "",
-      score = overlap(need, best);
-    return {
-      requirement,
-      strength:
-        score >= 0.75 ? "Strong overlap" : score ? "Partial" : "Missing",
-      recommendation: score
-        ? best
-        : "Add supporting facts to your master resume.",
-      missing: "Verify scope, dates, hours and grade equivalence.",
-    };
-  });
+  return requiredRows(j)
+    .filter(scoredRequirement)
+    .map((requirement) => {
+      const need = identity(requirement);
+      const best =
+          history.sort((a, b) => overlap(need, b) - overlap(need, a))[0] || "",
+        score = overlap(need, best);
+      return {
+        requirement,
+        strength:
+          score >= 0.75 ? "Strong overlap" : score ? "Partial" : "Missing",
+        recommendation: score
+          ? best
+          : "Add supporting facts to your master resume.",
+        missing: "Verify scope, dates, hours and grade equivalence.",
+      };
+    });
 }
 export async function compose(j: Job, p: Data, opt: Data) {
   const encode = await encoder();

@@ -1,3 +1,4 @@
+import { Availability, ExpirationControls } from "./ExpirationControls";
 import { AdzunaStatus } from "./AdzunaStatus";
 import { JobManagement } from "./JobManagement";
 import { JobSelect } from "./JobTools";
@@ -738,6 +739,7 @@ export function JobDetails({ job: j, state, go, run }: Context & { job: Job }) {
           />
         </button>
       </div>
+      <Availability job={j} details />
       {needsProfile ? (
         <button
           className="btn primary"
@@ -851,11 +853,21 @@ export function JobDetails({ job: j, state, go, run }: Context & { job: Job }) {
               Missing skill evidence · {r.skillGaps.join(", ")}
             </p>
           )}
-          {r.flags.map((x: string) => (
-            <p key={x} className="warn">
-              {x}
-            </p>
-          ))}
+          {r.flags.length > 0 && (
+            <section className="verification">
+              <h3>Review checks</h3>
+              <p className="hint">
+                These alerts do not subtract points. Verify eligibility,
+                citizenship and clearance directly with the employer. Scored
+                requirements are listed separately.
+              </p>
+              {r.flags.map((x: string) => (
+                <p key={x} className="warn">
+                  {x}
+                </p>
+              ))}
+            </section>
+          )}
           {!!r.missing.length && <MissingEvidence items={r.missing} />}
           {j.analysis && (
             <>
@@ -2499,6 +2511,11 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
     return (
       <div className="two">
         <JobManagement run={run} jobs={state.jobs} />
+        <ExpirationControls
+          settings={state.settings}
+          run={run}
+          saved={(patch) => set({ ...v, ...patch })}
+        />
         <section className="card pane">
           <h2>Browser workspace</h2>
           <p>
@@ -2892,6 +2909,11 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
   return (
     <div className="two">
       <JobManagement run={run} jobs={state.jobs} />
+      <ExpirationControls
+        settings={state.settings}
+        run={run}
+        saved={(patch) => set({ ...v, ...patch })}
+      />
       <section className="card pane">
         <h2>Workflow</h2>
         <Select

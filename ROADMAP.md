@@ -131,3 +131,7 @@ Fixture tests cover the five supported sources, duplicate imports, credit accoun
 ## Windows identity, document removal and navigation in 1.12.0
 
 Checked the GUI host with a cross-compiled Windows executable and a stand-in runtime for argument handling. Setup checks the installed Python runtime, executable name, environment and app imports before updating shortcuts. Verify Task Manager display, tray behavior, sign-in launch, upgrade and fallback on Windows 11. Linux browser and API fixtures cover removal of current and archived documents, preservation of submitted snapshots and other versions, confirmation, stale requests, saved thresholds, and navigation between Settings and the workspace.
+
+## Match review and job expiration in 1.13.0
+
+Fixture tests cover administrative text, preserved eligibility checks, qualification matrix consistency, availability boundaries, missing and returning employer listings, protected records, stale cleanup previews and retention of usage and search progress. Browser checks cover the score breakdown, the US-only filter on older Adzuna imports and expiration controls. Verify native Windows scheduling and future live provider changes. A complete board can temporarily omit a live job, and estimated expiration can miss extensions. Review protected listings and agency instructions directly. Scoring uses text overlap and may understate transferable experience or overstate matches on short descriptions.

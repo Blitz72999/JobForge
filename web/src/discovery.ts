@@ -382,6 +382,7 @@ export function eligible(j: Job) {
     j.federal &&
     j.status === "Discovered" &&
     !j.applied &&
+    !j.expiry?.label.startsWith("Expired") &&
     (!j.deadline || j.deadline.slice(0, 10) >= day(new Date())) &&
     j.report?.score != null
   );

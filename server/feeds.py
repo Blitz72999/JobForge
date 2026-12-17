@@ -148,6 +148,15 @@ def usa_search(url, headers, params, slug):
     return jobs
 
 
+class BoardJobs(list):
+    """Retain the unfiltered ID inventory, even for ads excluded by the IT filter."""
+
+    def __init__(self, jobs, records, complete=True):
+        super().__init__(jobs)
+        self.inventory = {str(r["id"]) for r in records if r.get("id") and r.get("isListed", True)}
+        self.complete = complete and all(r.get("id") for r in records)
+
+
 def fetch(line, keyword=""):
     provider, _, slug = line.strip().partition(" ")
     if not re.fullmatch(r"[\w-]{1,80}", slug):
@@ -179,10 +188,16 @@ def fetch(line, keyword=""):
     res = httpx.get(endpoints[provider], headers=headers, params=params or None, timeout=20)
     res.raise_for_status()
     data = res.json()
-    if provider == "Lever":
-        data = [a for a in data if it_role({"title": a.get("text") or ""})]
     if provider == "SmartRecruiters":
         return smart_pages(endpoints[provider], slug, data)
+    records = data if provider == "Lever" else data["jobs"]
+    if not isinstance(records, list):
+        raise ValueError("Invalid board inventory")
+    total = (
+        len(records) if provider == "Lever" else (data.get("meta") or {}).get("total", len(records))
+    )
+    if provider == "Lever":
+        data = [a for a in data if it_role({"title": a.get("text") or ""})]
     if provider == "Ashby":
         data["jobs"] = [
             a
@@ -191,7 +206,9 @@ def fetch(line, keyword=""):
         ]
     if provider == "Greenhouse":
         data["jobs"] = [a for a in data["jobs"] if it_role({"title": a.get("title") or ""})]
-    return normalize(provider, slug, data)
+    jobs = normalize(provider, slug, data)
+    expected = len(data if provider == "Lever" else data["jobs"])
+    return BoardJobs(jobs, records, len(jobs) == expected and len(records) == total)
 
 
 def normalize(provider, slug, data):
@@ -391,7 +408,14 @@ def smart_pages(url, slug, data):
     )
     if failure:
         raise IncompleteSearch(jobs, failure)
-    return jobs
+    return BoardJobs(
+        jobs,
+        rows,
+        len(seen) == total
+        and data.get("totalFound") is not None
+        and not data.get("offset")
+        and len(jobs) == sum(it_role({"title": a.get("name") or ""}) for a in rows),
+    )
 
 
 def smart_details(slug, jobs, known):

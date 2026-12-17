@@ -73,6 +73,10 @@ function fields(source: string, a: Data): Data {
 }
 export async function pullBoards(existing: Job[]) {
   const postings: Data[] = [];
+  const inventories = new Map<
+    string,
+    { ids: Set<string>; complete: boolean }
+  >();
   const errors: string[] = [];
   const counts = new Map<string, number>();
   const known = new Map(
@@ -104,6 +108,7 @@ export async function pullBoards(existing: Job[]) {
               ? data.content
               : data.jobs;
         if (!Array.isArray(jobs)) throw Error();
+        let complete = true;
         if (source === "SmartRecruiters") {
           let offset = jobs.length;
           const seen = new Set(jobs.map((j: Data) => j.id));
@@ -124,6 +129,7 @@ export async function pullBoards(existing: Job[]) {
               }
               offset += next.content.length;
             } catch {
+              complete = false;
               errors.push(
                 company +
                   " · Incomplete board after " +
@@ -134,6 +140,17 @@ export async function pullBoards(existing: Job[]) {
             }
           }
         }
+        const ids = new Set<string>(
+          jobs
+            .filter((a: Data) => a?.isListed !== false && a?.id)
+            .map((a: Data) => String(a.id)),
+        );
+        complete = complete && jobs.every((a: Data) => !!a?.id);
+        if (source === "SmartRecruiters")
+          complete =
+            complete && !data.offset && ids.size === Number(data.totalFound);
+        if (source === "Greenhouse" && data.meta?.total != null)
+          complete = complete && jobs.length === Number(data.meta.total);
         counts.set(company, 0);
         let skipped = 0;
         const deadline = Date.now() + 35000;
@@ -200,6 +217,7 @@ export async function pullBoards(existing: Job[]) {
               normalize({
                 source,
                 sector: "Private",
+                listingBoard: line,
                 company,
                 title,
                 requisition,
@@ -216,6 +234,7 @@ export async function pullBoards(existing: Job[]) {
             }
           }
         }
+        inventories.set(line, { ids, complete: complete && !skipped });
         if (skipped)
           errors.push(
             company + " · " + skipped + " incomplete postings skipped",
@@ -225,5 +244,5 @@ export async function pullBoards(existing: Job[]) {
       }
     }),
   );
-  return { postings, errors, counts };
+  return { postings, errors, counts, inventories };
 }

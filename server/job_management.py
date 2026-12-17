@@ -187,7 +187,7 @@ def review(db, request):
     return dict(total=total, changed=changed, skipped=skipped, message=message)
 
 
-def reset(db, confirmation=None):
+def removable(db, records):
     linked = set(
         db.scalars(
             select(Record.body["job"].as_integer()).where(Record.kind.in_(("revision", "answer")))
@@ -203,9 +203,7 @@ def reset(db, confirmation=None):
             )
         )
     )
-    remove = []
-    kept = 0
-    for row in rows(db, "job"):
+    for row in records:
         job = row.body
         source = job["source"].split(" · ")[0]
         legacy_import = source in FEEDS and (
@@ -232,9 +230,13 @@ def reset(db, confirmation=None):
                 )
             )
         ):
-            remove.append(row)
-        else:
-            kept += 1
+            yield row
+
+
+def reset(db, confirmation=None):
+    records = list(rows(db, "job"))
+    remove = list(removable(db, records))
+    kept = len(records) - len(remove)
     token = sha256(repr([(r.id, r.stamp) for r in remove]).encode()).hexdigest()
     if confirmation is None:
         return dict(remove=len(remove), kept=kept, token=token)

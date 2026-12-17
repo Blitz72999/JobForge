@@ -4,7 +4,7 @@ from threading import Event, Lock, RLock, Thread
 
 from fastapi import HTTPException
 
-from . import adzuna_fields, desktop, enrichment
+from . import adzuna_fields, desktop, enrichment, expiration
 from .aggregators import (
     SourceError,
     batch_report,
@@ -137,6 +137,8 @@ def discover(
 
 def prepare_if_recommended(db, r, s):
     j = r.body
+    if expiration.availability(j, r.stamp, s)["label"].startswith("Expired"):
+        return
     m = match(j, profile(db), s)
     if m["score"] is not None and m["score"] >= s["threshold"] and m["recommendation"] != "Skip":
         for kind in ("Federal resume" if federal(j) else "Resume", "Cover letter"):
@@ -176,6 +178,7 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
     if not sources and not scheduled:
         return {"count": 0, "errors": ["Enable a source in Job Source Settings."]}
     for line, metered in sources:
+        complete = True
         detail = ""
         plan = None
         expanded = None
@@ -209,6 +212,7 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
             else:
                 jobs = fetch(line, keyword)
         except IncompleteSearch as exc:
+            complete = False
             jobs = exc.jobs
             errors.append(line + " · " + str(exc))
         except SourceError as exc:
@@ -222,6 +226,12 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
                 + (f"HTTP {status}" if status else "check board, network or credentials")
             )
             continue
+        board = line.split()[0] in expiration.BOARDS
+        if board:
+            inventory = getattr(jobs, "inventory", None)
+            if inventory is None:
+                inventory = {job.requisition for job in jobs if job.requisition}
+            complete = complete and getattr(jobs, "complete", True)
         if line.startswith("SmartRecruiters ") and jobs:
             with Session() as db:
                 known = {
@@ -231,12 +241,14 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
                 }
             jobs, missed = smart_details(line.split()[1], jobs, known)
             if missed:
+                complete = False
                 errors.append(
                     f"{line} · {missed} posting details unavailable. Retry on next refresh."
                 )
         before = new
-        eligible = 0
+        eligible = expired = 0
         with mutex, Session.begin() as db:
+            db.connection().exec_driver_sql("BEGIN IMMEDIATE")
             if expanded:
                 expanded.save(db)
             if plan:
@@ -247,14 +259,27 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
                     detail = " · " + plan_hint(line, plan) + detail
                     if plan.get("pending", {}).get("done"):
                         detail += " · US next" if plan["local"] else " · end of results"
-            existing = JobIndex(rows(db, "job")) if jobs else None
+            records = list(rows(db, "job")) if jobs or board else []
+            if board:
+                expiration.observe(records, line, inventory, complete)
+            existing = JobIndex(records) if jobs else None
             for job in jobs:
                 j = job.model_dump()
                 if not it_role(j):
                     continue
+                if (
+                    not board
+                    and s["autoCleanup"]
+                    and expiration.availability(dict(j, sourceFields=job._provided), None, s)["due"]
+                ):
+                    expired += 1
+                    continue
                 eligible += 1
                 r, created = ingest(db, job, existing)
+                if created and board and job.source == line.split()[0]:
+                    r.body = dict(r.body, listingBoard=line, boardSeen=date.today().isoformat())
                 if not created:
+                    expiration.refresh_dates(r, job)
                     if job.source.split(" · ")[0] in enrichment.SOURCES:
                         duplicate_postings.append(j)
                     if job.source == r.body["source"] == "Adzuna":
@@ -288,16 +313,20 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
                         prepare_if_recommended(db, r, s)
         name = line.split()[0] + " " + BOARD_NAMES[line] if line in BOARD_NAMES else line
         added = new - before
+        if expired:
+            detail += f" · {expired} beyond retention skipped"
         reports.append(
             f"{name}{detail} · {eligible} IT jobs found · {added} new · {eligible - added} already imported"
         )
     with mutex, Session.begin() as db:
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
         if any(not name.startswith("USAJOBS ") for name, _ in sources):
             enrichment.enrich(db, duplicate_postings, automatic=True)
             for job_id in pending_adzuna:
                 r = get(db, "job", job_id)
                 if r.body["status"] == "Discovered" and not r.body["drafts"]:
                     prepare_if_recommended(db, r, s)
+        expiration.cleanup(db, {**s, **latest(db, "settings")}, automatic=True)
         for report in reports:
             audit(db, report)
         audit(
@@ -316,9 +345,25 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
     return {"count": new, "errors": errors, "reports": reports}
 
 
+def daily_cleanup():
+    if not search_lock.acquire(blocking=False):
+        return False
+    try:
+        with mutex, Session.begin() as db:
+            db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            expiration.cleanup(db, settings(db), automatic=True)
+        return True
+    finally:
+        search_lock.release()
+
+
 def schedule(stop: Event):
+    last_check = None
     while not stop.wait(30):
         try:
+            today = date.today()
+            if last_check != today and daily_cleanup():
+                last_check = today
             with Session.begin() as db:
                 s = settings(db)
                 if not s["autoFeeds"] or not (

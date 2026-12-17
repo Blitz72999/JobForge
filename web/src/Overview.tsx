@@ -1,3 +1,4 @@
+import { Availability } from "./ExpirationControls";
 import { AdzunaStatus } from "./AdzunaStatus";
 import { ActionsButton } from "./JobTools";
 import { SearchCredits } from "./SearchCredits";
@@ -113,6 +114,7 @@ export function JobList({
               <span>
                 <b>{j.title}</b>
                 <AdzunaStatus job={j} />
+                <Availability job={j} />
                 <small>
                   {j.sample ? "Sample · " : ""}
                   {j.company}

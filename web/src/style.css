@@ -1852,3 +1852,26 @@ button.stat label {
   .matchThreshold label { justify-content: space-between; flex: 1 1 auto }
   .matchThreshold .btn { flex: 1 1 auto }
 }
+
+.listingAvailability, .availabilityDetail { display:flex; align-items:center; flex-wrap:wrap; gap:9px; color:var(--sub); font-size:13px; margin:0 }
+.listingAvailability select { margin:0; width:auto; max-width:100%; padding-block:6px }
+.availabilityDetail { margin:12px 0; line-height:1.5 }
+.availability { display:block; width:fit-content; padding:3px 7px; margin:4px 0; font-size:11px; font-weight:600; line-height:1.4; border-radius:5px; background:color-mix(in srgb,currentColor 11%,transparent); color:var(--mint) }
+.availability.uncertain { color:var(--amber) }
+.availability.closed { color:#ff9399 }
+.light .availability.closed { color:#ab2638 }
+.expirationSettings .inset { margin-top:16px }
+.expirationSettings .toolbar { gap:10px; margin-top:12px }
+.expirationSettings [role="status"] {color:var(--mint)}
+.countryFilter .listingAvailability { min-width:0; max-width:100% }
+.matchInsights summary { font-weight:600; cursor:pointer; color:var(--mint) }
+.matchInsights .between { margin-top:14px; flex-wrap:wrap; gap:10px }
+.matchInsights select { width:auto }
+.insightGrid { display:grid; gap:20px; grid-template-columns:repeat(3,minmax(0,1fr)); margin:16px 0 }
+.insightGrid h3 { margin-bottom:8px }
+.insightRow { display:flex; justify-content:space-between; width:100%; gap:8px; padding:9px 4px; text-align:left; border-top:1px solid var(--line); color:var(--sub); font-size:13px }
+.insightRow span { overflow-wrap:anywhere }
+.insightRow b { white-space:nowrap; color:var(--mint); font-variant-numeric:tabular-nums }
+.insightRow:hover { background:var(--hover); color:var(--text) }
+.verification .warn { white-space:pre-line }
+@media(max-width:900px){.insightGrid { grid-template-columns:1fr }}

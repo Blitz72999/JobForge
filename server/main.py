@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 from sqlalchemy import delete, func, select
 
-from . import ai, desktop, enrichment, expanded, job_management, screening
+from . import ai, desktop, enrichment, expanded, expiration, job_management, screening
 from .aggregators import KEYS, SourceError, plan_hint, private_search, query_plan, usage
 from .aggregators import credentials as read_keys
 from .db import ROOT, Record, Session, add, audit, get, latest, migrate, rows
@@ -182,7 +182,12 @@ def state(db=DB):
     s = settings(db)
     p = latest(db, "profile")
     jobs = [
-        dict(j.public(), report=match(j.body, p, s), federal=federal(j.body))
+        dict(
+            j.public(),
+            report=match(j.body, p, s),
+            federal=federal(j.body),
+            expiry=expiration.availability(j.body, j.stamp, s),
+        )
         for j in rows(db, "job")
     ]
     return dict(
@@ -192,6 +197,7 @@ def state(db=DB):
         settings=s,
         statuses=STATUSES,
         jobs=jobs,
+        jobVersion=job_version(db),
         autofillUpdates=suggested_updates(p),
         profiles=[r.public() for r in rows(db, "profile")],
         files=[r.public() for r in rows(db, "file")],
@@ -349,8 +355,15 @@ def install_model(model: Literal["qwen2.5:7b", "qwen2.5:3b"]):
     return {"model": model}
 
 
+def job_version(db):
+    last = db.scalar(select(func.max(Record.id)).where(Record.kind == "activity"))
+    return f"{date.today()}-{last or 0}"
+
+
 @app.get("/api/latest-job")
-def latest_job(db=DB):
+def latest_job(version: bool = False, db=DB):
+    if version:
+        return job_version(db)
     row = rows(db, "job", 1).first()
     return row.id if row else 0
 
@@ -448,6 +461,11 @@ def review_jobs(request: job_management.Review):
     return maintain(job_management.review, request)
 
 
+@app.post("/api/job-management/cleanup")
+def clean_expired(confirmation: expiration.Cleanup | None = None):
+    return maintain(lambda db: expiration.cleanup(db, settings(db), confirmation))
+
+
 @app.post("/api/job-management/preview")
 def preview_reset():
     return maintain(job_management.reset)
@@ -465,11 +483,14 @@ class Shortlist(Input):
 @app.post("/api/shortlist")
 def shortlist(batch: Shortlist, db=DB):
     count = 0
+    s = settings(db)
     for id in dict.fromkeys(batch.ids):
         row = get(db, "job", id)
         if not federal(row.body) or row.body["applied"] or row.body["status"] != "Discovered":
             continue
-        if row.body.get("deadline") and row.body["deadline"][:10] < date.today().isoformat():
+        if expiration.availability(row.body, row.stamp, s)["label"].startswith("Expired") or (
+            row.body.get("deadline") and row.body["deadline"][:10] < date.today().isoformat()
+        ):
             continue
         change(db, row, saved=True, status="Shortlisted")
         count += 1

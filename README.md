@@ -14,6 +14,21 @@ Start with **Master Resume** to verify your information. The site lets you filte
 - Choose **Private Jobs** for employment type, IT specialty, pay, workplace, experience, location and mileage. Distances are estimates from US ZIP coordinates. Use a ZIP or city and two-letter state. Nationwide remote jobs without a city are excluded from a radius. The first stated minimum years of experience maps to entry below 2, junior from 2, mid-level from 4, senior from 6 and expert from 8. You can correct inferred levels.
 - Pay filters require an overlapping annual range. A $75k minimum may include a posting whose range starts below $75k and ends above it. Unknown fields generally drop out when filtered. Telework N/A includes unlisted values. Filters are independent per menu and persist in the tab until reset.
 
+## Match review and job expiration in 1.13.0
+
+Open **Recommended Jobs → Why are my matches low?** to see scored openings below your saved threshold. Choose Private or Federal to compare them. The analysis follows current filters and excludes completed or archived applications and unscored jobs. Select a row for an example. Each point figure is the average shortfall from 100 across below-threshold jobs, using the weights of the criteria each posting supplies. Skill and review counts count each job once per item. Review checks can change an Apply suggestion to Review. They carry no direct point deduction. A requirement mentioned in a check can also be scored separately. Verify eligibility and clearance yourself.
+
+The US-only filter recognizes imported Adzuna US feed links with a numeric posting ID and a missing country, including city and county labels. It respects explicit country values and manual corrections. This display rule does not change stored locations or infer a state.
+
+JobForge recalculates reports when you load your jobs. Common headings and administrative instructions are excluded from evidence scoring. Duplicate checks and benefits-only eligibility alerts are suppressed. Original posting text remains available. This is a text comparison. It cannot establish equivalence of duties or eligibility. Add only verified skills and relevant examples to your master resume.
+
+**Back up the data folder while JobForge is stopped before upgrading. Automatic cleanup is enabled by default.** In **Settings → Job expiration**, change the time limits, disable automatic removal, hide possibly expired jobs or preview a manual cleanup. Save any changes before previewing. Cleanup permanently removes only untouched imports. Saved jobs, manual entries, edits, notes, application history and linked documents are protected. API usage and search progress are preserved.
+
+- The **Availability** filter normally shows active and possibly expired jobs. Choose Expired to see retained closures. Application Tracker includes retained records.
+- A closing date keeps the posting active through that day. A confirmed closure becomes eligible for cleanup after 30 days. Two complete refreshes of the same employer board without the listing confirm delisting. A returning listing clears the missing status. An incomplete or failed refresh cannot establish absence. Missing search results on USAJOBS, JSearch or Adzuna never prove closure.
+- Without a confirmed date or delisting, the default warning starts on day 31 and estimated removal on day 61. The age uses the posting date or import date and restarts when an employer board confirms the listing. For earlier employer imports the import date counts as a confirmation. A single missed board refresh waits for a second check.
+- Windows checks at startup, daily while running and after searches. The private browser workspace checks when loaded and after feed refreshes. No extra feed requests are made for cleanup.
+
 ## Settings and documents in 1.12.0
 
 Use the **Settings** gear at the top right. The **System** group appears at the top of the sidebar while you’re in Settings or one of its subpages. On a small screen, use the menu button to open the sidebar. You can still reach Settings from the profile or storage indicator.

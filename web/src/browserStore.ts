@@ -1,3 +1,11 @@
+import {
+  defaults,
+  availability,
+  observe,
+  clean,
+  cleanupPlan,
+  validDays,
+} from "./expiration";
 import { manualFields, resetPreview, reviewLocal } from "./jobReview";
 import { type Job, type Data, type State, day } from "./api";
 import { compose, normalize, report, matrix } from "./localMatch";
@@ -27,6 +35,7 @@ async function record(key: string, value?: unknown, clear = false) {
   });
 }
 let current: State;
+let lastCleanup = "";
 const stamp = () => new Date().toISOString();
 async function initial(): Promise<State> {
   const response = await fetch("/workspace.json");
@@ -48,6 +57,7 @@ async function loadWorkspace(): Promise<State> {
     );
     await record("state", data);
   }
+  data.settings = { ...defaults, ...data.settings };
   return data;
 }
 export async function localRequest(
@@ -58,13 +68,31 @@ export async function localRequest(
   if (path === "progress") return { active: false };
   if (path === "state") {
     current = await loadWorkspace();
+    const today = day(new Date());
+    if (current.settings.autoCleanup && today !== lastCleanup) {
+      const result = clean(current);
+      if (result.removed) {
+        current.activity.unshift({
+          message: result.message,
+          stamp: stamp(),
+          id: String(Date.now()),
+        });
+        await record("state", current);
+      }
+      lastCleanup = today;
+    }
     // Refresh legacy reports in memory until the next workspace save.
-    if (current.jobs.some((j) => j.report && !j.report.proseVersion)) {
+    if (current.jobs.some((j) => j.report && j.report.proseVersion !== 2)) {
       for (const j of current.jobs)
         j.report = report(j, current.profiles[0], current.settings);
     }
     const { revisions, ...view } = current;
-    return structuredClone(view);
+    const output = structuredClone(view);
+    output.jobVersion = today;
+    output.jobs.forEach(
+      (j) => (j.expiry = availability(j, output.settings, today)),
+    );
+    return output;
   }
   if (path === "documents" && method !== "DELETE")
     return (current.revisions ?? []).map(({ text, ...info }) => info);
@@ -158,6 +186,16 @@ export async function localRequest(
       body.kind + (body.revision ? " version removed" : " draft removed"),
     ]);
   }
+  if (kind === "job-management" && n === "cleanup") {
+    if (!body) {
+      const { remove, protected: kept, token } = cleanupPlan(state);
+      return { remove, protected: kept, token };
+    }
+    if (body.confirm !== "CLEAN" || typeof body.token !== "string")
+      throw Error("Preview cleanup first.");
+    const result = clean(state, body.token);
+    return write(result, [result.message]);
+  }
   if (kind === "job-management") {
     if (n === "review" && ["all", "missing"].includes(body.mode)) {
       const all = body.mode === "all";
@@ -233,6 +271,8 @@ export async function localRequest(
   }
   if (kind === "settings") {
     if (
+      !validDays(body.possibleDays) ||
+      !validDays(body.retentionDays) ||
       body.threshold < 0 ||
       body.threshold > 100 ||
       body.minimum < 0 ||
@@ -251,7 +291,11 @@ export async function localRequest(
   if (kind === "shortlist") {
     let count = 0;
     for (const j of state.jobs)
-      if (body.ids.includes(j.id) && eligible(j)) {
+      if (
+        body.ids.includes(j.id) &&
+        eligible(j) &&
+        !availability(j, state.settings).label.startsWith("Expired")
+      ) {
         status(j, "Shortlisted");
         j.saved = true;
         count++;
@@ -305,12 +349,15 @@ export async function localRequest(
         count++;
         added.set(row.company, (added.get(row.company) || 0) + 1);
       }
+    observe(state.jobs, feeds.inventories);
+    const cleanup = state.settings.autoCleanup ? clean(state) : undefined;
     const reports = Array.from(feeds.counts, ([company, total]) => {
       const n = added.get(company) || 0;
       return `${company} · ${total} IT jobs found · ${n} new · ${total - n} already imported`;
     });
     return write({ count, errors: feeds.errors, reports }, [
       ...feeds.errors,
+      ...(cleanup?.removed ? [cleanup.message] : []),
       `Manual search · ${count} new jobs, ${feeds.errors.length} feed errors`,
       ...reports,
     ]);

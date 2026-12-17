@@ -18,6 +18,7 @@ export type Job = Data & {
   report: Data | null;
 };
 export interface State {
+  jobVersion?: string;
   jobs: Job[];
   revisions?: Data[];
   settings: Data;

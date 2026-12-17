@@ -1,3 +1,4 @@
+import { Availability } from "./ExpirationControls";
 import { AdzunaStatus } from "./AdzunaStatus";
 import { ActionsButton } from "./JobTools";
 import { SearchCredits } from "./SearchCredits";
@@ -695,6 +696,7 @@ export function SearchPortal({
               <span>
                 <b>{j.title}</b>
                 <AdzunaStatus job={j} />
+                <Availability job={j} />
                 {j.source !== "Adzuna" && <small>{j.source}</small>}
                 {j.sample && <span className="sampleLabel">Sample</span>}
                 <small>
