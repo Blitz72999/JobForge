@@ -1,3 +1,5 @@
+# Uses skills.json to recognize names and aliases on both sides of a match. Separate coverage
+# rules describe what a verified product demonstrates.
 """Shared IT vocabulary with spelling and product aliases; extraction is review-only."""
 
 import json
@@ -18,10 +20,13 @@ def canonical(s):
     return ALIASES.get(s.casefold(), s)
 
 
+# Search free text for catalog terms. The longer alternatives run first to avoid consuming just
+# part of a product name.
 def detect(text):
     return list(dict.fromkeys(canonical(m.group()) for m in PATTERN.finditer(text)))
 
 
+# Normalize an explicit list without splitting ordinary phrases into isolated words.
 def listed(text):
     return list(
         dict.fromkeys(canonical(x.strip()) for x in re.split(r"[,;\n•|]", text) if x.strip())
@@ -32,6 +37,8 @@ def listed(text):
 COVERAGE = json.loads(Path(__file__).with_name("skill_coverage.json").read_text())
 
 
+# Expand verified skills in one direction. OpenVPN can support VPN, but knowing VPN does not
+# establish OpenVPN experience.
 def matching_skills(text):
     keys = {k.casefold() for k in listed(text)}
     return keys | {COVERAGE[k].casefold() for k in keys if k in COVERAGE}

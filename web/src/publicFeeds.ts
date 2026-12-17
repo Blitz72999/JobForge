@@ -1,3 +1,5 @@
+// Read browser-accessible employer boards, then convert different provider fields to the job
+// shape expected by browserStore.
 import { type Job } from "./api";
 import { normalize } from "./localMatch";
 import { categories } from "./discovery";
@@ -71,6 +73,7 @@ function fields(source: string, a: Data): Data {
     description: plain(a.content || ""),
   };
 }
+// Collect selected boards while retaining results and errors per source.
 export async function pullBoards(existing: Job[]) {
   const postings: Data[] = [];
   const inventories = new Map<

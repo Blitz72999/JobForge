@@ -1,8 +1,11 @@
+// Coordinate one-time actions from the toolbar. Tab messages go to content.js while workspace
+// requests go to the paired desktop API.
 const $ = (id) => document.getElementById(id);
 const statusMsg = (t) => ($("status").textContent = t);
 let tab;
 const send = (type, entries) =>
   browser.tabs.sendMessage(tab.id, { type, entries });
+// Send extension requests to the local server with the stored pairing credentials.
 async function api(path, data) {
   const { token } = await browser.storage.local.get("token");
   if (!token) throw Error("Pair with JobForge first.");
@@ -55,6 +58,7 @@ function button(text, action) {
   b.onclick = wrap(action);
   $("list").append(b);
 }
+// Ask the active tab for posting details and prepare them for user review.
 async function capture() {
   try {
     return await send("posting");
@@ -83,6 +87,7 @@ $("quick").onclick = wrap(async () => {
   await openPosting(j);
 });
 $("import").onclick = wrap(async () => review(await capture()));
+// Turn the field scan into choices that the user can check before filling the page.
 function review(j) {
   $("list").replaceChildren();
   for (const field of [

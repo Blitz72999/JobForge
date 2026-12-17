@@ -1,3 +1,5 @@
+# Check the startup dependency fingerprint. Unchanged installs can skip work and failed
+# upgrades must remain retryable.
 """Exercise the bootstrap before the app's Python dependencies are available."""
 
 import os

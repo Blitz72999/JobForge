@@ -1,3 +1,5 @@
+# Use provider fixtures to check request construction, schedule limits, paused sources and
+# error reporting.
 from datetime import date, timedelta
 from types import SimpleNamespace
 

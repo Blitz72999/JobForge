@@ -1,3 +1,5 @@
+# Check the Firefox assistant's mapping decisions, history row choices and sidebar behavior
+# using controlled inputs.
 """Simulated employer pages and a Firefox API harness. Never visit a live application."""
 
 import os

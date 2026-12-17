@@ -1,3 +1,5 @@
+// Re-evaluate imported jobs in browser storage. Distinguish manual edits from inferred values
+// when refreshing missing or existing fields.
 import { type Job, type Data, type State } from "./api";
 import { suggestFields } from "./suggestFields";
 import { normalize } from "./localMatch";
@@ -62,6 +64,8 @@ export function suggestions(job: Job, all: boolean) {
   return result;
 }
 
+// Generate a preview of affected fields and apply the requested level of review to local
+// records.
 export function reviewLocal(j: Job, all: boolean) {
   const edits = manualFields(j);
   const locked = j.sourceFields ?? [
@@ -90,6 +94,7 @@ export function reviewLocal(j: Job, all: boolean) {
   return true;
 }
 
+// Count what a reset would affect before the user commits to it.
 export function resetPreview(state: State) {
   const linked = new Set(
     [...state.answers, ...(state.revisions || [])].map((r) => r.job),

@@ -1,3 +1,5 @@
+# Release-time conversion of upstream geographic and embedding data. Runtime search and ranking
+# read the resulting assets locally.
 """Build offline ZIP centroids and local int8 Model2Vec assets from upstream data."""
 
 import hashlib

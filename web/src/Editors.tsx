@@ -1,3 +1,5 @@
+// Forms for profile, job, document and settings changes. Most mutations pass a request to App's
+// run helper, which refreshes the shared state after success.
 import { SkillReview, reviewSource } from "./SkillReview";
 import { skillSuggestions } from "./skillSuggestions";
 import { Availability, ExpirationControls } from "./ExpirationControls";
@@ -48,6 +50,8 @@ type Context = {
   open: (id: number) => void;
 };
 type Form = { v: Data; set: (x: Data) => void };
+// Build a controlled group of inputs from field descriptors so the parent can save the
+// resulting draft together.
 function Fields({ v, set, fields }: { fields: string } & Form) {
   return (
     <div className="fields">
@@ -186,6 +190,8 @@ function clean(obj: Data = {}) {
   const { id, stamp, verified, ...rest } = obj;
   return rest;
 }
+// An upload starts an editable draft. Accepted suggestions change this draft until the user
+// verifies and saves a new profile version.
 export function Profile({ state, run, job, open }: Context & { job?: Job }) {
   const [v, set] = useState<Data>(
     hosted && state.demo
@@ -543,6 +549,8 @@ export function Profile({ state, run, job, open }: Context & { job?: Job }) {
     </div>
   );
 }
+// Group the generated materials and outstanding checks for a single application before the user
+// exports anything.
 function PackageReview({
   job,
   profile,
@@ -650,6 +658,8 @@ function PackageReview({
   );
 }
 
+// Show gaps from the qualification report alongside the selected job so users can check the
+// underlying wording.
 function MissingEvidence({ items }: { items: string[] }) {
   const groups = new Map<string, string[]>();
   for (const item of items) {
@@ -675,6 +685,8 @@ function MissingEvidence({ items }: { items: string[] }) {
   );
 }
 
+// Let users supply the full posting when the feed only provided an excerpt. Re-evaluation then
+// has more text to work from.
 function AdzunaDescription({
   job,
   run,
@@ -763,6 +775,8 @@ function AdzunaDescription({
   );
 }
 
+// Seed the editor from the saved job and inferred fields. Keep the original separate for
+// comparison when saving.
 function jobFieldsForEdit(j: Job) {
   return Object.fromEntries(
     (jobFields + "|" + extras)
@@ -772,6 +786,7 @@ function jobFieldsForEdit(j: Job) {
   );
 }
 
+// Bring the listing, match explanation and actions together for the job selected in App.
 export function JobDetails({ job: j, state, go, run }: Context & { job: Job }) {
   const [v, set] = useState<Data>({
     status: j.status,
@@ -1177,6 +1192,7 @@ function comparison(original: string, text: string, side: boolean) {
     ),
   );
 }
+// Keep proposed rewrites available for individual review before they become part of the draft.
 function BulletReview({
   suggestions,
   text,
@@ -1241,6 +1257,8 @@ function BulletReview({
   );
 }
 
+// Generate or reopen materials for the selected posting. Document history lets users revisit a
+// particular version.
 export function Studio({
   job: j,
   initialKind,
@@ -1607,6 +1625,8 @@ function blankQuestion(): Data {
     selected: false,
   };
 }
+// Keep application questions editable. Generated answers still require the applicant to review
+// the content.
 export function Answers({ state, run, job }: Context & { job?: Job }) {
   const [target, T] = useState<number | null>(job?.id ?? null);
   const [rows, R] = useState<Data[]>([blankQuestion()]);
@@ -1860,6 +1880,8 @@ function validLimit(n: unknown) {
   return typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
 }
 
+// Translate a plan button into editable usage limits. The provider actually enforces its own
+// subscription.
 function JSearchLimits({ v, set }: Form) {
   type Mode = keyof typeof jsearchPresets | "Custom";
   const [mode, select] = useState<Mode>(
@@ -1979,6 +2001,8 @@ const adzunaFields = [
 function validAdzuna(v: Data) {
   return adzunaFields.every(([key]) => validLimit(v[key]));
 }
+// Validate the related Adzuna usage windows together before passing the settings back to the
+// form.
 function AdzunaLimits({ v, set }: Form) {
   const mode = v.AdzunaPlan;
   const editable = mode === "Custom" || mode === "Pro";
@@ -2086,6 +2110,7 @@ function AdzunaLimits({ v, set }: Form) {
   );
 }
 
+// Show provider-specific controls while sharing the credential and search configuration flow.
 function SearchProvider({
   name,
   v,
@@ -2401,6 +2426,8 @@ type HistoryPage = {
   page: number;
   through?: number;
 };
+// Fetch history in pages so older runs remain reachable without loading them into every
+// dashboard snapshot.
 function ActivityLogs({ history }: { history: Data[] }) {
   const [query, setQuery] = useState<{
     page: number;
@@ -2534,6 +2561,8 @@ function ActivityLogs({ history }: { history: Data[] }) {
   );
 }
 
+// Assemble configuration panels and route submitted changes to the appropriate settings or
+// provider endpoint.
 export function Settings({ state, run, page, go }: Context & { page: string }) {
   const [startupPending, changeStartup] = useState<boolean>();
   const [v, set] = useState(state.settings),

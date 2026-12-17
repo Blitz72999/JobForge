@@ -1,3 +1,5 @@
+// React starts here. App owns the current page, selected record and shared workspace. Follow
+// the context object into each screen to see which actions it can request.
 import { needsClearance } from "./clearance";
 import { MatchInsights } from "./MatchInsights";
 import { listingVisible } from "./expiration";
@@ -230,10 +232,14 @@ function App() {
     [sort, S] = useState("Best match"),
     [saved, V] = useState(false),
     [limit, I] = useState(25);
+  // Read one consistent snapshot after each change. Suggested values fill display gaps while
+  // saved corrections take precedence.
   const refresh = async () => {
     const incoming: State = await request("state");
     set({ ...incoming, jobs: incoming.jobs.map(suggestFields) });
   };
+  // Wrap screen actions in shared busy, success and error handling. Read-only actions can opt
+  // out of reloading the workspace.
   const run: Run = async (fn, msg, reload = true) => {
     B("Working…");
     E("");
@@ -291,6 +297,7 @@ function App() {
     const t = setTimeout(() => N(""), 3600);
     return () => clearTimeout(t);
   }, [note]);
+  // Move between screens while keeping the selected job available for tailoring.
   function go(to: string, job?: number, kind?: string) {
     showAvailability("default");
     pageSet(to === "Interviews" ? "Application Tracker" : to);
@@ -306,6 +313,8 @@ function App() {
     if (job) remember(job);
     window.scrollTo(0, 0);
   }
+  // Dialogs need their own job selection so opening details from a list does not lose the page
+  // underneath.
   function open(n: number, actions = false) {
     showJob(n);
     remember(n);
@@ -391,6 +400,8 @@ function App() {
     "Federal Jobs",
     "Private Jobs",
   ].includes(page);
+  // Apply discovery preferences before the page-specific search. The tracker must still show
+  // applications that fall outside the current search.
   const inCountry = discoveryPage && usOnly ? jobs.filter(usListing) : jobs;
   const available = discoveryPage
     ? inCountry.filter((j) =>
@@ -408,6 +419,8 @@ function App() {
       .join(" ")
       .toLowerCase()
       .includes(q.toLowerCase());
+  // Narrow the list for the current page. The recommendation threshold affects which jobs
+  // appear here without rewriting their scores.
   const candidates = (
     page === "Application Queue"
       ? queue

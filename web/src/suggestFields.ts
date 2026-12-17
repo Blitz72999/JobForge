@@ -1,3 +1,5 @@
+// Infer missing listing details from the title and description for consistent filters and
+// editing.
 import type { Job, Data } from "./api";
 import { categories, experienceEstimate, specialties } from "./discovery";
 
@@ -104,6 +106,7 @@ function telework(j: Job, text: string) {
 }
 
 // Derive display values for old and new jobs without rewriting the source or a user's corrections.
+// Combine field-specific rules in one pass. Preserve existing values when filling in the gaps.
 export function suggestFields(raw: Job): Job {
   const text = [
     raw.source === "Adzuna" ? raw.title : "",

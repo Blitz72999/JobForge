@@ -1,3 +1,5 @@
+# Generate application materials from fixture evidence and check how federal documents and
+# letters handle sparse profiles.
 from io import BytesIO
 
 import pytest

@@ -1,3 +1,5 @@
+// Review local model suggestions against the resume passages returned with them. The parent
+// Profile form owns the unsaved skills.
 import { useState } from "react";
 import { request, type Data } from "./api";
 import { matchingSkills } from "./localMatch";
@@ -9,6 +11,8 @@ type Finding = {
 };
 type Result = { suggestions: Finding[]; reviewed: number; total: number };
 
+// Build the review input from the current form so edits made since the last save can be
+// considered.
 export function reviewSource(p: Data) {
   return {
     experience: p.experience,
@@ -44,6 +48,8 @@ export function SkillReview({
         suggestions: result.suggestions.filter((x) => x.skill !== skill),
       });
   }
+  // Request evidence-backed suggestions and keep the response available for individual
+  // decisions.
   async function review() {
     wait(true);
     fail("");

@@ -1,0 +1,95 @@
+# How JobForge works
+
+Start with a task below. Each step names the file and function to look for. Follow the steps in order, or open WORKFLOW.html from your checkout for a searchable file index, callers and API routes.
+
+On Windows, the screen sends a request to Python on your computer. Python reads or updates SQLite and returns the result. A GET reads data, a POST asks for an action and a DELETE removes something. In a path like /api/jobs/{id}/prepare, {id} identifies the selected job.
+
+## Start and stop JobForge
+
+1. [START_JOBFORGE.bat](START_JOBFORGE.bat) checks the saved host choice. If setup is incomplete it runs [SETUP_JOBFORGE.ps1](SETUP_JOBFORGE.ps1).
+2. [server/dependencies.py](server/dependencies.py) `sync` checks the Python installation against requirements.txt. [server/windows_host.py](server/windows_host.py) `build` compiles [server/JobForge.cs](server/JobForge.cs) for the named Windows process. The fallback is pythonw.exe.
+3. [server/launch.py](server/launch.py) `main` claims the workspace, checks dependencies on normal starts and runs [server/local_setup.py](server/local_setup.py) `main` for local writing when applicable. It starts the web server on 127.0.0.1 port 3000.
+4. [server/main.py](server/main.py) `lifespan` calls [server/db.py](server/db.py) `migrate` and [server/workflow.py](server/workflow.py) `start_scheduler`. Closing a browser tab can leave this process running.
+5. [server/main.py](server/main.py) `stop_desktop` handles the in-app stop request. [STOP_JOBFORGE.bat](STOP_JOBFORGE.bat) offers another way to signal the launcher.
+
+## Open the dashboard
+
+1. [web/index.html](web/index.html) loads [web/src/main.tsx](web/src/main.tsx) `App`. Its `refresh` function asks [web/src/api.ts](web/src/api.ts) `request` for GET /api/state.
+2. [server/main.py](server/main.py) `state` uses [server/db.py](server/db.py) `rows` and `latest` to read jobs, settings and the latest profile. Each job gets a match report and availability label.
+3. [web/src/suggestFields.ts](web/src/suggestFields.ts) `suggestFields` fills gaps for display. [web/src/Overview.tsx](web/src/Overview.tsx) `Overview` turns the snapshot into lists, charts and application stages.
+4. [web/src/Editors.tsx](web/src/Editors.tsx) `ActivityLogs` separately requests GET /api/activity. [server/main.py](server/main.py) `activity` returns just the requested page.
+
+## Upload a resume and verify skills
+
+1. [web/src/Editors.tsx](web/src/Editors.tsx) `Profile` sends the file to POST /api/import. [server/main.py](server/main.py) `upload` stores the original separately from the editable draft.
+2. [server/profile.py](server/profile.py) `parse_resume` reads the text. `structured` turns employment and education sections into editable rows. Check the rows before saving.
+3. [web/src/skillSuggestions.ts](web/src/skillSuggestions.ts) `skillSuggestions` uses known patterns. For a local AI review, [web/src/SkillReview.tsx](web/src/SkillReview.tsx) `review` sends the draft to POST /api/profile/skill-review.
+4. [server/main.py](server/main.py) `review_skills` calls [server/skill_review.py](server/skill_review.py) `suggest`. It numbers passages, runs `analyze` through the local worker and checks returned evidence references.
+5. Accepting a skill changes the draft. Save a verified version to call [server/main.py](server/main.py) `verify` via POST /api/profile. [server/db.py](server/db.py) `add` stores the version. Refresh then recalculates matches.
+
+## Set up sources and start a search
+
+1. [web/src/Editors.tsx](web/src/Editors.tsx) `Settings` sends preferences to [server/main.py](server/main.py) `configure`. The separate `credentials` and `save_provider` handlers use the system keyring for secrets.
+2. [web/src/LocationPreference.tsx](web/src/LocationPreference.tsx) `save` records a preferred state. [web/src/SearchPortal.tsx](web/src/SearchPortal.tsx) `source` sends the search scope to POST /api/search.
+3. [server/main.py](server/main.py) `search` calls [server/workflow.py](server/workflow.py) `discover`. Automatic runs enter through `schedule` while the server is running. Both reach `_discover`.
+4. [server/feeds.py](server/feeds.py) `fetch` dispatches employer boards and USAJOBS. `usa_search` uses `usa_pages` for federal results. `normalize` translates provider fields into JobForge records.
+5. To narrow existing results, [web/src/discovery.ts](web/src/discovery.ts) `searchJobs` compares filters locally. Changing these filters costs no search credits.
+
+## Follow JSearch and Adzuna credits
+
+1. [web/src/Editors.tsx](web/src/Editors.tsx) `JSearchLimits` and `AdzunaLimits` set local budgets. [web/src/SearchCredits.tsx](web/src/SearchCredits.tsx) displays usage. The provider controls the actual subscription.
+2. [server/workflow.py](server/workflow.py) `_discover` chooses the search strategy. [server/aggregators.py](server/aggregators.py) `query_plan` finds the saved position for standard searches. `private_search` continues pages or `recent_first` checks fresh results alongside history.
+3. For expanded searches, [server/expanded.py](server/expanded.py) `ExpandedSearch.run` distributes the budget. `consume` advances a search within its allocation.
+4. [server/aggregators.py](server/aggregators.py) `reserve` accounts for usage, `private_page` requests provider data and `convert` translates each posting. `save_progress` or the expanded plan's save method records where to resume.
+5. Page contents can shift as new jobs arrive. A recent pass can revisit a posting. The import step checks for duplicates before creating another job.
+
+## Import, enrich and re-evaluate jobs
+
+1. [server/workflow.py](server/workflow.py) `_discover` checks [server/jobs.py](server/jobs.py) `it_role`. `ingest` uses `JobIndex` to find existing jobs. Manual imports reach the same storage logic through [server/main.py](server/main.py) `create`.
+2. [server/adzuna_fields.py](server/adzuna_fields.py) `backfill` repairs fields on repeat imports. [server/enrichment.py](server/enrichment.py) `enrich` looks for a fuller local copy without spending JSearch credits.
+3. [server/workflow.py](server/workflow.py) `_discover` records source summaries and calls [server/desktop.py](server/desktop.py) `notify_jobs` with private and federal counts when appropriate.
+4. [web/src/JobManagement.tsx](web/src/JobManagement.tsx) `perform` requests a preview or a confirmed action. POST /api/job-management/review leads to [server/job_management.py](server/job_management.py) `review` for stored jobs.
+
+## Understand a match percentage
+
+1. [server/jobs.py](server/jobs.py) `match` compares job skills with [server/skills.py](server/skills.py) `matching_skills` from the saved skills field. Other requirements use broader resume evidence.
+2. [server/qualifications.py](server/qualifications.py) `required_rows` groups requirements. `scored_requirement` decides what counts, while `verification_flags` collects items for applicant review.
+3. [server/jobs.py](server/jobs.py) `match` weights categories with available scores, including pay and location when known. A confirmation flag can change the recommendation without subtracting percentage points.
+4. [web/src/Editors.tsx](web/src/Editors.tsx) `JobDetails` displays the report. For federal jobs [server/main.py](server/main.py) `federal_review` calls [server/federal.py](server/federal.py) `matrix` to show evidence by requirement.
+5. [web/src/main.tsx](web/src/main.tsx) `App` applies visibility preferences. [web/src/api.ts](web/src/api.ts) `recommended` checks the threshold. [web/src/MatchInsights.tsx](web/src/MatchInsights.tsx) `summarize` counts recurring gaps.
+
+## Tailor a resume and cover letter
+
+1. [web/src/JobTools.tsx](web/src/JobTools.tsx) `JobSelect` identifies the posting. `prepare` requests POST /api/jobs/{id}/prepare. [server/main.py](server/main.py) `prepare` checks the verified profile and prepares the requested package.
+2. For a single document, [web/src/Editors.tsx](web/src/Editors.tsx) `Studio` uses the generate route. [server/main.py](server/main.py) `draft` calls [server/workflow.py](server/workflow.py) `generate`.
+3. Both paths use [server/materials.py](server/materials.py) `compose`. Its `ordered` helper uses [server/ai.py](server/ai.py) `rank` and [server/semantic.py](server/semantic.py) `encode` to prioritize relevant resume passages. Model2Vec compares text.
+4. When enabled, [server/writer.py](server/writer.py) `write` requests local model prose and checks it. [server/tailoring.py](server/tailoring.py) `suggest` proposes bullet edits. [server/letter.py](server/letter.py) `letter` supplies a template-based letter path.
+5. [server/workflow.py](server/workflow.py) `save_draft` records the result against the job. Review it in [web/src/Editors.tsx](web/src/Editors.tsx) `PackageReview` before using it.
+
+## Edit, export and track an application
+
+1. [server/main.py](server/main.py) `revise` handles saved edits. [web/src/JobTools.tsx](web/src/JobTools.tsx) `DocumentHistory` browses revisions and requests removal of a selected draft.
+2. [server/main.py](server/main.py) `output` handles GET /api/jobs/{id}/export. [server/export.py](server/export.py) `export` chooses the format. Master-style resumes use [server/master.py](server/master.py) `render`.
+3. [web/src/MasterPreview.tsx](web/src/MasterPreview.tsx) uses [web/src/masterLayout.ts](web/src/masterLayout.ts) `masterLayout` for the preview. Both layout implementations read [server/resume_style.json](server/resume_style.json).
+4. [server/main.py](server/main.py) `edit` sends application changes to [server/workflow.py](server/workflow.py) `change`. Marking a job applied records the status locally. You submit the actual application yourself.
+
+## Review answers and use Firefox
+
+1. [web/src/Editors.tsx](web/src/Editors.tsx) `Answers` sends questions to POST /api/screen. [server/main.py](server/main.py) `screen` uses [server/screening.py](server/screening.py) `draft`. The review route handles user decisions.
+2. [extension/manifest.json](extension/manifest.json) registers the popup and sidebar. [server/main.py](server/main.py) `pair` connects the assistant to the desktop. The assistant uses authenticated /api/ext/ routes.
+3. [extension/popup.js](extension/popup.js) `capture` asks [extension/content.js](extension/content.js) `pageInfo` for the posting. [extension/sidebar.js](extension/sidebar.js) `watch` tracks changes during multi-step forms.
+4. [extension/content.js](extension/content.js) `scan` identifies controls. [extension/mapping.js](extension/mapping.js) `suggest` proposes profile values. Review them before `apply` fills the approved controls. Sensitive decisions and submission stay with you.
+
+## Handle closed jobs and protect records
+
+1. [server/expiration.py](server/expiration.py) `observe` uses complete board snapshots to track disappearances. A missing result on a paginated search alone cannot prove a closure.
+2. [server/expiration.py](server/expiration.py) `availability` evaluates dates and observations. [web/src/PostingAge.tsx](web/src/PostingAge.tsx) `oldPostingAge` separately drives the one-week indicator.
+3. [web/src/ExpirationControls.tsx](web/src/ExpirationControls.tsx) `clean` previews cleanup. [server/expiration.py](server/expiration.py) `cleanup` checks eligibility and [server/job_management.py](server/job_management.py) `removable` protects work.
+4. [server/paths.py](server/paths.py) sets the default data directory. [server/db.py](server/db.py) stores jobs, profiles, originals and other records by kind in data/jobforge.db. Stop JobForge before copying the data folder for a backup.
+
+## Follow the standalone browser version
+
+1. [web/src/api.ts](web/src/api.ts) `request` checks the build mode. The standalone site calls [web/src/browserStore.ts](web/src/browserStore.ts) `localRequest` instead of sending a request to Windows.
+2. [web/src/browserStore.ts](web/src/browserStore.ts) `loadWorkspace` initializes browser data. `record` uses IndexedDB in that browser. This storage is independent of the desktop database.
+3. [web/src/publicFeeds.ts](web/src/publicFeeds.ts) `pullBoards` reads browser-accessible sources. [web/src/localMatch.ts](web/src/localMatch.ts) `report` and `compose` handle local scoring and drafting.
+4. [web/src/browserFiles.ts](web/src/browserFiles.ts) `readResume` and `exportDraft` handle files locally. Desktop features such as the tray, system keyring and background scheduler belong to the Windows process.

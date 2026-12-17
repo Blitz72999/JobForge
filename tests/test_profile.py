@@ -1,3 +1,5 @@
+# Check resume import and saved versions with troublesome text extraction cases such as page
+# headers and wrapped bullets.
 from server.db import Session, add, migrate, rows
 from server.profile import parse_resume
 

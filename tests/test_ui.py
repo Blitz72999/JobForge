@@ -1,3 +1,5 @@
+# Drive the desktop web interface against a test server. These scenarios cover the interactions
+# between screens, API routes and persisted state.
 """Headless end-to-end workflow using a disposable database and a fixture job."""
 
 import os
@@ -274,6 +276,7 @@ def test_review_screening_batch(url):
         browser.close()
 
 
+# Generate enough history to cross a page boundary and verify older entries remain accessible.
 def test_activity_pages(url):
     with sync_playwright() as p:
         b = p.chromium.launch(executable_path=shutil.which("chromium"))
@@ -460,6 +463,8 @@ def test_free_and_custom_jsearch_budgets(url):
         b.close()
 
 
+# Follow the selected job between screens and check which saved document is affected by history
+# actions.
 def test_job_picker_and_document_history(url):
     with sync_playwright() as p:
         b = p.chromium.launch(executable_path=shutil.which("chromium"))
@@ -789,6 +794,8 @@ def test_job_management_and_posting_age(url):
         b.close()
 
 
+# Check the rendered evidence list for fragments that would make a qualification hard to
+# interpret.
 def test_federal_experience_and_missing_evidence(url):
     with sync_playwright() as p:
         b = p.chromium.launch(executable_path=shutil.which("chromium"))

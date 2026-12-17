@@ -1,3 +1,5 @@
+# Set up an isolated workspace before tests import the server. Database changes must stay
+# separate from the user's real records.
 import os
 import tempfile
 

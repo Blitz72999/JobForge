@@ -1,3 +1,5 @@
+# Verify the desktop receives one summary per import and respects category preferences even if
+# settings change during the run.
 """Search summaries use an in-process stand-in for the Windows notification area."""
 
 from unittest.mock import Mock

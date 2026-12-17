@@ -1,3 +1,5 @@
+# Implements local Model2Vec similarity for evidence ordering. The separate percentage
+# calculation lives in jobs.match.
 """CPU-only inference with local Model2Vec weights. No resume text is cached."""
 
 import functools
@@ -9,6 +11,8 @@ import unicodedata
 from pathlib import Path
 
 
+# Load the vocabulary and binary table once. The same files are bundled for the standalone
+# browser encoder.
 @functools.lru_cache(1)
 def resources():
     folder = Path(__file__).resolve().parents[1] / "web/public/semantic"
@@ -16,6 +20,8 @@ def resources():
     return {word: i for i, word in enumerate(words)}, (folder / "weights.bin").read_bytes()
 
 
+# Look up word pieces and accumulate their scaled 64-dimensional vectors. Normalize the sum so
+# the dot product compares direction.
 def encode(text):
     vocab, weights = resources()
     vector = [0.0] * 64

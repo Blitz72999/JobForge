@@ -1,3 +1,5 @@
+# Use controlled dates and board snapshots to check disappearance, return, expiration and
+# protection during cleanup.
 from datetime import date, timedelta
 
 import pytest

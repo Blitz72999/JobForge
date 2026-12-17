@@ -1,3 +1,5 @@
+# Produces downloadable bytes from a saved draft. Master resumes use master.py while other
+# formats share the page calculations here.
 from io import BytesIO
 from pathlib import Path
 
@@ -26,6 +28,8 @@ if fontpath:
     FONT = "Body"
 
 
+# Wrap lines to the printable width and count page breaks before writing the export. A long
+# unbreakable word needs user correction.
 def layout(text):
     result = [[]]
     height = 0
@@ -45,6 +49,8 @@ def layout(text):
     return result
 
 
+# Route by template and output format. Enforce the page limit before emitting a partial
+# document.
 def export(d, fmt):
     if d["template"] == "Master" and d["kind"] != "Cover letter":
         from .master import render

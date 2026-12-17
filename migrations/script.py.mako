@@ -1,3 +1,5 @@
+## Alembic uses this template for new revision modules. Each generated file records its parent
+## and forward and reverse operations.
 """${message}
 
 Revision ID: ${up_revision}

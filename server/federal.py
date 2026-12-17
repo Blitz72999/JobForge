@@ -1,8 +1,12 @@
+# Builds the federal evidence matrix displayed in JobDetails. A strong wording match still
+# requires human review of duration and grade.
 from .jobs import overlap
 from .materials import lines
 from .qualifications import identity, required_rows, scored_requirement
 
 
+# For each scored requirement choose the strongest individual work example. This is more
+# specific than the whole-profile score in jobs.py.
 def matrix(j, p):
     history = lines(p.get("experience", "") + "\n" + p.get("federal", ""))
     result = []

@@ -1,3 +1,5 @@
+// Interpret state names and abbreviations for domestic filtering and preferred-state matching
+// across inconsistent location strings.
 import stateNames from "../../server/states.json";
 export const stateOptions: Record<string, string> = stateNames;
 const states = new Set(

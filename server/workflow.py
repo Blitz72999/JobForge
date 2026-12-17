@@ -1,3 +1,5 @@
+# Coordinates imports, draft creation and application state changes. Manual searches enter
+# through main.search and background work enters through schedule.
 import time
 from datetime import date
 from threading import Event, Lock, RLock, Thread
@@ -33,6 +35,8 @@ from .materials import Options, compose
 mutex = RLock()
 
 
+# Overlay stored choices on current defaults so existing installations can gain new fields
+# without losing their settings.
 def settings(db):
     saved = latest(db, "settings")
     defaults = Settings().model_dump()
@@ -53,6 +57,8 @@ def federal(j):
     return bool(j["series"] or j["grade"] or j["source"] == "USAJOBS")
 
 
+# Require a verified record before drafting. Unsaved text in the profile editor is never a
+# source for application documents.
 def profile(db):
     p = latest(db, "profile")
     if not p or not p.get("verified"):
@@ -67,6 +73,8 @@ def report(db, r):
     )
 
 
+# Keep the current status and its history together. Marking a job Applied captures what the
+# user had at that point and never submits a form.
 def change(db, r, **values):
     j = r.body
     status = values.get("status", j["status"])
@@ -91,6 +99,8 @@ def change(db, r, **values):
     r.body = dict(j, **values)
 
 
+# Append a revision and update the current draft in one transaction. Document History reads the
+# revision while the studio opens the current copy.
 def save_draft(db, r, d):
     if d["kind"] == "Federal resume":
         d["pages"] = min(2, d["pages"])
@@ -108,6 +118,8 @@ def save_draft(db, r, d):
     audit(db, d["kind"] + (" approved" if d["approved"] else " drafted"))
 
 
+# Compose one document for the selected job, then pass it through the same history writer as a
+# full package.
 def generate(db, r, opt):
     version = rows(db, "profile", 1).first()
     d = compose(profile(db), r.body, settings(db), opt)
@@ -117,6 +129,8 @@ def generate(db, r, opt):
 search_lock = Lock()
 
 
+# Take the search lock once for the whole run. A scheduled tick arriving during manual
+# discovery should not spend the same budget twice.
 def discover(
     s,
     keyword="",
@@ -135,6 +149,8 @@ def discover(
         search_lock.release()
 
 
+# Only prepare documents for open postings above the saved cutoff. Which jobs enter the
+# database is decided earlier.
 def prepare_if_recommended(db, r, s):
     j = r.body
     if expiration.availability(j, r.stamp, s)["label"].startswith("Expired"):
@@ -153,6 +169,8 @@ def prepare_if_recommended(db, r, s):
         change(db, r, status="Ready for review")
 
 
+# Resolve enabled sources and choose a paging strategy per source. Fetch outside the write
+# transaction, then persist jobs and search progress together.
 def _discover(s, keyword, scheduled, sector, series, location, nationwide, restart):
     new = 0
     new_federal = 0
@@ -345,6 +363,8 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
     return {"count": new, "errors": errors, "reports": reports}
 
 
+# Skip this pass if discovery owns the lock. Returning false tells the timer it still owes a
+# check today.
 def daily_cleanup():
     if not search_lock.acquire(blocking=False):
         return False
@@ -357,6 +377,8 @@ def daily_cleanup():
         search_lock.release()
 
 
+# Compare elapsed time with the stored run time so restarting does not reset the interval. Only
+# a running service can wake up for a search.
 def schedule(stop: Event):
     last_check = None
     while not stop.wait(30):

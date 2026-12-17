@@ -1,3 +1,5 @@
+// Display provider usage from the workspace. This panel explains recorded consumption without
+// issuing another paid job search.
 import { useEffect, useState } from "react";
 import { request, type Data } from "./api";
 

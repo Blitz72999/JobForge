@@ -1,3 +1,5 @@
+# Prepare the standalone browser distribution from an empty database. This script runs during
+# packaging, outside normal desktop startup.
 """Build the browser workspace using an empty temporary database."""
 
 import json
@@ -7,6 +9,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
+# Point the server at a temporary data directory before importing it. Export default settings
+# only after checking that user collections are empty.
 def main(output):
     with TemporaryDirectory() as folder:
         os.environ.update(JOBFORGE_DATA=folder, JOBFORGE_DEMO="0")

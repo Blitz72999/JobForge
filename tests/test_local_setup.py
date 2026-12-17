@@ -1,3 +1,5 @@
+# Simulate first launch and retries with a local model runner. Preserve a user's existing model
+# choice.
 from unittest.mock import Mock
 
 import httpx

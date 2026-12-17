@@ -1,3 +1,5 @@
+# Follow saved search positions from state results into national coverage and detect batches
+# that repeat out of sequence.
 import httpx
 import pytest
 

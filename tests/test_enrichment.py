@@ -1,3 +1,5 @@
+# Check how matching local records improve short postings. Verify that the update reuses stored
+# text without calling another provider.
 import httpx
 import pytest
 from fastapi.testclient import TestClient

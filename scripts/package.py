@@ -1,3 +1,5 @@
+# Build the Windows ZIP from tracked files, including the exact interface committed on main.
+# Validate archive paths before distribution.
 """Make the download from tracked source and compiled frontend, excluding private data."""
 
 import subprocess

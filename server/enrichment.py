@@ -1,3 +1,5 @@
+# Looks for a fuller description among postings already available locally. This path spends no
+# additional search credits.
 """Compare Adzuna excerpts with local feed results, without contacting providers."""
 
 import re
@@ -62,6 +64,8 @@ def overlap(short, long):
     return hits >= min(2, len(samples))
 
 
+# Compare the candidate's identifying details and text before borrowing a description. Similar
+# job titles alone can describe unrelated vacancies.
 def confidence(ad, other):
     """Return 0 for incompatible, 1 for uncertain, 2–4 for matching evidence."""
     city, state = place(ad)
@@ -90,6 +94,8 @@ def confidence(ad, other):
     return 1
 
 
+# Require a sufficiently clear winner. Ambiguous candidates should stay available for the user
+# to review.
 def choose(ad, candidates, peers):
     matches = defaultdict(dict)
     for candidate in candidates:
@@ -132,6 +138,8 @@ def eligible(j):
     )
 
 
+# Reparse a confident match through the job management helpers while retaining the original
+# excerpt for comparison.
 def enrich(db, incoming=(), *, automatic=False):
     # Include richer duplicates rejected by normal ingest, even when several
     # boards report the same role in a single refresh.

@@ -1,3 +1,5 @@
+/* Shared application styles. The shell and base controls come first, followed by responsive */
+/* layouts and screen-specific rules. */
 * {
   box-sizing: border-box;
 }
@@ -291,6 +293,7 @@ header,
 .result {
   justify-content: space-between;
 }
+/* The page header holds navigation and workspace actions across screens. */
 header {
   height: 68px;
   padding: 0 clamp(22px, 3vw, 52px);
@@ -1034,6 +1037,7 @@ article {
     opacity: 1;
   }
 }
+/* Adapt the layout to available screen space while keeping the same React component tree. */
 @media (min-width: 1550px) {
   .app {
     --gap: 24px;
@@ -1875,6 +1879,8 @@ button.stat label {
 .insightRow:hover { background:var(--hover); color:var(--text) }
 .verification .warn { white-space:pre-line }
 @media(max-width:900px){.insightGrid { grid-template-columns:1fr }}
+/* Allow proposed skills, explanations and quoted evidence to wrap even when the surrounding */
+/* list uses compact rows. */
 .aiSkills article { margin-top: 14px; height: auto; overflow: visible; white-space: normal; color: var(--text); }
 .aiSkills blockquote {
   margin: 12px 0; padding: 2px 12px;

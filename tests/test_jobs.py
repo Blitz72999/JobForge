@@ -1,3 +1,5 @@
+# Check normalization and matching with realistic provider shapes, including structured fields
+# returned by USAJOBS.
 import pytest
 
 from server.feeds import normalize

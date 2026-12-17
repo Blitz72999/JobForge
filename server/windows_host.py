@@ -1,3 +1,5 @@
+# Builds the windowless desktop executable from JobForge.cs using the installed Windows
+# toolchain.
 """Build the per-installation Windows GUI host without requiring a developer SDK."""
 
 import ctypes
@@ -20,6 +22,8 @@ def python_dll():
     return Path(path.value)
 
 
+# Embed the current Python DLL path and icon, compile into the virtual environment and probe
+# the executable before setup uses it in shortcuts.
 def build(root, compiler, runtime, target):
     env = root / ".venv"
     host = env / "Scripts" / "JobForge.exe"

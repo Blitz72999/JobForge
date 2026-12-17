@@ -1,3 +1,5 @@
+// Turn search controls into tests on stored job fields. These helpers run locally when filters
+// change, without consuming provider credits.
 import { oldPostingAge } from "./PostingAge";
 import series from "../../server/series.json";
 import travelCodes from "../../server/travel.json";
@@ -52,6 +54,7 @@ export function categories(j: Job) {
     found.push("Cybersecurity");
   return Array.from(new Set(["Information Technology", ...explicit, ...found]));
 }
+// Interpret experience clues when the listing lacks a structured level.
 export function experienceEstimate(j: Job) {
   const text = [
     j.experience,
@@ -180,6 +183,8 @@ export function gs(grade: string) {
 const tidy = (s: string = "") => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 export type Point = [number, number];
 export type Atlas = Map<string, Point | null>;
+// Prepare location lookups once so a mileage filter can compare many jobs to the same search
+// origin.
 export function indexPlaces(rows: [string, string, string, number, number][]) {
   const map: Atlas = new Map(),
     states = new Map<string, string>();
@@ -247,6 +252,7 @@ export const defaults = {
 export type Filters = typeof defaults;
 export const occupations: Record<string, string> = series;
 export const travelOptions: Record<string, string> = travelCodes;
+// Normalize travel wording before comparing it with the selected travel category.
 export function travelCode(j: Job) {
   const value = String(j.travel ?? "").trim();
   if (Object.hasOwn(travelOptions, value)) return value;
@@ -259,6 +265,8 @@ export function travelCode(j: Job) {
   const n = +num[1];
   return n === 0 ? "0" : n <= 25 ? "2" : n <= 50 ? "5" : n <= 75 ? "7" : "8";
 }
+// Apply shared and sector-specific criteria together. A missing optional filter leaves that
+// dimension unrestricted.
 export function searchJobs(
   jobs: Job[],
   fed: boolean,

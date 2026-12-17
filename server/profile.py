@@ -1,3 +1,5 @@
+# Turns an uploaded file into editable fields. The original is stored by main.upload and only a
+# later verification creates a profile version.
 import io
 import re
 import zipfile
@@ -34,6 +36,8 @@ class School(Input):
     end: str = ""
 
 
+# Reproduce the earlier parser so an upgrade can distinguish untouched defaults from
+# user-edited work history.
 def legacy_records(experience, education):
     # Only propose unambiguous pipe-delimited rows. The profile editor requires verification.
     roles = []
@@ -101,6 +105,8 @@ def strip_dates(line, record):
     return line[: match.start()].rstrip(" |•·,–—-\t")
 
 
+# Identify work and education blocks, then attach dates and following details to their
+# corresponding records for autofill.
 def structured(experience, education):
     roles = []
     schools = []
@@ -180,6 +186,8 @@ def structured(experience, education):
     return dict(roles=roles[:50], schools=schools[:30])
 
 
+# Offer a newer interpretation only for missing or unchanged legacy fields. Leave the saved
+# version intact.
 def suggested_updates(p):
     """Only prefill missing or unchanged v1 imports. Never modify the verified record."""
     if not p or p.get("autofillVersion", 0) >= 2:
@@ -209,6 +217,8 @@ class ResumeSections(Input):
     education: str = ""
 
 
+# The server accepts only these fields at verification. The original ID points to the stored
+# upload, separate from the reviewed values.
 class Profile(Input):
     autofillVersion: int = 2
     roles: list[History] = Field(default_factory=list, max_length=50)
@@ -256,6 +266,8 @@ SECTIONS = {
 }
 
 
+# Bound the input before extracting text from PDF, DOCX or TXT. Section headings guide field
+# assignment and skills.detect supplements explicit terms.
 def parse_resume(name, raw):
     ext = Path(name).suffix.lower()
     stream = io.BytesIO(raw)

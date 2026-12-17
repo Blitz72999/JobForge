@@ -1,3 +1,5 @@
+# Prepares the local Ollama service. Setup can interact with the user while the everyday
+# launcher passes interactive=False.
 """Prepare local writing before the Windows launcher starts JobForge."""
 
 import os
@@ -23,6 +25,8 @@ def executable():
     return shutil.which("ollama.exe")
 
 
+# Reuse an available service first. Only interactive setup may offer installation if the
+# executable is missing.
 def start_service(interactive=True):
     try:
         return ai.models()
@@ -65,6 +69,7 @@ def start_service(interactive=True):
     raise RuntimeError("Ollama did not start")
 
 
+# Check the selected preset against a local Ollama instance before recording readiness.
 def prepare(interactive=True):
     with Session() as db:
         selected = settings(db)["model"]
@@ -91,6 +96,7 @@ def prepare(interactive=True):
     print(f"Local model ready: {model}")
 
 
+# Consult prior setup state so later launches respect a disabled or changed model.
 def main(interactive=True):
     if os.getenv("JOBFORGE_OLLAMA") == "0":
         return

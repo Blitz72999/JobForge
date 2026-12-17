@@ -1,3 +1,5 @@
+# Common entry point for the batch file, Start menu and Windows sign-in shortcut. The
+# foreground launch opens a browser and background mode keeps the tray available.
 """Windowless local server. One launcher per workspace, with a Windows tray menu."""
 
 import os
@@ -39,6 +41,8 @@ def open_browser():
     desktop.message("JobForge is running. Open http://localhost:3000 in your browser.")
 
 
+# Own the lock for the lifetime of the server. A second launch requests the existing instance
+# instead of binding another listener.
 def claim(handle):
     """The OS releases this lock even if the previous launcher crashed."""
     if os.name == "nt":
@@ -52,6 +56,8 @@ def claim(handle):
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
+# Wait for Uvicorn readiness before opening a tab. Relay stop and reopen signals while the
+# server thread handles requests.
 def monitor(server, stopping, finished, show):
     while not server.started:
         if finished.wait(0.1):
@@ -89,6 +95,8 @@ def monitor(server, stopping, finished, show):
             tray_thread.join(timeout=1)
 
 
+# Handle stop requests before starting work. Once the lock is held, check packages, prepare the
+# local service and load the FastAPI app.
 def main(args):
     if "stop" in args:
         signal.touch()

@@ -1,3 +1,5 @@
+# Verify record access, upgrades and structured resume data, including project descriptions
+# spanning multiple lines.
 from server.profile import legacy_records, structured, suggested_updates
 
 EXPERIENCE = """Support Specialist | Fictional Clinic

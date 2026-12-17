@@ -1,3 +1,5 @@
+// Separate an existing clearance requirement from language about obtaining one later. App uses
+// the result for an optional visibility filter.
 import type { Data } from "./api";
 
 // Positive evidence of a clearance needed now. A level by itself, a

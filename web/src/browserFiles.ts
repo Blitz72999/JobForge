@@ -1,3 +1,5 @@
+// Browser-only file handling. Read a user-selected resume or create a download locally when the
+// Windows export endpoint is unavailable.
 import { unzipSync, strFromU8, zipSync, strToU8 } from "fflate";
 import { detect, items } from "./localMatch";
 import type { Data } from "./api";
@@ -8,6 +10,7 @@ export function download(blob: Blob, name: string) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
+// Choose a reader for the upload format and return text the profile form can use.
 export async function readResume(file: File) {
   if (!file.size || file.size > 5000000)
     throw Error("Upload a nonempty file of up to 5 MB.");
@@ -141,6 +144,7 @@ export async function readResume(file: File) {
 }
 const escapeXML = (s: string) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+// Dispatch by output format and layout before starting the download.
 export async function exportDraft(d: Data, fmt: string, id: number) {
   if (d.template === "Master" && d.kind !== "Cover letter") {
     const { masterFile } = await import("./masterLayout");

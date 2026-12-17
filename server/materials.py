@@ -1,3 +1,5 @@
+# Combines verified facts, a selected job and document options. Studio and package generation
+# share compose(), while workflow handles persistence.
 import re
 from functools import lru_cache
 from typing import Literal
@@ -34,6 +36,8 @@ def lines(text):
     return [line.strip().lstrip("•- ") for line in text.splitlines() if line.strip()]
 
 
+# Build a question or job query, ask for optional evidence indices and score the text against
+# weighted criteria with Model2Vec.
 def ordered(p, j, s, question=""):
     facts = lines(
         "\n".join(
@@ -92,6 +96,7 @@ def block(heading, content):
     return heading.upper() + "\n" + content.strip() if content.strip() else ""
 
 
+# Keep a project heading attached to its description when selecting or ordering examples.
 def project_blocks(text):
     """Keep wrapped lines with their project unless a boundary is explicit."""
     groups = []
@@ -121,6 +126,8 @@ def flow_project(text):
     return "\n".join(filter(None, [rows[0], body, rows[-1]]))
 
 
+# Arrange experience for the selected format while keeping role context with the duties it
+# describes.
 def work(text, score, mode):
     # Keep employment headers and dates attached to their own bullet lists.
     out = []
@@ -141,6 +148,8 @@ def work(text, score, mode):
     return "\n\n".join(out)
 
 
+# Choose the local writing path from document kind and tailoring mode. Return editable text,
+# evidence and warnings to the caller before any revision is saved.
 def compose(p, j, s, opt):
     writing = bool(s.get("model")) and (opt.kind == "Cover letter" or opt.mode != "Conservative")
     facts, score, method = ordered(p, j, dict(s, model="") if writing else s)
@@ -267,6 +276,8 @@ def compose(p, j, s, opt):
     )
 
 
+# Use explicit profile fields for common questions and look up related verified evidence for
+# other prompts.
 def answer(p, j, q, s):
     if re.search("salary|compensation", q, re.IGNORECASE):
         return p["salary"]
@@ -287,6 +298,7 @@ def answer(p, j, q, s):
     return lead + " ".join(f for f in facts[:2] if score(f) > 0)
 
 
+# Surface missing federal details for review before the user exports the document.
 def checks(p):
     history = p["experience"] + "\n" + p["federal"]
     warnings = []

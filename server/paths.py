@@ -1,3 +1,5 @@
+# Resolves the project root and writable data directory before third-party imports. Tests
+# override JOBFORGE_DATA to isolate the user's database.
 """Standard-library paths shared by setup, the desktop launcher and the server."""
 
 import os

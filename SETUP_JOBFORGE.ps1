@@ -1,9 +1,13 @@
+# Prepare an extracted Windows checkout. START_JOBFORGE.bat uses the readiness marker from
+# setup on later launches.
 # Run from an extracted folder owned by your Windows account.
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 function Assert-Exit([string]$Name) {
     if ($LASTEXITCODE -ne 0) { throw "$Name failed with exit code $LASTEXITCODE" }
 }
+# Keep Python dependencies in this installation's virtual environment so other projects can use
+# different versions.
 if (!(Test-Path '.venv\Scripts\python.exe')) {
     if (!(Get-Command py.exe -ErrorAction SilentlyContinue)) {
         if (!(Get-Command winget.exe -ErrorAction SilentlyContinue)) {
@@ -25,11 +29,13 @@ $Python = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
 Assert-Exit 'Python version'
 & $Python -m server.dependencies
 Assert-Exit 'Python dependencies'
+# The release ships the compiled UI. Check for the entry page before installing shortcuts.
 if (!(Test-Path 'web\dist\index.html')) {
     throw "Missing Windows interface. Restore web/dist from the latest main branch or extract the full release ZIP, then rerun START_JOBFORGE.bat."
 }
 & $Python -m alembic upgrade head
 Assert-Exit 'Database migration'
+# Try the named host and retain a windowless fallback for machines without the compiler.
 $Windowless = Join-Path $PSScriptRoot '.venv\Scripts\JobForge.exe'
 $LaunchArgs = ''
 & $Python -m server.windows_host
@@ -39,6 +45,7 @@ if ($LASTEXITCODE -ne 0) {
     $LaunchArgs = '-m server.launch'
     if (!(Test-Path -LiteralPath $Windowless)) { throw 'A Windows Python installation with pythonw.exe is required.' }
 }
+# Point Windows shortcuts at the host selected above so the user can launch without a terminal.
 $Shell = New-Object -ComObject WScript.Shell
 function New-JobForgeShortcut([string]$Path, [string]$Arguments) {
     $Shortcut = $Shell.CreateShortcut($Path)

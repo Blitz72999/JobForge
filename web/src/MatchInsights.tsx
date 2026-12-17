@@ -1,3 +1,5 @@
+// Summarize recurring gaps across a set of jobs. The panel explains patterns without changing
+// any individual match.
 import { useState } from "react";
 import { type Data, type Job, recommended } from "./api";
 
@@ -16,6 +18,8 @@ const advice: Record<string, string> = {
   Location: "Check your home city, commute radius and remote preferences.",
 };
 
+// Aggregate repeated findings so an applicant can see which skills are worth checking across
+// postings.
 function summarize(jobs: Job[], weights: Data) {
   const losses = new Map<string, Metric>(),
     gaps = new Map<string, Metric>(),

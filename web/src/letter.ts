@@ -1,3 +1,5 @@
+// Build a browser cover letter from the selected posting and available resume evidence. Shared
+// wording comes from the letter configuration.
 import copy from "../../server/letter.json";
 import { type Data, type Job } from "./api";
 

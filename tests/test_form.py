@@ -1,3 +1,5 @@
+# Exercise the extension against fixture pages to check field detection, posting capture and
+# the review step before filling.
 import shutil
 
 from playwright.sync_api import sync_playwright

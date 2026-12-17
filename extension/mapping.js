@@ -1,3 +1,5 @@
+// Match repeated work and education fields by row and date component. A missing row should
+// yield no suggestion.
 function historyValue(f, fields) {
   const row = fields[f.history]?.[f.row];
   if (!row) return "";
@@ -42,6 +44,7 @@ function historyValue(f, fields) {
         ];
   return map.find(([re]) => re.test(k))?.[1] || "";
 }
+// Use the field description to choose a profile value for review in the assistant.
 function suggest(f, p) {
   if (
     f.sensitive ||

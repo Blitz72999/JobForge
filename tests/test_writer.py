@@ -1,3 +1,5 @@
+# Exercise local writing retries and fallback behavior when generated text lacks support or a
+# model is remote.
 import json
 
 import httpx

@@ -1,3 +1,5 @@
+// Shared browser layout for master-style documents. Parse the resume into sections and measure
+// lines before rendering pages.
 // The browser edition runs offline. Use the same Carlito metrics and style sheet as server/master.py.
 import fontkit from "@pdf-lib/fontkit";
 import { zipSync, strToU8 } from "fflate";
@@ -137,6 +139,8 @@ function parse(text: string) {
   return items;
 }
 
+// Calculate positions from the style settings and available page width. The preview consumes
+// these page objects.
 export async function masterLayout(d: Data) {
   const fonts = await (cached ??= load().catch((e) => {
     cached = undefined;
@@ -191,6 +195,7 @@ export async function masterLayout(d: Data) {
       height: before + step * rows.length + (kind === "heading" ? 4 : 0),
     };
   }
+  // Decide where content must move to the next page while keeping related lines together.
   function paginate(compact: number) {
     const blocks = items.map((x) => wrap(x, compact)),
       pages: Block[][] = [[]];
@@ -317,6 +322,7 @@ function word(pages: Block[][], footer: string) {
   });
 }
 
+// Translate the laid-out resume into the requested downloadable format.
 export async function masterFile(d: Data, fmt: string) {
   const { fonts, pages, marks, footer, limit } = await masterLayout(d);
   if (pages.length > limit)

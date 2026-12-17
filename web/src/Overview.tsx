@@ -1,3 +1,5 @@
+// Dashboard components turn the current workspace into job lists, charts and application
+// stages. Job actions lead back to the shared selection in App.
 import { Availability } from "./ExpirationControls";
 import { AdzunaStatus } from "./AdzunaStatus";
 import { ActionsButton } from "./JobTools";
@@ -239,6 +241,8 @@ function Curve({
   );
 }
 const colors = ["var(--mint)", "var(--violet)", "var(--blue)", "var(--amber)"];
+// Build the chart from the selected data series. Keep the display calculations separate from
+// the underlying records.
 function Chart({
   dates,
   counts,
@@ -316,6 +320,8 @@ function Chart({
     </div>
   );
 }
+// Group the application stages for the dashboard so users can follow progress from the
+// overview.
 function Pipeline({ jobs }: { jobs: Job[] }) {
   const submitted = jobs.filter((j) => j.applied);
   const nums = ["Applied", "Interviewing", "Assessment", "Offer", "Closed"].map(

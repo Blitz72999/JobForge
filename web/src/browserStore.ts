@@ -1,3 +1,5 @@
+// The standalone site emulates workspace routes locally. IndexedDB holds the current browser's
+// changes separately from the Windows SQLite database.
 import {
   defaults,
   availability,
@@ -19,6 +21,8 @@ const db = new Promise<IDBDatabase>((resolve, reject) => {
   request.onerror = () =>
     reject(Error("Enable site storage for this browser workspace."));
 });
+// Wait for IndexedDB before handing data back to the caller. Reads and writes use the same
+// workspace key.
 async function record(key: string, value?: unknown, clear = false) {
   const store = await db;
   return new Promise<any>((resolve, reject) => {
@@ -42,6 +46,8 @@ async function initial(): Promise<State> {
   if (!response.ok) throw Error("Could not load the initial workspace.");
   return response.json();
 }
+// Use the bundled workspace only to initialize a browser. Reopening the site should preserve
+// the user's edits.
 async function loadWorkspace(): Promise<State> {
   const data: State = (await record("state")) || current || (await initial());
   if (data.demo || data.jobs.some((j) => j.sample === true)) {
@@ -60,12 +66,16 @@ async function loadWorkspace(): Promise<State> {
   data.settings = { ...defaults, ...data.settings };
   return data;
 }
+// Interpret the same paths the desktop sends to FastAPI. Keep returned objects compatible with
+// the shared screens.
 export async function localRequest(
   path: string,
   body: any,
   method?: string,
 ): Promise<any> {
   if (path === "progress") return { active: false };
+  // Rebuild computed fields for display from the current profile and job records. This is where
+  // a new profile affects browser scores.
   if (path === "state") {
     current = await loadWorkspace();
     const today = day(new Date());
@@ -155,6 +165,8 @@ export async function localRequest(
     current = state;
     return value;
   }
+  // Remove the selected draft through the document history route so the next read reflects the
+  // deletion.
   if (kind === "documents" && method === "DELETE") {
     const owner = state.jobs.find((j) => j.id === body.job);
     const conflict = new Error(
@@ -186,6 +198,8 @@ export async function localRequest(
       body.kind + (body.revision ? " version removed" : " draft removed"),
     ]);
   }
+  // Check the cleanup plan before removing records. The preview lets users see how many jobs
+  // are protected.
   if (kind === "job-management" && n === "cleanup") {
     if (!body) {
       const { remove, protected: kept, token } = cleanupPlan(state);
@@ -221,6 +235,8 @@ export async function localRequest(
     const message = `Reset job database · ${remove} jobs removed · ${kept} kept`;
     return write({ message }, [message]);
   }
+  // Keep the original upload available separately from the editable profile extracted from its
+  // text.
   if (kind === "import") {
     const file = body.get("file"),
       parsed = await readResume(file);
@@ -340,6 +356,8 @@ export async function localRequest(
     state.jobs.unshift(newJob);
     return true;
   }
+  // Public boards can be read from the browser when the provider permits it. Desktop API keys
+  // stay on the Windows side.
   if (feeds) {
     let count = 0;
     let next = Math.max(id, ...state.jobs.map((j) => j.id + 1));
@@ -367,6 +385,7 @@ export async function localRequest(
       throw Error("This job is already saved.");
     return write(id);
   }
+  // Once a job ID resolves, handle edits and document actions against that specific posting.
   if (job) {
     if (!op) {
       if (body.status) status(job, body.status);

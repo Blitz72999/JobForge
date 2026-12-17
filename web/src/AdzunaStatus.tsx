@@ -1,3 +1,5 @@
+// Explain how complete the Adzuna listing is. An excerpt can leave qualifications unknown until
+// more description text becomes available.
 import type { Job } from "./api";
 
 export function AdzunaStatus({ job }: { job: Job }) {

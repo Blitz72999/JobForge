@@ -1,3 +1,5 @@
+# Simulate cursor overlap, loops and final pages to check that pagination stops safely and
+# respects usage limits.
 import httpx
 import pytest
 

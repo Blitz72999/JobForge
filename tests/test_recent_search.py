@@ -1,3 +1,5 @@
+# Track recent searches separately from the historical cursor and exercise the remaining budget
+# after partial failures.
 """Simulated JSearch v2 calls. Never connect to a live provider."""
 
 from datetime import date, timedelta

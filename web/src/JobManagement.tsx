@@ -1,3 +1,5 @@
+// Settings uses this panel to re-evaluate extracted fields or reset job data. Show the scope of
+// each operation and refresh after it succeeds.
 import { useState } from "react";
 import { hosted, request, type Job, type Run, type Data } from "./api";
 import { suggestions } from "./jobReview";
@@ -6,6 +8,8 @@ export function JobManagement({ jobs, run }: { jobs: Job[]; run: Run }) {
   const [preview, setPreview] = useState<Data>();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
+  // Keep previews and confirmed operations on the same route so counts correspond to the
+  // selected action.
   async function perform(
     action: "missing" | "all" | "enrich" | "preview" | "reset",
   ) {

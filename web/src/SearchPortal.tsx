@@ -1,3 +1,5 @@
+// Federal and private searches share a screen. A source request collects listings while
+// discovery.searchJobs filters the ones already in memory.
 import { Availability } from "./ExpirationControls";
 import { AdzunaStatus } from "./AdzunaStatus";
 import { ActionsButton } from "./JobTools";

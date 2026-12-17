@@ -1,3 +1,5 @@
+# Defines the common settings and posting schemas. Discovery writes normalized jobs here and
+# the state endpoint reads them back through match().
 import functools
 import json
 import math
@@ -63,6 +65,8 @@ IT_TOPICS = "cybersecurity\nIT operations\nIT service desk\nnetwork engineer\npe
 AdzunaLimits = tuple[CreditLimit, CreditLimit, CreditLimit, CreditLimit]
 
 
+# These defaults also cover older settings records. Keep validation consistent with the
+# controls in Editors.tsx.
 class Settings(Input):
     pausedFeeds: list[Literal["Greenhouse", "Lever", "Ashby", "SmartRecruiters", "USAJOBS"]] = (
         Field(default_factory=list)
@@ -149,6 +153,8 @@ class Settings(Input):
         return self
 
 
+# Represents data about the posting. Application state such as bookmarks, notes and drafts is
+# attached when the job is ingested.
 class Job(Input):
     _provided: set[str] = PrivateAttr(default_factory=set)
     country: str = ""
@@ -187,6 +193,8 @@ class Job(Input):
     assessment: str = ""
     documents: str = ""
 
+    # Fill gaps from posting text while remembering which fields came from the provider. Later
+    # reviews use that distinction to avoid overwriting reliable data.
     @model_validator(mode="after")
     def normalize(self):
         self._provided = {k for k in self.model_fields_set if getattr(self, k)}
@@ -299,6 +307,8 @@ def key(s):
     return re.sub(r"\W", "", s.lower())
 
 
+# Compare stable identifiers first where available. Cross-provider copies can have different
+# URLs and requisition systems.
 def same(a, b):
     def url(x):
         return x["url"].split("?")[0].rstrip("/").lower()
@@ -323,6 +333,8 @@ def same(a, b):
     )
 
 
+# Narrow the list of possible duplicates before invoking same(). The index only lives for the
+# current import batch.
 class JobIndex:
     """Narrow candidates to rows that could satisfy same(), preserving their order."""
 
@@ -366,6 +378,8 @@ class JobIndex:
         return (found[i] for i in sorted(found))
 
 
+# Return the existing row on a match. The creation flag drives import counts and prevents
+# duplicate notifications.
 def ingest(db, job, existing=None):
     j = job.model_dump()
     candidates = existing.candidates(j) if isinstance(existing, JobIndex) else existing
@@ -407,6 +421,8 @@ def coords(place):
         return tuple(math.radians(float(choices[0][n])) for n in ["lat", "long"])
 
 
+# Evaluate the saved commute preference when location evidence is available. Unknown distances
+# should not silently become a zero-mile commute.
 def nearby(j, s):
     loc = j["location"]
     if j["mode"].lower() == "remote":
@@ -436,6 +452,8 @@ def salary(j):
     return n if n >= 1000 else None
 
 
+# Classify the posting for IT discovery independently of the user's resume or recommendation
+# threshold.
 def it_role(j):
     if re.search(r"physical security|security guard", j["title"], re.I):
         return False
@@ -511,6 +529,8 @@ def tokens(text):
     }
 
 
+# Measure how many terms in the requirement have evidence. The order of the arguments matters
+# because the requirement sets the denominator.
 def overlap(need, evidence):
     words = tokens(need)
     return len(words & tokens(evidence)) / max(1, len(words))
@@ -531,6 +551,9 @@ def evidence(p):
     )
 
 
+# Compare explicit skills and qualification prose separately. Renormalize weights over
+# available criteria. Review flags influence the recommendation without a direct points
+# penalty.
 def match(j, p, s):
     if not p:
         return None

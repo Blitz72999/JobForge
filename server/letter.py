@@ -1,3 +1,5 @@
+# Provides a deterministic cover letter when generated prose is unavailable. The fixed wording
+# and action verbs come from letter.json.
 """Shape verified actions into prose. Only fixed editorial copy describes future work."""
 
 import json
@@ -8,6 +10,8 @@ COPY = json.loads(Path(__file__).with_name("letter.json").read_text(encoding="ut
 ACTIONS = set(COPY["actions"].split())
 
 
+# Convert suitable resume actions to first person while skipping fragments such as contact
+# details or role headings.
 def sentence(line):
     line = line.strip().rstrip(".")
     if len(line.split()) < 4 or len(line) > 340 or "|" in line or "@" in line:
@@ -31,6 +35,7 @@ def sentence(line):
     return line + ("" if line.endswith(("!", "?")) else ".")
 
 
+# Use the selected tone and target position to frame the verified work examples.
 def letter(p, j, tone, heading, focus, facts):
     federal = tone == "Formal federal"
     brief = tone == "Concise"

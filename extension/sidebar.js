@@ -1,3 +1,5 @@
+// Keep the assistant open alongside a multi-step application. Track which page owns the current
+// scan and selected job.
 const $ = (id) => document.getElementById(id);
 const statusMsg = (t) => ($("status").textContent = t);
 function node(parent, tag, text = "", cls = "") {
@@ -28,6 +30,8 @@ function select(parent, items) {
   for (const [id, text] of items) el.add(new Option(text, id));
   return el;
 }
+// Use the paired workspace for profile data and job actions. Keep page messages on the separate
+// tab channel.
 async function api(path, data, blob = false) {
   const { token } = await browser.storage.local.get("token");
   if (!token) throw Error("Pair in the JobForge toolbar popup first.");
@@ -74,6 +78,7 @@ function clearJob() {
   $("docs").replaceChildren();
   bound = "";
 }
+// Watch for page changes that can invalidate the previous field inventory.
 async function watch() {
   if (watching || document.hidden) return;
   watching = true;
@@ -195,6 +200,7 @@ function fits(f, t) {
     (!f.words || t.trim().split(/\s+/).length <= f.words)
   );
 }
+// Build the review controls from the current scan so users can choose which values to transfer.
 async function review() {
   await watch();
   const tab = await active(),

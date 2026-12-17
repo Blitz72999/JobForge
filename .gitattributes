@@ -1,1 +1,3 @@
+# Control checkout behavior across operating systems so repository files remain usable on
+# Windows.
 web/dist/** -text -diff

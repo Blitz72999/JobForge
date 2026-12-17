@@ -1,3 +1,5 @@
+# Compare missing-field review with a full refresh. Reset should preserve protected work and
+# provider usage.
 import pytest
 from fastapi.testclient import TestClient
 

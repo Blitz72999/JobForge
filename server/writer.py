@@ -1,3 +1,5 @@
+# Asks Ollama for a cover letter body or resume summary. materials.compose can fall back to
+# templates when validation fails.
 """Write review-only application prose with a locally installed Ollama model."""
 
 import json
@@ -37,6 +39,8 @@ SUMMARY = """Write one concise resume summary paragraph of 35 to 75 words withou
 Emphasize the strongest relevant work and concrete results. Never present the target role or employer as previous employment."""
 
 
+# Collect source statements and identifiers so generated claims can be checked against the
+# submitted facts.
 def evidence(p, score, limit, federal):
     # Retain employer and role context when a resume uses Title | Employer headings.
     candidates = []
@@ -71,6 +75,8 @@ def evidence(p, score, limit, federal):
     return selected
 
 
+# Check generated passages against cited facts, including numbers and recognized skills.
+# Passing these screens still requires a human factual review.
 def validate(draft, facts, j, letter, screening=False):
     parts = draft.paragraphs
     if (letter and len(parts) < 2) or (not letter and len(parts) != 1):
@@ -161,6 +167,8 @@ def validate(draft, facts, j, letter, screening=False):
     return [p.text for p in parts], [facts[i - 1] for i in dict.fromkeys(used)]
 
 
+# Run the model request inside the shared worker, validate structured output and release
+# progress state on errors.
 def _write(s, j, opt, facts):
     with ai.lock:
         ai.progress.update(waiting=ai.progress["waiting"] - 1, active=True, stage="Writing locally")
@@ -235,6 +243,8 @@ def _write(s, j, opt, facts):
             ai.progress.update(active=False, stage="Analyzing evidence")
 
 
+# Submit supported writing work to the queue. Return control to the caller's fallback path if
+# generation is unavailable.
 def write(s, p, j, opt, score):
     facts = evidence(
         p, score, s["context"], opt.kind == "Federal resume" or opt.tone == "Formal federal"

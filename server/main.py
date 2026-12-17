@@ -1,3 +1,5 @@
+# FastAPI connects buttons to Python. Find the URL in an @app decorator, then follow the
+# function immediately below it. The DB dependency supplies a transaction for that request.
 import hashlib
 import io
 import json
@@ -44,6 +46,8 @@ DEMO = os.getenv("JOBFORGE_DEMO") == "1"
 PREVIEW = os.getenv("JOBFORGE_PREVIEW", "")
 
 
+# Upgrade SQLite before serving requests. The scheduler shares the shutdown event with the
+# desktop host so a closing window cannot interrupt a running import.
 @asynccontextmanager
 async def lifespan(app):
     migrate()
@@ -72,6 +76,8 @@ def desktop_stop():
         return getattr(app.state, "desktop_stop", None)
 
 
+# Yield one database session to a route. The context manager commits on success and rolls back
+# when a handler raises an exception.
 def session():
     with Session.begin() as db:
         yield db
@@ -84,6 +90,8 @@ def digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+# Firefox authenticates with a paired token. Workspace requests use a session cookie and a
+# custom header. Check the caller before dispatching either kind of API request.
 @app.middleware("http")
 async def protect(req: Request, call_next):
     host = req.headers.get("host", "").lower()
@@ -151,6 +159,8 @@ def stop_desktop():
     return {"stopping": True}
 
 
+# Read a slice of the audit trail so a long import history does not inflate every workspace
+# refresh.
 @app.get("/api/activity")
 def activity(
     page: int = Query(1, ge=1),
@@ -177,6 +187,8 @@ def activity(
     return dict(items=[r.public() for r in items], page=page, total=total, through=through)
 
 
+# Build the view consumed by main.tsx. Scores and availability depend on today's date, the
+# latest profile and settings, so compute them when reading jobs.
 @app.get("/api/state")
 def state(db=DB):
     s = settings(db)
@@ -207,6 +219,8 @@ def state(db=DB):
     )
 
 
+# Keep the original bytes separate from editable fields. Returning parsed text to the editor
+# does not make it the verified profile.
 @app.post("/api/import")
 def upload(file: UploadFile, db=DB):
     raw = file.file.read(5000001)
@@ -235,16 +249,22 @@ def original(id: int, db=DB):
     return download(r.data, "original." + r.body["name"].split(".")[-1].lower())
 
 
+# Run a read-only review against the form as it looks now. Only verify() can turn accepted
+# edits into a profile version.
 @app.post("/api/profile/skill-review")
 def review_skills(p: skill_review.ResumeEvidence, db=DB):
     return skill_review.suggest(p, settings(db))
 
 
+# Rebuild the structured employment and education fields without writing a profile. The editor
+# handles replacement confirmation.
 @app.post("/api/profile/records")
 def records(sections: ResumeSections):
     return structured(sections.experience, sections.education)
 
 
+# Preserve the earlier version so a user can revisit it and a document can identify which
+# profile it used.
 @app.post("/api/profile")
 def verify(p: Profile, db=DB):
     if not p.verified:
@@ -266,6 +286,8 @@ class Credentials(Input):
     key: str
 
 
+# Write USAJOBS credentials to Windows Credential Manager. Activity entries describe the change
+# without copying the secret.
 @app.post("/api/credentials")
 def credentials(c: Credentials, db=DB):
     if PREVIEW or os.name != "nt":
@@ -311,6 +333,8 @@ def save_provider(name: Literal["JSearch", "Adzuna"], data: ApiKey, db=DB):
     audit(db, name + " credentials updated")
 
 
+# A test uses the provider's real allowance. Keep its result separate from the normal search
+# and its saved position.
 @app.post("/api/providers/{name}/test")
 def test_provider(name: Literal["JSearch", "Adzuna"], db=DB):
     if PREVIEW or os.name != "nt":
@@ -360,6 +384,8 @@ def install_model(model: Literal["qwen2.5:7b", "qwen2.5:3b"]):
     return {"model": model}
 
 
+# The lightweight polling endpoint returns a change marker. The date also changes at midnight
+# when expiration labels may need refreshing.
 def job_version(db):
     last = db.scalar(select(func.max(Record.id)).where(Record.kind == "activity"))
     return f"{date.today()}-{last or 0}"
@@ -399,6 +425,8 @@ def next_search(
     }
 
 
+# Validate the requested sector and geographic scope, then use the same discovery pipeline as
+# scheduled refreshes.
 @app.post("/api/search")
 def search(
     keyword: str = "",
@@ -430,6 +458,8 @@ def open_posting(j: Job):
         return dict(id=row.id, created=created)
 
 
+# Manual entry and a paired Firefox import share validation and duplicate detection. Keep these
+# user-initiated records protected during cleanup.
 @app.post("/api/ext/import")
 @app.post("/api/jobs")
 def create(j: Job):
@@ -440,6 +470,8 @@ def create(j: Job):
         return row.id
 
 
+# Serialize bulk changes with discovery so cleanup cannot remove a record while another thread
+# is importing or enriching it.
 def maintain(action, *args):
     if not search_lock.acquire(blocking=False):
         raise HTTPException(409, "Wait for the current job search to finish and try again.")
@@ -485,6 +517,8 @@ class Shortlist(Input):
     ids: list[int] = Field(min_length=1, max_length=50)
 
 
+# Recheck the current database row before changing its status. A posting may have closed since
+# the browser built the shortlist.
 @app.post("/api/shortlist")
 def shortlist(batch: Shortlist, db=DB):
     count = 0
@@ -502,6 +536,8 @@ def shortlist(batch: Shortlist, db=DB):
     return count
 
 
+# Keep a record of user changes so future extraction passes can distinguish a correction from
+# an inferred value.
 @app.post("/api/jobs/{id}/correct")
 def correct(id: int, job: Job, db=DB):
     r = get(db, "job", id)
@@ -524,6 +560,8 @@ def correct(id: int, job: Job, db=DB):
     audit(db, "Job details reviewed")
 
 
+# Build a package for one job. Both documents should tie back to the same verified profile,
+# even if the editor has unsaved changes.
 @app.post("/api/jobs/{id}/prepare")
 def prepare(
     id: int,
@@ -580,6 +618,8 @@ def federal_review(id: int, db=DB):
     return matrix(get(db, "job", id).body, latest(db, "profile"))
 
 
+# Rank examples for the job detail panel. This writes an evidence preview independently of the
+# percentage from jobs.match().
 @app.post("/api/jobs/{id}/analyze")
 def analyze(id: int, db=DB):
     r = get(db, "job", id)
@@ -598,6 +638,8 @@ class Revision(Options):
     approved: bool = False
 
 
+# Save reviewed text as a new document version. Changes to the draft do not rewrite the master
+# resume.
 @app.post("/api/jobs/{id}/revision")
 def revise(id: int, d: Revision, db=DB):
     r = get(db, "job", id)
@@ -641,6 +683,8 @@ class DocumentRemoval(Input):
     revision: int | None = None
 
 
+# Check the requested version against the current job before deletion. An old browser tab must
+# not delete a newer replacement.
 @app.delete("/api/documents")
 def remove_document(item: DocumentRemoval, db=DB):
     # The Windows history also records the current save as a revision.
@@ -675,6 +719,8 @@ def remove_document(item: DocumentRemoval, db=DB):
     return {"deleted": True}
 
 
+# Hand the saved document to export.py and send its bytes back as a download. The user chooses
+# whether to upload it elsewhere.
 @app.get("/api/jobs/{id}/export")
 def output(id: int, kind: str, fmt: str, db=DB):
     d = get(db, "job", id).body["drafts"].get(kind)
@@ -712,6 +758,8 @@ def propose(q: Question, db=DB):
     )
 
 
+# Reuse an approved answer only when both job and question match. screening.draft decides
+# whether a fresh answer is appropriate.
 @app.post("/api/ext/screen", dependencies=[Depends(require_advanced)])
 @app.post("/api/screen")
 def screen(q: screening.Prompt, db=DB):
@@ -791,6 +839,8 @@ def remove(id: int, db=DB):
     audit(db, "Screening answer removed")
 
 
+# Reveal the new pairing token once. Replacing the stored digest invalidates the previous
+# token, including on revocation.
 @app.post("/api/pair")
 def pair(revoke: bool = False, db=DB):
     if PREVIEW:
@@ -803,6 +853,8 @@ def pair(revoke: bool = False, db=DB):
     return "" if revoke else token
 
 
+# Expose only the fields needed by Firefox. Filter saved answers to the selected job and
+# exclude sensitive questions.
 @app.get("/api/ext/profile")
 def ext_profile(job: int | None = None, db=DB):
     if settings(db)["autonomy"] != "Advanced assisted":
@@ -838,6 +890,8 @@ def ext_profile(job: int | None = None, db=DB):
     )
 
 
+# Build a portable archive of selected records and original files. A full offline database copy
+# also preserves internal progress and usage records.
 @app.get("/api/backup")
 def backup(db=DB):
     out = io.BytesIO()

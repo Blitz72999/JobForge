@@ -1,3 +1,5 @@
+// Collect a preferred state for discovery. The user can choose it manually when browser
+// location access is unavailable.
 import { useState } from "react";
 import { request, type Run, type Data } from "./api";
 import { stateOptions } from "./usLocation";
@@ -14,6 +16,7 @@ export function LocationPreference({
   const [state, select] = useState(settings.homeState || "");
   const [message, notify] = useState("");
   const [busy, setBusy] = useState(false);
+  // Turn the browser's coordinates into a state suggestion before saving a preference.
   async function detect() {
     setBusy(true);
     notify("Checking your nearest US ZIP code…");

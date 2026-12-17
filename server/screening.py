@@ -1,3 +1,5 @@
+# Drafts screening responses for the answer library and paired Firefox sidebar. Saving a
+# reviewed answer is a separate API request.
 """Local screening drafts. The caller decides what to approve or share."""
 
 import json
@@ -17,6 +19,8 @@ PRIVATE = re.compile(
 )
 
 
+# Validate the question, answer style and length limits before either a saved answer or a new
+# draft is considered.
 class Prompt(Input):
     question: str = Field(min_length=1, max_length=2000)
     job: int | None = Field(None, gt=0)
@@ -69,6 +73,8 @@ def preserve_result(story, facts):
     story.result = "This " + verbs[match[1].lower()] + " " + match[2]
 
 
+# Request structured responses from the local model and validate them against the evidence
+# supplied for this question.
 def _generate(s, job, q, facts, star):
     with ai.lock:
         ai.progress.update(
@@ -202,6 +208,8 @@ evidence = list containing the source integer. No labels, calculations, or citat
             ai.progress.update(active=False, stage="Analyzing evidence")
 
 
+# Check sensitive topics and saved responses first. Respect the form's limits when choosing a
+# draft or requesting manual input.
 def draft(p, j, s, q, saved=""):
     def result(text, method):
         if not q.fits(text):

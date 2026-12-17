@@ -151,3 +151,7 @@ The main branch now includes the Windows interface. Startup checks the runtime r
 ## Skill review clarity in 1.16.1
 
 Browser tests cover the skill heading and evidence labels, draft additions, the unsaved count, verification shortcut and persistence after saving. An unsaved draft is still lost on navigation or reload. Native Windows display scaling remains unverified.
+
+## Workflow documentation
+
+The offline source index covers tracked files, direct Python calls through project imports, frontend module imports and desktop routes. Follow the numbered workflows for callbacks, dynamic dispatch and browser messages. Recheck native Windows startup, real provider responses and local model behavior on the target machine when those paths change. This documentation update used automated fixtures.

@@ -1,3 +1,5 @@
+# Reads employer boards and USAJOBS. Each provider has a different response shape, but workflow
+# receives Job objects with the same field names.
 """Only fixed public API hosts. A source line contains provider and board slug."""
 
 import html
@@ -14,6 +16,8 @@ from bs4 import BeautifulSoup
 from .jobs import BOARD_NAMES, Job, it_role
 
 
+# Keep paragraph and list breaks for requirement parsing while removing markup from untrusted
+# postings.
 def plain(s):
     doc = BeautifulSoup(html.unescape(s or ""), "html.parser")
     # Inline emphasis must not split a sentence into separate requirements.
@@ -26,6 +30,8 @@ def plain(s):
 TRAVEL = json.loads(Path(__file__).with_name("travel.json").read_text(encoding="utf8"))
 
 
+# Prefer a supplied travel code and normalize text into the same buckets used by the federal
+# filter.
 def travel_label(*objects):
     for obj in objects:
         for field in (
@@ -63,6 +69,8 @@ class IncompleteSearch(Exception):
         self.jobs = jobs
 
 
+# Compare received items with the provider total. Repeated pages or an early end must not look
+# like a successful full search.
 def usa_pages(url, headers, params):
     page = 1
     received = 0
@@ -98,6 +106,8 @@ def usa_pages(url, headers, params):
         page += 1
 
 
+# Convert each page as it arrives and track missing travel data separately. Preserve readable
+# results when a later page fails.
 def usa_search(url, headers, params, slug):
     jobs = []
     unreadable = 0
@@ -148,6 +158,8 @@ def usa_search(url, headers, params, slug):
     return jobs
 
 
+# Keep posting IDs before the IT filter runs. Expiration uses this inventory to distinguish an
+# omitted listing from a filtered title.
 class BoardJobs(list):
     """Retain the unfiltered ID inventory, even for ads excluded by the IT filter."""
 
@@ -157,6 +169,8 @@ class BoardJobs(list):
         self.complete = complete and all(r.get("id") for r in records)
 
 
+# Resolve a configured provider and board slug to a fixed API host. USAJOBS uses credentials
+# and its own paging routine.
 def fetch(line, keyword=""):
     provider, _, slug = line.strip().partition(" ")
     if not re.fullmatch(r"[\w-]{1,80}", slug):
@@ -211,6 +225,8 @@ def fetch(line, keyword=""):
     return BoardJobs(jobs, records, len(jobs) == expected and len(records) == total)
 
 
+# Map provider-specific titles, links, dates and qualifications onto the common Job schema
+# before duplicate checks.
 def normalize(provider, slug, data):
     jobs = []
     records = (
@@ -377,6 +393,8 @@ def normalize(provider, slug, data):
     return jobs
 
 
+# Advance offsets using all rows received. Counting only IT jobs would make overlapping
+# requests and could miss the end of the board.
 def smart_pages(url, slug, data):
     # Offsets count all listings, including the ones excluded by the IT filter.
     rows = data["content"]
@@ -418,6 +436,8 @@ def smart_pages(url, slug, data):
     )
 
 
+# Avoid fetching detail pages again for known requisitions. Return the miss count so workflow
+# can mark partial results.
 def smart_details(slug, jobs, known):
     """Fetch only new IT ads, using fixed public paths and a bounded time budget."""
     ready = []

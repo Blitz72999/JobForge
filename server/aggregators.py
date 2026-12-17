@@ -1,3 +1,5 @@
+# Manages JSearch and Adzuna requests. The usage ledger answers how much can be spent, while a
+# separate search record answers where to resume.
 """Opt-in, metered job searches. Credentials never enter the record store."""
 
 import hashlib
@@ -27,6 +29,8 @@ class SourceError(Exception):
     pass
 
 
+# Look up the keys only when needed. The UI can show whether a provider is configured without
+# receiving the actual values.
 def credentials(name):
     try:
         values = [keyring.get_password("JobForge", k) for k in KEYS[name]]
@@ -61,6 +65,8 @@ def trial_usage(db):
     return db.scalar(select(func.count()).where(Record.kind == "usage_Adzuna"))
 
 
+# Apply overlapping trial, week and minute limits. A daily budget alone cannot prevent shorter
+# bursts from exceeding the plan.
 def check_adzuna(db, s, history):
     if s["AdzunaPlan"] == "Free" and trial_usage(db) >= 25:
         raise SourceError("Adzuna trial limit reached (25 total calls)")
@@ -82,6 +88,8 @@ def check_adzuna(db, s, history):
         raise SourceError("Adzuna minute limit reached. Resume in a minute.")
 
 
+# Record allowance before sending traffic. A failed response may still count against the
+# provider's quota.
 def reserve(name, s, requested=1):
     # Persist before transmission, including failures that might be billable.
     with lock, Session.begin() as db:
@@ -103,6 +111,8 @@ def reserve(name, s, requested=1):
         return units
 
 
+# Key the cursor by provider, query and place. Recent results can restart on a new day without
+# discarding progress through older pages.
 def query_plan(name, s, keyword, location, nationwide=False, restart=False):
     """Keep separate positions per provider, search and geographical scope."""
     term = keyword.strip() or s["apiQuery"]
@@ -165,6 +175,8 @@ def plan_hint(name, plan):
     return f"{label} · " + ("next batch" if plan.get("cursor") else "first batch")
 
 
+# Persist the pending position in the caller's transaction so a failed import can be retried
+# from its earlier position.
 def save_progress(db, plan):
     if "recent" in plan:
         save_progress(db, plan["recent"])
@@ -178,6 +190,8 @@ def save_progress(db, plan):
         add(db, plan["key"], plan["pending"])
 
 
+# Collect a bounded set of pages. Track repeated responses and stop when the provider signals
+# exhaustion or the available budget runs out.
 def private_search(name, s, keyword, location, *, test=False, plan=None):
     """Connection tests never consume or replace a saved search position."""
     single = test or s["singleApiRequest"]
@@ -252,6 +266,8 @@ def available(plan):
     return not (plan.get("paused") or plan.get("done"))
 
 
+# Split today's allowance between fresh listings and older results. Each pass carries its own
+# continuation state.
 def recent_first(s, plan, name="JSearch"):
     """Split a refresh between recent postings and all-dates history."""
     with Session() as db:
@@ -337,6 +353,8 @@ def batch_report(plan, name="JSearch"):
     return message
 
 
+# Translate a request into JSearch headers or Adzuna parameters. Limit error details so an
+# authenticated URL cannot leak into the activity log.
 def private_page(name, s, keyword, location, values, page, cursor, units, *, today=False):
     term = keyword
     city = location
@@ -468,6 +486,8 @@ def private_page(name, s, keyword, location, values, page, cursor, units, *, tod
     return jobs, "", bool(records) and more
 
 
+# Extract the fields actually available in each result. An Adzuna excerpt may still need a
+# fuller description.
 def convert(name, r):
     def pay(low, high):
         return " – ".join("$" + str(n) for n in (low, high) if n)

@@ -1,3 +1,5 @@
+// Browser-side matching and drafting. Normalize posting text, compare it with verified
+// experience and choose relevant evidence for documents.
 import coverage from "../../server/skill_coverage.json";
 import {
   experienceLine,
@@ -123,6 +125,8 @@ export function normalize(input: Data) {
     : !!(j.grade || j.series || j.source === "USAJOBS");
   return j;
 }
+// Assemble the match score and explanation together so the same evidence appears in the job
+// details.
 export function report(j: Job, p: Data, s: Data) {
   if (!p) return null;
   const proof = [
@@ -206,6 +210,7 @@ export function report(j: Job, p: Data, s: Data) {
       "Weighted overlap of verified skills, qualifications and stated pay. Unlisted criteria are excluded. This estimate is independent of employer screening.",
   };
 }
+// Connect federal requirements with candidate evidence for line-by-line review.
 export function matrix(j: Job, p?: Data) {
   const history = lines([p?.experience, p?.federal].join("\n"));
   return requiredRows(j)
@@ -226,6 +231,7 @@ export function matrix(j: Job, p?: Data) {
       };
     });
 }
+// Use the selected job to prioritize profile content for the requested document.
 export async function compose(j: Job, p: Data, opt: Data) {
   const encode = await encoder();
   const goals = [

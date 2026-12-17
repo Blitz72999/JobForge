@@ -1,3 +1,5 @@
+// The Windows wrapper hands control to the same Python launcher as the fallback path. Setup
+// substitutes the local DLL path before compiling.
 // Compiled by Windows setup using the .NET Framework compiler. CPython runs
 // in this windowless process, so the tray and server share one JobForge PID.
 using System;
@@ -17,10 +19,14 @@ internal static class JobForge {
 
     [STAThread]
     private static int Main(string[] options) {
+        // Resolve the project from the executable so a shortcut can start JobForge from another
+        // working directory.
         string exe = Assembly.GetExecutingAssembly().Location;
         string root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(exe), "..", ".."));
         Directory.SetCurrentDirectory(root);
         string[] args = new string[] { exe, "-E", "-m", "server.launch" };
+        // Setup runs this probe before selecting the wrapper. Verify the environment without
+        // starting another server.
         if (options.Length == 1 && options[0] == "--check") {
             args = new string[] { exe, "-E", "-c",
                 "import pathlib,sys,server.launch,server.main; " +

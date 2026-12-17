@@ -1,3 +1,5 @@
+// Convert posting dates into the age used by the older-than-a-week badge and filter. Age alone
+// does not establish that a listing closed.
 import { day } from "./api";
 export function oldPostingAge(posted?: string) {
   const date = posted?.slice(0, 10);

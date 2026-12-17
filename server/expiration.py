@@ -1,3 +1,5 @@
+# Calculates availability independently from deletion. The label controls visibility while the
+# due flag and protection checks control removal.
 """Local listing availability. A paginated search never proves absence."""
 
 from datetime import date, datetime
@@ -26,6 +28,8 @@ def calendar(value):
         return None
 
 
+# Use a confirmed closing date or board removal when present. Otherwise estimate age from
+# posting, import or a later board confirmation.
 def availability(j, stamp, s, today=None):
     today = today or date.today()
     # Only structured or reviewed deadlines can trigger permanent cleanup.
@@ -85,6 +89,8 @@ def availability(j, stamp, s, today=None):
     )
 
 
+# Only complete inventories count as evidence of absence. A positive sighting clears prior
+# misses even if the rest of the board failed.
 def observe(records, line, ids, complete):
     """Scope each inventory to its exact provider and employer, including legacy jobs."""
     provider, _, slug = line.partition(" ")
@@ -117,6 +123,8 @@ def observe(records, line, ids, complete):
         row.body = dict(j, listingBoard=line, **change)
 
 
+# Accept a new provider deadline for the same posting while respecting a deadline the user
+# corrected.
 def refresh_dates(row, incoming):
     j = row.body
     source = j["source"].split(" · ")[0]
@@ -141,6 +149,8 @@ def refresh_dates(row, incoming):
         row.body = {**j, **updates}
 
 
+# Use the same candidate calculation for preview and execution. Automatic runs also respect the
+# opt-out and never reset search cursors.
 def cleanup(db, s, confirmation=None, *, automatic=False, today=None):
     if automatic and not s["autoCleanup"]:
         return

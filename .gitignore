@@ -1,3 +1,4 @@
+# Keep machine-specific state, local data and temporary build output out of source control.
 .venv/
 .env
 __pycache__/

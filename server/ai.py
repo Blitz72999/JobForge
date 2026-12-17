@@ -1,3 +1,5 @@
+# Centralizes the loopback Ollama endpoint and serializes inference jobs. Ranking, writing,
+# screening and skill review share this worker.
 """Ollama receives data, never tools. Ranked evidence and generated prose share one local queue."""
 
 import hashlib
@@ -23,6 +25,8 @@ lock = threading.Lock()
 progress = {"waiting": 0, "active": False}
 
 
+# Only expose locally installed candidates. check_local also inspects model metadata before
+# sending user content.
 def models():
     with httpx.Client(trust_env=False, timeout=3) as client:
         return [
@@ -34,6 +38,7 @@ def models():
         ]
 
 
+# Reject remote-backed models even when they appear in the local service's tag list.
 def check_local(client, model):
     if not model or "cloud" in model.lower() or model not in models():
         raise ValueError("No local model")
@@ -46,6 +51,8 @@ def check_local(client, model):
         raise ValueError("Remote model refused")
 
 
+# Request integer positions into an existing list. Invalid indices cannot create evidence or
+# select text outside that list.
 def _select(model, context, temperature, data, limit):
     with lock:
         progress.update(waiting=progress["waiting"] - 1, active=True)
@@ -79,6 +86,8 @@ def _select(model, context, temperature, data, limit):
             progress.update(active=False)
 
 
+# Cache selection by input and settings. When selection fails, materials.ordered still has its
+# local semantic ranking path.
 def rank(facts, query, s):
     if not s["model"] or not facts:
         return [], "Evidence overlap"
@@ -113,6 +122,8 @@ downloads = {"active": False, "status": ""}
 PRESETS = {"qwen2.5:7b", "qwen2.5:3b"}
 
 
+# Only accept supported preset names for the installer. Download progress is separate from the
+# queue of inference requests.
 def install(model, notify=None):
     """Download an explicitly requested local model via Ollama's loopback API."""
     if model not in PRESETS:

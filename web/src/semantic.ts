@@ -1,3 +1,5 @@
+// Load the local vocabulary and weights for text similarity. The resulting vectors help rank
+// relevant passages in the browser.
 // Local Model2Vec with WordPiece tokenization and per-token int8 weights.
 let resources: Promise<{ vocab: Map<string, number>; weights: DataView }>;
 export async function encoder() {

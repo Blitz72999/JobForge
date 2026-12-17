@@ -1,3 +1,5 @@
+# Separate scheduled discovery from profile-dependent preparation. Exercise the local inference
+# boundary without using a live application.
 import httpx
 
 from server import ai, workflow

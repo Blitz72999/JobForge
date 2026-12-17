@@ -1,3 +1,5 @@
+# Handles bulk re-evaluation and removal. The protection rules here are also used by automatic
+# expiration.
 """Local maintenance for imported postings. No feed requests or credit changes."""
 
 from hashlib import sha256
@@ -62,6 +64,8 @@ def missing(value):
     }
 
 
+# For older jobs without a recorded field list, compare current values with the original
+# snapshot to recover manual edits.
 def corrected(j):
     if "manualFields" in j:
         return set(j["manualFields"])
@@ -115,6 +119,8 @@ def manual_origin(j):
     return {"excerpt": j.get("enrichment", {}).get("excerpt", j["description"])}
 
 
+# Replace the excerpt used for analysis while preserving the user's work and the original
+# provider material.
 def replace_adzuna_description(db, id, request):
     row = get(db, "job", id)
     j = row.body
@@ -140,6 +146,8 @@ def replace_adzuna_description(db, id, request):
     return {"updated": True}
 
 
+# Rebuild eligible fields through Job validation. The selected mode controls whether populated
+# inferred fields can change.
 def review(db, request):
     by_job = {}
     for field, groups in request.suggestions.items():
@@ -187,6 +195,8 @@ def review(db, request):
     return dict(total=total, changed=changed, skipped=skipped, message=message)
 
 
+# Check both the job and separately stored answers or revisions. A job with no visible draft
+# can still contain work worth keeping.
 def removable(db, records):
     linked = set(
         db.scalars(
@@ -233,6 +243,8 @@ def removable(db, records):
             yield row
 
 
+# Show a preview before deletion. A changed candidate list invalidates the confirmation, and
+# usage history survives the reset.
 def reset(db, confirmation=None):
     records = list(rows(db, "job"))
     remove = list(removable(db, records))

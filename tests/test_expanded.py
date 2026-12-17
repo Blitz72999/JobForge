@@ -1,3 +1,5 @@
+# Simulate a JSearch budget across fresh results and historical pages, including overlap and
+# early exhaustion.
 """Simulated JSearch calls, including a full 300-credit refresh."""
 
 from datetime import date, timedelta

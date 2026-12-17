@@ -1,3 +1,5 @@
+// Use known skill patterns to propose skills from resume text. The profile editor lets the user
+// verify suggestions before saving.
 import type { Data } from "./api";
 import { matchingSkills } from "./localMatch";
 

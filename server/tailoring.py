@@ -1,3 +1,5 @@
+# Handles optional experience bullet edits separately from the summary. Each proposal must
+# remain tied to an original resume line.
 """Review-only rewrites anchored to individual verified employment lines."""
 
 import json
@@ -29,6 +31,8 @@ every tool, number, unit, qualifier and outcome. Never invent scope, results, im
 Omit unchanged bullets. No bullet markers, headings, personal pronouns, commentary or formatting."""
 
 
+# Reject changes that introduce unsupported details. A safe candidate is still a suggestion
+# until the user applies it in Studio.
 def safe(before, after):
     if before.casefold().rstrip(".") == after.casefold().rstrip("."):
         return False
@@ -88,6 +92,8 @@ def safe(before, after):
     return len(words(after) & words(before)) >= max(2, len(words(before)) * 0.45)
 
 
+# Send groups of numbered source lines to Ollama and map approved candidates back to those
+# exact lines.
 def _run(s, j, lines, mode, federal):
     with ai.lock:
         ai.progress.update(
@@ -153,6 +159,7 @@ def _run(s, j, lines, mode, federal):
     return results
 
 
+# Gate rewriting by document type, mode and model availability before using the shared queue.
 def suggest(p, j, s, opt, score):
     if opt.kind == "Cover letter" or opt.mode == "Conservative" or not s.get("model"):
         return []

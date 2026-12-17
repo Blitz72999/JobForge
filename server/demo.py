@@ -1,3 +1,5 @@
+# Supplies fixture records only when explicitly running the demo. The desktop launcher clears
+# demo mode before loading the app.
 """Fictional fixture for the isolated, opt-in preview database only."""
 
 from datetime import datetime, timedelta
@@ -8,6 +10,8 @@ from .profile import Profile
 from .workflow import Options, generate
 
 
+# Populate the preview workspace with example data for the screens that normally depend on
+# imports.
 def seed(db):
     if latest(db, "demo"):
         return

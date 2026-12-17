@@ -1,3 +1,5 @@
+# Check local suggestions against quoted evidence. Review alone must leave the saved profile
+# unchanged, including on error.
 import json
 
 import httpx

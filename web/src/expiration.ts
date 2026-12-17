@@ -1,3 +1,5 @@
+// Browser counterpart of server/expiration.py. Derive availability from dates and observations
+// before evaluating cleanup eligibility.
 import { day, type Job, type State, type Data } from "./api";
 import { manualFields, resetPreview } from "./jobReview";
 import boards from "../../server/boards.json";
@@ -82,6 +84,8 @@ export function availability(j: Job, s: Data, today = day(new Date())) {
   };
 }
 
+// Track returns and absences across board checks so a single missing result is distinguishable
+// from repeated misses.
 export function observe(
   jobs: Job[],
   inventories: Map<string, { ids: Set<string>; complete: boolean }>,
@@ -117,6 +121,7 @@ export function observe(
   }
 }
 
+// Separate protected jobs from removal candidates for the preview and cleanup paths.
 export function cleanupPlan(state: State) {
   const today = day(new Date());
   const jobs = state.jobs.filter(

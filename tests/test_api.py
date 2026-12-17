@@ -1,3 +1,5 @@
+# Follow the desktop HTTP contract across profile, job and application actions, including
+# extension pairing and package preparation.
 from fastapi.testclient import TestClient
 
 from server.main import app

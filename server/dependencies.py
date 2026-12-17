@@ -1,3 +1,5 @@
+# Checks Python requirements before the Windows app imports third-party modules. Store the
+# marker inside this installation's virtual environment.
 """Windows dependency bootstrap. Must run before any third-party imports."""
 
 import hashlib
@@ -7,6 +9,8 @@ import subprocess
 from .paths import ROOT
 
 
+# A matching digest skips pip. Clear the old marker before installation so a failure will
+# trigger a retry on the next launch.
 def sync(root=ROOT, *, force=False):
     env = root / ".venv"
     manifest = root / "requirements.txt"

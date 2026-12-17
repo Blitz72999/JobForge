@@ -1,3 +1,5 @@
+# Simulate multiple Adzuna search windows to verify rotation, history progress and recovery
+# after a failed request.
 """Adzuna fixtures only. The simulated clock advances instead of making network calls."""
 
 from datetime import date, datetime, timedelta

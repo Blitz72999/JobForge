@@ -1,3 +1,5 @@
+# Suggests competencies from current resume text using the configured local model. No review
+# request writes a profile or changes match scores.
 """Read-only review of resume evidence by a local Ollama model."""
 
 import json
@@ -80,6 +82,8 @@ class Review(BaseModel):
     suggestions: list[Proposal] = Field(max_length=6)
 
 
+# Deduplicate overlapping role and resume descriptions while retaining a source label for each
+# quote.
 def evidence(p):
     sections = [(r.employer or r.title or "Employment", r.description) for r in p.roles]
     sections.extend(
@@ -111,6 +115,8 @@ fact IDs per suggestion. Explain briefly how the cited actions support the skill
 Never invent duties, outcomes, credentials, eligibility, proficiency or years of experience."""
 
 
+# Send numbered excerpts in bounded groups. Accept only known competencies and valid indices,
+# then recover each quote from the input rather than model prose.
 def analyze(s, facts, known):
     with ai.lock:
         ai.progress.update(waiting=ai.progress["waiting"] - 1, active=True)
@@ -161,6 +167,8 @@ def analyze(s, facts, known):
             ai.progress.update(active=False)
 
 
+# Check prerequisites before joining the shared Ollama queue. A failed review leaves the
+# editor's built-in suggestions available.
 def suggest(p, s):
     if not s["model"]:
         raise HTTPException(422, "Select a local Ollama model in AI Model Settings.")

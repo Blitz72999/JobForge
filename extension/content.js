@@ -1,3 +1,5 @@
+// Runs inside the selected tab. Read the posting or inspect form controls on request, then
+// apply only the fields the user reviewed.
 (() => {
   if (globalThis.jobforgeLoaded) return;
   globalThis.jobforgeLoaded = true;
@@ -106,6 +108,8 @@
     !x.closest("[hidden],[inert],[aria-hidden=true]");
   const sensitivePattern =
     /consent|agree|signature|certify|acknowledg|attest|truth|terms|privacy|legally|disabil|medical|health|\brace\b|racial|ethnic|hispanic|gender|sexual|orientation|veteran|military|clearance|citizen|criminal|convict|religio|nationality|national origin|birth|ssn|social security|passport|demograph|\bage\b|captcha|eeo|equal opportunity|self identif|sponsor|\bvisa\b|authori[sz]|eligible|background check|password|verification|identity|right to work|work permit|accommodation|marital|immigration|political|drug test|felony|\bsex\b|relocat|one time code|disclos|\bpin\b/;
+  // Combine the clues associated with a control so mapping can recognize a field even when its
+  // internal name is vague.
   function describe(x, id, sections) {
     const group =
       x.closest(wrapper) ||
@@ -280,6 +284,8 @@
     const sections = { roles: [], schools: [] };
     return { nodes, items: nodes.map((x, i) => describe(x, i, sections)) };
   }
+  // Collect a fresh inventory for the assistant. Multi-step sites can replace controls between
+  // screens.
   function scan() {
     const result = inspect();
     fields = result.nodes;
@@ -288,6 +294,7 @@
     return snapshot;
   }
   const instance = crypto.randomUUID?.() || String(Math.random());
+  // Extract posting information from the current page for review before sending it to JobForge.
   function pageInfo() {
     const step =
       read(
@@ -363,6 +370,8 @@
     }
     return false;
   }
+  // Write approved values back into the live controls and let the page observe the changes.
+  // Submission remains manual.
   async function apply(entries, expected) {
     let filled = 0;
     for (const { id, text } of entries) {

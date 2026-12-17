@@ -1,3 +1,5 @@
+// Browser counterpart of the qualification parser. Preserve related clauses when splitting a
+// posting into individual requirements.
 import rules from "../../server/match_rules.json";
 import type { Data } from "./api";
 
@@ -74,6 +76,7 @@ export function requirements(...sources: string[]) {
   return [...result.values()];
 }
 
+// Build comparable rows for the evidence report and remove repeated requirements.
 export function requiredRows(job: Data) {
   const full = requirements(job.specialized);
   const extra = requirements(job.required);
@@ -97,6 +100,7 @@ const administrative = new RegExp(
   "^(?:" + rules.administrative.join("|") + ")",
   "i",
 );
+// Decide which requirements contribute to the numerical match.
 export function scoredRequirement(text: string) {
   const key = identity(text);
   if (heading.test(key)) return false;
@@ -111,6 +115,7 @@ export function scoredRequirement(text: string) {
     (benefits.test(key) && !legal.test(key))
   );
 }
+// Keep applicant confirmations visible separately from scored evidence gaps.
 export function verificationFlags(j: Data) {
   const seen = new Set<string>(),
     flags: string[] = [];

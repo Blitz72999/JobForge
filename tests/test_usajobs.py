@@ -1,3 +1,5 @@
+# Use a multi-page federal response to check full coverage, travel categories and recovery from
+# a later page failure.
 from collections import Counter
 
 import httpx

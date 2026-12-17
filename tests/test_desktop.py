@@ -1,3 +1,5 @@
+# Test shortcut management and desktop controls with substitutes for the host. Browser-only
+# sessions must respect the launcher boundary.
 """Windowless startup, desktop-only controls, and orderly shutdown using local fixtures."""
 
 import sys

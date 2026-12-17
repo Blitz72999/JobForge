@@ -2,6 +2,8 @@
 
 A personal, single-user IT job search and application workspace. Start with verified information, review the suggestions and submit applications yourself. No employer submission or email service is connected.
 
+[Follow the application workflows](WORKFLOW.md) or open **WORKFLOW.html** from the project folder to search the file index, direct calls and desktop API routes. Run `python scripts/workflow_map.py` to refresh the offline guide from the staged file list and current source.
+
 ## Browser workspace
 
 The private site stores files, profile versions, jobs and drafts in IndexedDB on this device. Use a trusted browser profile. Site storage can be erased by the browser. There is no sync with Windows or other devices. In **Settings** you can export a JSON record of the workspace without original files, download the Windows package or erase browser data. Keep copies of your originals and exports. Browser data and exports contain personal information.

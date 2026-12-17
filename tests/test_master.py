@@ -1,3 +1,5 @@
+# Inspect master-style output for formatting, page grouping and compatibility with other resume
+# and letter layouts.
 from io import BytesIO
 
 import pytest

@@ -1,3 +1,5 @@
+# Bridges the Python server to Windows shortcuts, tray commands and notifications. The tray
+# shares a stop event with launch.monitor.
 """Per-user Windows shortcuts and notification area controls."""
 
 import ctypes
@@ -28,6 +30,8 @@ def enabled():
         return None
 
 
+# Copy or remove the per-user startup link and retain the user's opt-out across later setup
+# runs.
 def set_startup(enable):
     link = startup_link()
     if enable:
@@ -68,6 +72,8 @@ def message(text):
         print(text)
 
 
+# Translate the native menu into callbacks. Shutdown is signaled to the application so active
+# work can finish.
 def tray(open_app, stopping):
     import pystray
 
@@ -109,6 +115,8 @@ def run_tray(icon):
         _tray_icon = None
 
 
+# Summarize the enabled sectors in one notification. Notification preferences affect the
+# message and leave the imported jobs intact.
 def notify_jobs(preferences, private, federal):
     """Send a single counts-only summary, excluding muted sectors even from the total."""
     icon = _tray_icon

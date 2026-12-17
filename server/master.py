@@ -1,3 +1,5 @@
+# Renders the master template using shared style values and bundled Carlito fonts. The browser
+# counterpart is masterLayout.ts.
 """Master resume layout. Render the reviewed draft without consulting the current profile."""
 
 import json
@@ -47,6 +49,8 @@ def skill_rows(line):
     return [("skill", k + ":", ", ".join(v)) for k, v in groups.items()]
 
 
+# Interpret the draft as styled blocks so headings, skills and experience can be placed
+# differently on the page.
 def paragraphs(text):
     """Detect only known sections. Keep unrecognized and user-edited lines intact."""
     lines = text.strip().splitlines()
@@ -128,6 +132,7 @@ def measure(text, kind):
     return pdfmetrics.stringWidth(text, face, size)
 
 
+# Measure text with the chosen font so a long bullet can wrap without losing its indentation.
 def wrap(kind, head, tail, compact):
     _, _, _, step, before = STYLE[kind]
     width = 516 - (12 if kind == "bullet" else 0)
@@ -154,6 +159,8 @@ def wrap(kind, head, tail, compact):
     return Block(kind, max(0, before - compact), step - (compact if step == 12 else 0), lines)
 
 
+# Group related lines before moving to the next page. Keep an experience heading with the
+# beginning of its supporting content.
 def paginate(items, compact):
     blocks = [wrap(*row, compact) for row in items]
     pages = [[]]
@@ -193,6 +200,8 @@ def paginate(items, compact):
     return pages
 
 
+# Draw the positioned blocks on a PDF canvas using the same measurements that determined the
+# page breaks.
 def pdf_bytes(pages, footer):
     stream = BytesIO()
     doc = Canvas(stream, pagesize=(612, 792))
@@ -239,6 +248,8 @@ def word_run(p, text, style):
     return r
 
 
+# Build a Word package with paragraph styling and explicit page breaks. Font substitution can
+# still change layout in Word.
 def docx_bytes(pages, footer):
     stream = BytesIO()
     doc = Document()
@@ -289,6 +300,7 @@ def docx_bytes(pages, footer):
     return stream.getvalue()
 
 
+# Prepare the layout once, then select the format-specific writer requested by export.py.
 def render(d, fmt):
     items = list(paragraphs(d["text"]))
     limit = min(d["pages"], 2 if d["kind"] == "Federal resume" else 5)

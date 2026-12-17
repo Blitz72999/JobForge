@@ -1,3 +1,5 @@
+// Display the pages calculated by masterLayout so the preview follows the same line wrapping
+// and page breaks as the document layout.
 import { useState, useEffect } from "react";
 import type { Mark } from "./masterLayout";
 

@@ -1,3 +1,5 @@
+# Windows setup and server.dependencies use this file to install the runtime environment and
+# detect dependency changes.
 fastapi>=0.116,<1
 uvicorn>=0.35,<1
 sqlalchemy>=2.0,<2.1

@@ -1,3 +1,5 @@
+# Reassembles prose into evidence units shared by jobs.match and the federal qualification
+# matrix.
 """Parse posting prose independently of the comma-separated technical skills list."""
 
 import json
@@ -33,6 +35,8 @@ def experience_line(text):
     )
 
 
+# Attach orphaned numbers and wrapped continuations to their text. Preserve independent bullets
+# even when their contents include commas or grades.
 def paragraphs(text):
     """Repair wrapped prose while retaining explicit lists and distinct lines."""
     blocks = []
@@ -66,6 +70,8 @@ def paragraphs(text):
             yield from SENTENCE.split(block)
 
 
+# Strip numbering and punctuation only for comparison. Keep the original line for the user to
+# read.
 def identity(text):
     return NUMBERED.sub("", text).strip().rstrip(".;").casefold()
 
@@ -83,6 +89,8 @@ def requirements(*sources):
     return list(result.values())
 
 
+# Merge specialized experience with extracted requirements. Prefer the complete numbered form
+# when both describe the same requirement.
 def required_rows(job):
     full = requirements(job.get("specialized"))
     extra = requirements(job.get("required"))
@@ -108,6 +116,8 @@ LEGAL = re.compile(RULES["legal"], re.I)
 ADMIN = re.compile("^(?:" + "|".join(RULES["administrative"]) + ")", re.I)
 
 
+# Skip headings and administrative boilerplate but keep substantive requirements that happen to
+# mention the same words.
 def scored_requirement(text):
     key = identity(text)
     if HEADING.match(key):
@@ -120,6 +130,8 @@ def scored_requirement(text):
     return not (ADMIN.match(key) or (BENEFITS.search(key) and not LEGAL.search(key)))
 
 
+# Group repeated citizenship, clearance and eligibility text. Benefits eligibility alone should
+# not trigger a hiring warning.
 def verification_flags(job):
     flags = []
     seen = set()

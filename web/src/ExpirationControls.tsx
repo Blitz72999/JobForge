@@ -1,3 +1,5 @@
+// Show a posting's availability and manage retention settings. Cleanup has a preview step so
+// users can review the scope first.
 import { useState } from "react";
 import { hosted, request, type Data, type Job, type Run } from "./api";
 import { validDays } from "./expiration";
@@ -70,6 +72,8 @@ export function ExpirationControls({
     if (ok) saved(patch);
     setBusy(false);
   };
+  // Ask storage for the eligible records before confirming removal. Storage applies the
+  // protection rules again.
   async function clean(confirm: boolean) {
     setBusy(true);
     setResult("");

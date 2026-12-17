@@ -1,3 +1,5 @@
+# Exercise qualification splitting, duplicate suppression and duration scoring on
+# representative job descriptions.
 """Requirements stay readable from source text through matching and matrix display."""
 
 import pytest

@@ -1,3 +1,5 @@
+# Exercise the standalone build in a browser to verify that workspace actions work without the
+# Windows API.
 """Exercise the standalone offline bundle against local product fixtures only."""
 
 import os

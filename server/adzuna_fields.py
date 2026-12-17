@@ -1,3 +1,5 @@
+# Interprets the short descriptions and structured metadata available from Adzuna. Keep work
+# schedule separate from contract type.
 """Evidence available in Adzuna's short US search results."""
 
 import re
@@ -9,6 +11,8 @@ TYPE = re.compile(
 )
 
 
+# Only treat an explicit country component as country evidence. The display label may contain
+# just a city and county.
 def location(place):
     area = [x.strip() for x in place.get("area") or [] if isinstance(x, str) and x.strip()]
     us = bool(
@@ -52,6 +56,7 @@ def enrich(job):
             )
 
 
+# Keep bullets under their nearest heading and stop at unrelated sections such as benefits.
 def qualifications(job):
     """Keep the bullets below a pasted heading, stopping at the next section."""
     sections = {"required": [], "preferred": []}
@@ -81,6 +86,8 @@ def qualifications(job):
             setattr(job, field, "\n".join(entries)[:4000])
 
 
+# On a repeat import, fill missing fields for the same ad while leaving user corrections and
+# application records intact.
 def backfill(row, incoming):
     """Recover missing provider fields on a normal refresh of the same ad."""
     old = row.body

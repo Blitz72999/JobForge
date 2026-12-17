@@ -1,3 +1,5 @@
+// Reusable job actions and selectors connect lists, tailoring and document history through a
+// stable job ID.
 import { useEffect, useMemo, useState } from "react";
 import {
   Bookmark,
@@ -23,6 +25,8 @@ type Go = (page: string, id?: number, kind?: string) => void;
 const pageSize = 10;
 // A tab-local list for the Recent filter. Viewing a job never selects it in a studio.
 let viewed: number[] = [];
+// Keep recent selections handy without changing which jobs were actually saved by the
+// applicant.
 export function remember(id: number) {
   viewed = [id, ...viewed.filter((n) => n !== id)].slice(0, 50);
 }
@@ -66,6 +70,8 @@ export function JobActions({
   const ready = j.drafts[resume] && j.drafts["Cover letter"];
   const canGenerate =
     state.profiles[0]?.verified && !(hosted && state.demo && !j.sample);
+  // Request the combined package for this posting. The server handles both documents under one
+  // job ID.
   async function prepare() {
     if (ready) return open(j.id);
     if (!canGenerate) return go("Master Resume", j.id);
@@ -186,6 +192,8 @@ function SearchField({
 }
 const saved = (j: Job) => j.saved || j.status === "Shortlisted";
 const drafted = (j: Job) => Object.keys(j.drafts).length > 0;
+// Search within the current selection category. Pass the chosen ID back to the screen so its
+// drafts follow the selection.
 export function JobSelect({
   jobs,
   value,
@@ -376,6 +384,7 @@ type Version = {
   approved: boolean;
   id?: number;
 };
+// Browse stored versions in pages and remove unwanted drafts by their own ID.
 export function DocumentHistory({
   jobs,
   go,

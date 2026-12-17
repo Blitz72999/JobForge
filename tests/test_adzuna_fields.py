@@ -1,3 +1,5 @@
+# Exercise short Adzuna excerpts and later full descriptions. Re-parsing should retain manual
+# corrections and update the match.
 from fastapi.testclient import TestClient
 
 from server.aggregators import convert

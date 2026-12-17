@@ -1,3 +1,5 @@
+# Distributes one provider's allowance over multiple specialties and locations. Each
+# combination resumes independently through aggregators.query_plan.
 """Multi-query discovery using each provider’s own ledger and saved search positions."""
 
 import time
@@ -19,6 +21,8 @@ from .feeds import IncompleteSearch
 from .jobs import STATE_NAMES
 
 
+# Compare configured limits with recorded usage. The search screen and the worker use this
+# calculation to agree on remaining capacity.
 def budget(db, s, name="JSearch"):
     today = date.today()
     history = counts(db, name)
@@ -86,6 +90,8 @@ def hint(s, keyword, location, nationwide, name="JSearch"):
     return f"{places} · {count} search term{'s' if count != 1 else ''} · {size}"
 
 
+# Queue recent local results, recent nationwide results and history separately. Rotating the
+# first specialty keeps a small daily budget from always favoring one term.
 class ExpandedSearch:
     def __init__(self, s, keyword, location, nationwide, restart, name="JSearch"):
         self.name = name
@@ -139,6 +145,8 @@ class ExpandedSearch:
         self.consume(1, self.left)
         return list(self.jobs.values())
 
+    # Work through the queue within an allocation, charging reserved units and collecting
+    # unique jobs for the caller to ingest.
     def consume(self, index, allocation):
         queue = self.groups[index]
         while queue and allocation > 0 and self.left > 0 and not self.stopped:
@@ -199,6 +207,8 @@ class ExpandedSearch:
             if reserved < pages:
                 self.stopped = True
 
+    # Explain how the allowance was divided. A request, a reserved credit and an imported
+    # posting are different counts.
     def report(self):
         local, us, history = self.spent
         status = (
