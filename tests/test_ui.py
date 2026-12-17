@@ -1094,3 +1094,53 @@ def test_older_adzuna_county_labels_with_us_only(url, tmp_path):
         page.get_by_label("US only", exact=True).uncheck()
         expect(listings).to_have_count(6)
         b.close()
+
+
+def test_clearance_and_reviewable_skill_evidence(url):
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=shutil.which("chromium"))
+        page = b.new_page()
+        page.set_default_timeout(5500)
+        page.goto(url)
+        page.evaluate(r"""async ()=>{
+          const post=async (path,data)=>{
+            const r=await fetch("/api/"+path,{method:"POST",headers:{"Content-Type":"application/json","X-JobForge":"1"},body:JSON.stringify(data)});
+            if(!r.ok) throw Error(await r.text());
+          };
+          await post("profile",{name:"Test",verified:true,skills:"OpenVPN, VLANs, Firewall policies",experience:"Provided onsite technical support to hundreds of end users.\nManaged support tickets in Jira."});
+          for (const [company,description] of Object.entries({
+            Held:"Must possess active TS/SCI clearance.",
+            Alternative:"Active US security clearance, or eligibility and willingness to obtain one.",
+            Optional:"Preferred Qualifications:\n• Active DoD Secret security clearance.",
+            Level:"Security clearance: Secret",
+            Unneeded:"No active clearance required.",
+            Current:"Current Secret clearance required."
+          }))await post("jobs",{title:"Network Engineer",location:"Seattle, WA",company,sector:"Private",skills:"VPN, VLAN, Firewall",description});
+          await post("jobs",{title:"IT Specialist",location:"Seattle, WA",company:"Agency",sector:"Federal",description:"Active security clearance required."});
+        }""")
+        page.reload()
+
+        def visit(name):
+            page.get_by_text(name, exact=True).first.click()
+
+        visit("Private Jobs")
+        toggle = page.get_by_label("Hide jobs requiring active clearance")
+        expect(toggle).to_be_checked()
+        expect(page.locator(".listing")).to_have_count(4)
+        expect(page.locator(".listing").filter(has_text="Alternative")).to_have_count(1)
+        visit("Federal Jobs")
+        expect(page.locator(".listing")).to_have_count(0)
+        toggle.uncheck()
+        page.reload()
+        visit("Private Jobs")
+        expect(toggle).not_to_be_checked()
+        expect(page.locator(".listing")).to_have_count(6)
+        visit("Master Resume")
+        for name in ["Customer Service", "Ticketing", "Help Desk", "Jira"]:
+            page.get_by_role("button", name="Add " + name, exact=True).click()
+        expect(page.get_by_role("button", name="Save verified version")).to_be_disabled()
+        expect(page.locator(".tags")).to_contain_text("Customer Service")
+        page.reload()
+        visit("Master Resume")
+        expect(page.get_by_role("button", name="Add Customer Service")).to_be_visible()
+        b.close()

@@ -26,3 +26,12 @@ def listed(text):
     return list(
         dict.fromkeys(canonical(x.strip()) for x in re.split(r"[,;\n•|]", text) if x.strip())
     )
+
+
+# Directional coverage preserves specific products in the original resume.
+COVERAGE = json.loads(Path(__file__).with_name("skill_coverage.json").read_text())
+
+
+def matching_skills(text):
+    keys = {k.casefold() for k in listed(text)}
+    return keys | {COVERAGE[k].casefold() for k in keys if k in COVERAGE}

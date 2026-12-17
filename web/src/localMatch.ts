@@ -1,3 +1,4 @@
+import coverage from "../../server/skill_coverage.json";
 import {
   experienceLine,
   scoredRequirement,
@@ -136,7 +137,7 @@ export function report(j: Job, p: Data, s: Data) {
     .map((k) => p[k])
     .join("\n")
     .toLowerCase();
-  const keys = new Set(items(p.skills).map((x) => x.toLowerCase()));
+  const keys = matchingSkills(p.skills);
   const required = items(j.skills),
     transferable = required.filter((x) => keys.has(x.toLowerCase())),
     skillGaps = required.filter((x) => !transferable.includes(x));
@@ -187,7 +188,7 @@ export function report(j: Job, p: Data, s: Data) {
       )
     : null;
   return {
-    proseVersion: 2,
+    proseVersion: 3,
     score,
     scores,
     missing,
@@ -386,4 +387,11 @@ export async function compose(j: Job, p: Data, opt: Data) {
     approved: false,
     updated: new Date().toISOString(),
   };
+}
+
+export function matchingSkills(skills = "") {
+  const keys = new Set(items(skills).map((x) => x.toLowerCase()));
+  for (const [specific, general] of Object.entries(coverage))
+    if (keys.has(specific)) keys.add(general.toLowerCase());
+  return keys;
 }

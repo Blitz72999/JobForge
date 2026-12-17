@@ -14,6 +14,14 @@ Start with **Master Resume** to verify your information. The site lets you filte
 - Choose **Private Jobs** for employment type, IT specialty, pay, workplace, experience, location and mileage. Distances are estimates from US ZIP coordinates. Use a ZIP or city and two-letter state. Nationwide remote jobs without a city are excluded from a radius. The first stated minimum years of experience maps to entry below 2, junior from 2, mid-level from 4, senior from 6 and expert from 8. You can correct inferred levels.
 - Pay filters require an overlapping annual range. A $75k minimum may include a posting whose range starts below $75k and ends above it. Unknown fields generally drop out when filtered. Telework N/A includes unlisted values. Filters are independent per menu and persist in the tab until reset.
 
+## Clearance filtering and skill review in 1.14.0
+
+**Hide jobs requiring active clearance** appears next to **US only** on Overview, Recommended Jobs, Private Jobs and Federal Jobs. It starts enabled and remembers your choice in this browser. It also applies to the quick search. It leaves imports, notifications, automatic drafting and Application Tracker unchanged. Jobs offering a path to obtain clearance or listing it only as a preference should stay visible. Wording varies, especially in excerpts. Toggle the filter off to double-check and verify the original posting.
+
+**Confirm eligibility** has no direct effect on your score. A separate qualification in the scored evidence can still affect the result. Verify the hiring path, citizenship and security requirements yourself.
+
+**Master Resume → Suggested skills** shows evidence from your work history and projects. Review each example, choose Add for relevant skills and save a verified version. Suggestions carry no points until verified. Matching recognizes specific verified skills that cover a general requirement, such as OpenVPN for VPN. The reverse does not establish experience with a particular product. Existing profiles do not need to be uploaded again.
+
 ## Match review and job expiration in 1.13.0
 
 Open **Recommended Jobs → Why are my matches low?** to see scored openings below your saved threshold. Choose Private or Federal to compare them. The analysis follows current filters and excludes completed or archived applications and unscored jobs. Select a row for an example. Each point figure is the average shortfall from 100 across below-threshold jobs, using the weights of the criteria each posting supplies. Skill and review counts count each job once per item. Review checks can change an Apply suggestion to Review. They carry no direct point deduction. A requirement mentioned in a check can also be scored separately. Verify eligibility and clearance yourself.

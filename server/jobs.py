@@ -21,7 +21,7 @@ from .qualifications import (
     scored_requirement,
     verification_flags,
 )
-from .skills import detect, listed
+from .skills import detect, listed, matching_skills
 
 STATUSES = [
     "Discovered",
@@ -535,7 +535,7 @@ def match(j, p, s):
     if not p:
         return None
     proof = evidence(p).casefold()
-    verified = {k.casefold() for k in listed(p.get("skills", ""))}
+    verified = matching_skills(p.get("skills", ""))
     needed = listed(j["skills"])
     scores = {}
     missing = []

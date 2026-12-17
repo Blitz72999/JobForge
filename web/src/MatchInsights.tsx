@@ -149,9 +149,10 @@ export function MatchInsights({
             </p>
           )}
           <p className="hint">
-            Checks carry no point deduction. They can prompt a review even on a
-            strong match. A requirement mentioned in a check can also appear in
-            scored text.
+            Checks carry no point deduction. “Confirm eligibility” does not
+            reduce your match score. Checks can prompt a review even on a strong
+            match. A requirement mentioned in a check can also appear in scored
+            text.
           </p>
         </>
       )}

@@ -82,7 +82,7 @@ export async function localRequest(
       lastCleanup = today;
     }
     // Refresh legacy reports in memory until the next workspace save.
-    if (current.jobs.some((j) => j.report && j.report.proseVersion !== 2)) {
+    if (current.jobs.some((j) => j.report && j.report.proseVersion !== 3)) {
       for (const j of current.jobs)
         j.report = report(j, current.profiles[0], current.settings);
     }

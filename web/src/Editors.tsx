@@ -1,3 +1,4 @@
+import { skillSuggestions } from "./skillSuggestions";
 import { Availability, ExpirationControls } from "./ExpirationControls";
 import { AdzunaStatus } from "./AdzunaStatus";
 import { JobManagement } from "./JobManagement";
@@ -184,6 +185,7 @@ export function Profile({ state, run, job, open }: Context & { job?: Job }) {
       ? {}
       : { ...clean(state.profiles[0]), ...state.autofillUpdates },
   );
+  const suggestions = skillSuggestions(v);
   const [ok, O] = useState(false);
   const [showRecords, show] = useState(
     !!Object.keys(state.autofillUpdates || {}).length,
@@ -375,6 +377,32 @@ export function Profile({ state, run, job, open }: Context & { job?: Job }) {
       </section>
       <div className="stack">
         <section className="card pane">
+          {suggestions.length > 0 && (
+            <div className="skillReview">
+              <h2>Suggested skills</h2>
+              <p>
+                Review the resume evidence below. Add only skills you used, then
+                save a verified version to update your matches.
+              </p>
+              {suggestions.map(({ skill, evidence }) => (
+                <div className="inset" key={skill}>
+                  <button
+                    className="btn"
+                    onClick={() => {
+                      set({
+                        ...v,
+                        skills: [v.skills, skill].filter(Boolean).join(", "),
+                      });
+                      O(false);
+                    }}
+                  >
+                    Add {skill}
+                  </button>
+                  <p className="hint">{evidence}</p>
+                </div>
+              ))}
+            </div>
+          )}
           <h2>Skills for matching · {items(v.skills).length}</h2>
           <p>
             Click a skill to remove it. Add others in the technical skills
@@ -857,9 +885,10 @@ export function JobDetails({ job: j, state, go, run }: Context & { job: Job }) {
             <section className="verification">
               <h3>Review checks</h3>
               <p className="hint">
-                These alerts do not subtract points. Verify eligibility,
-                citizenship and clearance directly with the employer. Scored
-                requirements are listed separately.
+                “Confirm eligibility” and other review checks do not subtract
+                points from your match score. Verify eligibility, citizenship
+                and clearance directly with the employer. Scored requirements
+                are listed separately.
               </p>
               {r.flags.map((x: string) => (
                 <p key={x} className="warn">

@@ -1,0 +1,9 @@
+{
+  "openvpn": "VPN",
+  "openvpn server": "VPN",
+  "firewall policies": "Firewalls",
+  "firewall administration": "Firewalls",
+  "firewall configuration": "Firewalls",
+  "vlan configuration": "VLAN",
+  "jira service management": "Jira"
+}

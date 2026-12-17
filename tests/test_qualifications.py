@@ -100,3 +100,17 @@ def test_separate_evidence_from_instructions_and_verification():
     job.update(required=true_rule, eligibility=true_rule)
     assert matrix(job, profile)[0]["requirement"] == true_rule
     assert "Confirm eligibility · " + true_rule in match(job, profile, settings)["flags"]
+
+
+def test_verified_network_skills_cover_general_terms_only():
+    profile = {"skills": "OpenVPN, VLANs, Firewall policies, Jira"}
+    job = Job(
+        title="Network Engineer",
+        company="Example",
+        skills="VPN, VLAN, Firewall, Jira, Help Desk, Customer Service",
+    ).model_dump()
+    result = match(job, profile, Settings().model_dump())
+    assert result["skillGaps"] == ["Help Desk", "Customer Service"]
+    assert result["scores"]["Skills"] == 67
+    job.update(skills="OpenVPN")
+    assert match(job, {"skills": "VPN"}, Settings().model_dump())["skillGaps"] == ["OpenVPN"]

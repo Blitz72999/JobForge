@@ -1,3 +1,4 @@
+import { needsClearance } from "./clearance";
 import { MatchInsights } from "./MatchInsights";
 import { listingVisible } from "./expiration";
 import {
@@ -215,6 +216,9 @@ function App() {
     [query, Q] = useState(""),
     [mobile, M] = useState(false),
     [availability, showAvailability] = useState("default"),
+    [hideClearance, setHideClearance] = useState(
+      localStorage.jobforgeHideClearance !== "off",
+    ),
     [usOnly, setUSOnly] = useState(localStorage.jobforgeUSOnly !== "off"),
     [light, L] = useState(localStorage.theme === "light"),
     [busy, B] = useState(""),
@@ -387,11 +391,15 @@ function App() {
     "Private Jobs",
   ].includes(page);
   const inCountry = discoveryPage && usOnly ? jobs.filter(usListing) : jobs;
-  const visible = discoveryPage
+  const available = discoveryPage
     ? inCountry.filter((j) =>
         listingVisible(j, availability, settings.hidePossible),
       )
     : jobs;
+  const visible =
+    discoveryPage && hideClearance
+      ? available.filter((j) => !needsClearance(j))
+      : available;
   const discovery = { ...context, state: { ...state, jobs: visible } };
   const hidden = jobs.length - inCountry.length;
   const find = (j: Job, q: string) =>
@@ -624,6 +632,23 @@ function App() {
                 />{" "}
                 US only
               </label>
+              <label
+                className="check"
+                title="Keeps postings that allow you to obtain clearance after applying. Check the full announcement for details."
+              >
+                <input
+                  type="checkbox"
+                  checked={hideClearance}
+                  onChange={(e) => {
+                    setHideClearance(e.target.checked);
+                    localStorage.jobforgeHideClearance = e.target.checked
+                      ? "on"
+                      : "off";
+                    I(25);
+                  }}
+                />
+                Hide jobs requiring active clearance
+              </label>
               <label className="listingAvailability">
                 Availability
                 <select
@@ -650,6 +675,13 @@ function App() {
                 {usOnly
                   ? `${hidden} hidden across searches, including remote jobs without a US location.`
                   : "Showing all countries and unspecified locations."}{" "}
+                {hideClearance && (
+                  <>
+                    {available.length - visible.length} hidden for active
+                    clearance. Jobs that allow you to obtain clearance remain
+                    visible.{" "}
+                  </>
+                )}
                 Application Tracker keeps every job.
               </span>
             </div>
@@ -923,7 +955,9 @@ function App() {
                       j,
                       discoveryPage ? availability : "default",
                       settings.hidePossible,
-                    ) && find(j, ask),
+                    ) &&
+                    (!hideClearance || !needsClearance(j)) &&
+                    find(j, ask),
                 )
                 .slice(0, 10)
                 .map((j) => (
