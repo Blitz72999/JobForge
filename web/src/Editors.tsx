@@ -7,7 +7,13 @@ import { JobSelect } from "./JobTools";
 import { PostingAge } from "./PostingAge";
 import boards from "../../server/boards.json";
 import { MasterPreview } from "./MasterPreview";
-import { useLayoutEffect, useEffect, useState, type ReactNode } from "react";
+import {
+  useRef,
+  useLayoutEffect,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
 import { hosted } from "./api";
 import { items } from "./localMatch";
 import { specialties } from "./discovery";
@@ -186,6 +192,15 @@ export function Profile({ state, run, job, open }: Context & { job?: Job }) {
       ? {}
       : { ...clean(state.profiles[0]), ...state.autofillUpdates },
   );
+  const verification = useRef<HTMLInputElement>(null);
+  const savedSkills = new Set(
+    items(hosted && state.demo ? "" : state.profiles[0]?.skills).map((s) =>
+      s.toLowerCase(),
+    ),
+  );
+  const addedSkills = items(v.skills).filter(
+    (s) => !savedSkills.has(s.toLowerCase()),
+  );
   const suggestions = skillSuggestions(v);
   const [ok, O] = useState(false);
   const [showRecords, show] = useState(
@@ -232,266 +247,299 @@ export function Profile({ state, run, job, open }: Context & { job?: Job }) {
     );
 
   return (
-    <div className="two">
-      <section className="card pane">
-        <div className="between">
-          <h2>Professional profile</h2>
-          <label className="btn primary">
-            <Upload />
-            Upload master resume
-            <input
-              hidden
-              type="file"
-              accept=".docx,.pdf,.txt"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (!f) return;
-                const fd = new FormData();
-                fd.append("file", f);
-                run(async () => {
-                  const imported = await request("import", fd);
-                  set(imported);
-                  show(true);
-                  notify(
-                    "Review the records extracted from your upload. Add any missing details before saving.",
-                  );
-                  O(false);
-                }, "Review parsed details before verifying.");
-                e.target.value = "";
-              }}
-            />
-          </label>
-        </div>
-        <p>
-          PDF, DOCX or TXT · 5 MB maximum.{" "}
-          {hosted
-            ? "The file is read and stored only in this browser. Use Settings to clear it."
-            : "Files stay on this computer."}{" "}
-          Review every skill and remove any you cannot substantiate before
-          saving.
-        </p>
-        {hosted && state.demo && (
+    <div>
+      <div className="two">
+        <section className="card pane">
+          <div className="between">
+            <h2>Professional profile</h2>
+            <label className="btn primary">
+              <Upload />
+              Upload master resume
+              <input
+                hidden
+                type="file"
+                accept=".docx,.pdf,.txt"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  const fd = new FormData();
+                  fd.append("file", f);
+                  run(async () => {
+                    const imported = await request("import", fd);
+                    set(imported);
+                    show(true);
+                    notify(
+                      "Review the records extracted from your upload. Add any missing details before saving.",
+                    );
+                    O(false);
+                  }, "Review parsed details before verifying.");
+                  e.target.value = "";
+                }}
+              />
+            </label>
+          </div>
           <p>
-            Saving your first verified version replaces the sample profile.
-            Remove sample jobs in Settings.
+            PDF, DOCX or TXT · 5 MB maximum.{" "}
+            {hosted
+              ? "The file is read and stored only in this browser. Use Settings to clear it."
+              : "Files stay on this computer."}{" "}
+            Review every skill and remove any you cannot substantiate before
+            saving.
           </p>
-        )}
-        {job && (
-          <button className="link" onClick={() => open(job.id)}>
-            Return to {job.title} at {job.company}
-          </button>
-        )}
-        <Fields
-          v={v}
-          set={(x) => {
-            set(x);
-            O(false);
-          }}
-          fields="name:Full name *|email:Email|phone:Phone|location:Address or location|links:Professional links:full|summary:Professional summary:area|experience:Employment history and accomplishments:area|skills:Technical skills (comma separated):area|education:Education:area|projects:Projects:area|certifications:Certifications:area|salary:Salary expectations|availability:Availability|authorization:Work authorization|clearance:Clearance|eligibility:Federal eligibility and preferences:area|federal:Federal employment details (employer, dates, hours per week, series, grade and supervisor):area"
-        />
-        {!hosted && (
-          <details
-            open={showRecords}
-            onToggle={(e) => show(e.currentTarget.open)}
-          >
-            <summary>
-              Firefox autofill records · {v.roles?.length || 0} jobs ·{" "}
-              {v.schools?.length || 0} schools
-            </summary>
-            {notice && <p className="mint">{notice}</p>}
+          {hosted && state.demo && (
             <p>
-              Uploads fill these entries automatically. If you edit Employment
-              history or Education above, rebuild the entries or edit them
-              below. Missing dates stay blank. Use YYYY-MM for month fields.
+              Saving your first verified version replaces the sample profile.
+              Remove sample jobs in Settings.
             </p>
-            <button className="btn" onClick={rebuild}>
-              <RotateCw />
-              Rebuild from resume text
+          )}
+          {job && (
+            <button className="link" onClick={() => open(job.id)}>
+              Return to {job.title} at {job.company}
             </button>
-            {["roles", "schools"].map((k) => {
-              const roles = k === "roles",
-                rows: Data[] = v[k] || [];
-              const change = (next: Data[]) => {
-                set({ ...v, [k]: next });
-                O(false);
-              };
-              return (
-                <section key={k} className="stack">
-                  <h3>{roles ? "Employment" : "Education"}</h3>
-                  {rows.map((record, i) => (
-                    <div key={i} className="inset">
-                      <Fields
-                        v={record}
-                        set={(entry) =>
-                          change(rows.map((r, n) => (n === i ? entry : r)))
-                        }
-                        fields={
-                          roles
-                            ? "title:Job title|employer:Employer|location:Work location|start:Start date|end:End date|description:Responsibilities:area"
-                            : "school:School|degree:Degree|major:Field of study|concentration:Concentration|location:School location|start:Start date|end:End or graduation date"
-                        }
-                      />
-                      <button
-                        className="link"
-                        onClick={() => change(rows.filter((_, n) => n !== i))}
-                      >
-                        Remove entry
-                      </button>
-                    </div>
-                  ))}
-                  <button
-                    className="btn"
-                    disabled={rows.length >= (roles ? 50 : 30)}
-                    onClick={() => change([...rows, {}])}
-                  >
-                    <Plus />
-                    {roles ? "Add employment" : "Add school"}
-                  </button>
-                </section>
-              );
-            })}
-          </details>
-        )}
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={ok}
-            onChange={(e) => O(e.target.checked)}
-          />
-          I have verified the facts and dates above.
-        </label>
-        <button
-          className="btn primary"
-          disabled={!ok || !v.name}
-          onClick={() =>
-            run(async () => {
-              await request("profile", { ...v, verified: true });
-              O(false);
-              notify("");
-              if (job) open(job.id);
-            }, "New profile version saved")
-          }
-        >
-          <Save />
-          Save verified version
-        </button>
-      </section>
-      <div className="stack">
-        {!hosted && (
-          <SkillReview
-            key={JSON.stringify([state.settings.model, reviewSource(v)])}
-            profile={v}
-            model={state.settings.model}
-            add={(name) => {
-              set({
-                ...v,
-                skills: [v.skills, name].filter(Boolean).join(", "),
-              });
+          )}
+          <Fields
+            v={v}
+            set={(x) => {
+              set(x);
               O(false);
             }}
+            fields="name:Full name *|email:Email|phone:Phone|location:Address or location|links:Professional links:full|summary:Professional summary:area|experience:Employment history and accomplishments:area|skills:Technical skills (comma separated):area|education:Education:area|projects:Projects:area|certifications:Certifications:area|salary:Salary expectations|availability:Availability|authorization:Work authorization|clearance:Clearance|eligibility:Federal eligibility and preferences:area|federal:Federal employment details (employer, dates, hours per week, series, grade and supervisor):area"
           />
-        )}
-        <section className="card pane">
-          {suggestions.length > 0 && (
-            <div className="skillReview">
-              <h2>Suggested skills</h2>
+          {!hosted && (
+            <details
+              open={showRecords}
+              onToggle={(e) => show(e.currentTarget.open)}
+            >
+              <summary>
+                Firefox autofill records · {v.roles?.length || 0} jobs ·{" "}
+                {v.schools?.length || 0} schools
+              </summary>
+              {notice && <p className="mint">{notice}</p>}
               <p>
-                Review the resume evidence below. Add only skills you used, then
-                save a verified version to update your matches.
+                Uploads fill these entries automatically. If you edit Employment
+                history or Education above, rebuild the entries or edit them
+                below. Missing dates stay blank. Use YYYY-MM for month fields.
               </p>
-              {suggestions.map(({ skill, evidence }) => (
-                <div className="inset" key={skill}>
-                  <button
-                    className="btn"
-                    onClick={() => {
-                      set({
-                        ...v,
-                        skills: [v.skills, skill].filter(Boolean).join(", "),
-                      });
-                      O(false);
-                    }}
-                  >
-                    Add {skill}
-                  </button>
-                  <p className="hint">{evidence}</p>
-                </div>
+              <button className="btn" onClick={rebuild}>
+                <RotateCw />
+                Rebuild from resume text
+              </button>
+              {["roles", "schools"].map((k) => {
+                const roles = k === "roles",
+                  rows: Data[] = v[k] || [];
+                const change = (next: Data[]) => {
+                  set({ ...v, [k]: next });
+                  O(false);
+                };
+                return (
+                  <section key={k} className="stack">
+                    <h3>{roles ? "Employment" : "Education"}</h3>
+                    {rows.map((record, i) => (
+                      <div key={i} className="inset">
+                        <Fields
+                          v={record}
+                          set={(entry) =>
+                            change(rows.map((r, n) => (n === i ? entry : r)))
+                          }
+                          fields={
+                            roles
+                              ? "title:Job title|employer:Employer|location:Work location|start:Start date|end:End date|description:Responsibilities:area"
+                              : "school:School|degree:Degree|major:Field of study|concentration:Concentration|location:School location|start:Start date|end:End or graduation date"
+                          }
+                        />
+                        <button
+                          className="link"
+                          onClick={() => change(rows.filter((_, n) => n !== i))}
+                        >
+                          Remove entry
+                        </button>
+                      </div>
+                    ))}
+                    <button
+                      className="btn"
+                      disabled={rows.length >= (roles ? 50 : 30)}
+                      onClick={() => change([...rows, {}])}
+                    >
+                      <Plus />
+                      {roles ? "Add employment" : "Add school"}
+                    </button>
+                  </section>
+                );
+              })}
+            </details>
+          )}
+          <label className="check">
+            <input
+              type="checkbox"
+              ref={verification}
+              checked={ok}
+              onChange={(e) => O(e.target.checked)}
+            />
+            I have verified the facts and dates above.
+          </label>
+          <button
+            className="btn primary"
+            disabled={!ok || !v.name}
+            onClick={() =>
+              run(async () => {
+                await request("profile", { ...v, verified: true });
+                O(false);
+                notify("");
+                if (job) open(job.id);
+              }, "New profile version saved")
+            }
+          >
+            <Save />
+            Save verified version
+          </button>
+        </section>
+        <div className="stack">
+          {!hosted && (
+            <SkillReview
+              key={JSON.stringify([state.settings.model, reviewSource(v)])}
+              profile={v}
+              model={state.settings.model}
+              add={(name) => {
+                set({
+                  ...v,
+                  skills: [v.skills, name].filter(Boolean).join(", "),
+                });
+                O(false);
+              }}
+            />
+          )}
+          <section className="card pane">
+            {suggestions.length > 0 && (
+              <div className="skillReview">
+                <h2>Suggested skills</h2>
+                <p>
+                  Review the resume evidence below. Add only skills you used,
+                  then save a verified version to update your matches.
+                </p>
+                {suggestions.map(({ skill, evidence }) => (
+                  <div className="inset" key={skill}>
+                    <h3 className="proposedSkill">{skill}</h3>
+                    <strong className="reviewLabel">
+                      Why this skill was suggested
+                    </strong>
+                    <p>{evidence}</p>
+                    <button
+                      className="btn"
+                      onClick={() => {
+                        set({
+                          ...v,
+                          skills: [v.skills, skill].filter(Boolean).join(", "),
+                        });
+                        O(false);
+                      }}
+                    >
+                      Add {skill}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <h2>Skills for matching · {items(v.skills).length}</h2>
+            <p>
+              Click a skill to remove it. Add others in the technical skills
+              field.
+            </p>
+            <div className="tags">
+              {items(v.skills).map((skill) => (
+                <button
+                  className="skill"
+                  key={skill}
+                  onClick={() => {
+                    set({
+                      ...v,
+                      skills: items(v.skills)
+                        .filter((x) => x !== skill)
+                        .join(", "),
+                    });
+                    O(false);
+                  }}
+                >
+                  {skill} <X size={12} />
+                </button>
               ))}
             </div>
-          )}
-          <h2>Skills for matching · {items(v.skills).length}</h2>
-          <p>
-            Click a skill to remove it. Add others in the technical skills
-            field.
-          </p>
-          <div className="tags">
-            {items(v.skills).map((skill) => (
+          </section>
+          <section className="card pane">
+            <h2>Federal work history</h2>
+            <p>
+              For each position, include employer, job title, month/year dates,
+              hours per week and relevant accomplishments. Include series and
+              grade for past federal work only.
+            </p>
+          </section>
+          <section className="card pane">
+            <h2>Version history</h2>
+            <p>Select a version to review or restore it as a new copy.</p>
+            {(hosted && state.demo ? [] : state.profiles).map((p, i) => (
               <button
-                className="skill"
-                key={skill}
+                key={p.id}
+                className="result"
                 onClick={() => {
-                  set({
-                    ...v,
-                    skills: items(v.skills)
-                      .filter((x) => x !== skill)
-                      .join(", "),
-                  });
+                  set(clean(p));
                   O(false);
                 }}
               >
-                {skill} <X size={12} />
+                Version {state.profiles.length - i} · {labelDate(p.stamp)}
+                <RotateCw size={16} />
               </button>
             ))}
-          </div>
-        </section>
-        <section className="card pane">
-          <h2>Federal work history</h2>
-          <p>
-            For each position, include employer, job title, month/year dates,
-            hours per week and relevant accomplishments. Include series and
-            grade for past federal work only.
-          </p>
-        </section>
-        <section className="card pane">
-          <h2>Version history</h2>
-          <p>Select a version to review or restore it as a new copy.</p>
-          {(hosted && state.demo ? [] : state.profiles).map((p, i) => (
-            <button
-              key={p.id}
-              className="result"
-              onClick={() => {
-                set(clean(p));
-                O(false);
-              }}
-            >
-              Version {state.profiles.length - i} · {labelDate(p.stamp)}
-              <RotateCw size={16} />
-            </button>
-          ))}
-        </section>
-        <section className="card pane">
-          <h2>Original files</h2>
-          <p>
-            Imported files remain unchanged. Check parsed text against the
-            original, including contact details and employment dates.
-          </p>
-          {state.files.map((f) => (
-            <button
-              className="result"
-              key={f.id}
-              onClick={() =>
-                run(
-                  () => request("original/" + f.id, undefined, "GET", true),
-                  "",
-                  false,
-                )
-              }
-            >
-              {f.name}
-              <Download size={16} />
-            </button>
-          ))}
-        </section>
+          </section>
+          <section className="card pane">
+            <h2>Original files</h2>
+            <p>
+              Imported files remain unchanged. Check parsed text against the
+              original, including contact details and employment dates.
+            </p>
+            {state.files.map((f) => (
+              <button
+                className="result"
+                key={f.id}
+                onClick={() =>
+                  run(
+                    () => request("original/" + f.id, undefined, "GET", true),
+                    "",
+                    false,
+                  )
+                }
+              >
+                {f.name}
+                <Download size={16} />
+              </button>
+            ))}
+          </section>
+        </div>
       </div>
+      {addedSkills.length > 0 && (
+        <div className="skillSaveNotice">
+          <div role="status">
+            <strong>
+              {addedSkills.length === 1
+                ? "1 unsaved skill"
+                : addedSkills.length + " unsaved skills"}
+            </strong>
+            <p>
+              Verify your resume and select <b>Save verified version</b> to use{" "}
+              {addedSkills.length === 1 ? "this skill" : "these skills"} in
+              matches.
+            </p>
+          </div>
+          <button
+            className="btn primary"
+            onClick={() => {
+              verification.current?.focus({ preventScroll: true });
+              verification.current?.scrollIntoView({ block: "center" });
+            }}
+          >
+            <Save size={16} />
+            Go to verification
+          </button>
+        </div>
+      )}
     </div>
   );
 }

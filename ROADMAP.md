@@ -147,3 +147,7 @@ Automated fixtures exercise the local model boundary, invalid evidence reference
 ## GitHub Desktop upgrades in 1.16.0
 
 The main branch now includes the Windows interface. Startup checks the runtime requirements before loading application dependencies. Tests cover unchanged requirements, changed requirements, failed installation and retry, launching without site packages, and bundled entry assets. Verify shortcuts, silent pip execution, Python package upgrades and the tray on a native Windows installation. Stop the app before pulling changes. Pip does not guarantee rollback after an interrupted update.
+
+## Skill review clarity in 1.16.1
+
+Browser tests cover the skill heading and evidence labels, draft additions, the unsaved count, verification shortcut and persistence after saving. An unsaved draft is still lost on navigation or reload. Native Windows display scaling remains unverified.

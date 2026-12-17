@@ -1875,9 +1875,65 @@ button.stat label {
 .insightRow:hover { background:var(--hover); color:var(--text) }
 .verification .warn { white-space:pre-line }
 @media(max-width:900px){.insightGrid { grid-template-columns:1fr }}
-.aiSkills article { margin-top: 14px; overflow-wrap: anywhere; }
+.aiSkills article { margin-top: 14px; height: auto; overflow: visible; white-space: normal; color: var(--text); }
 .aiSkills blockquote {
   margin: 12px 0; padding: 2px 12px;
   border-left: 2px solid #20c8bc; color: var(--muted); line-height: 1.5;
 }
-.aiSkills .toolbar { margin: 12px 0 0; }
+.aiSkills .toolbar { margin: 18px 0 0; gap: 8px; }
+.aiSkills .proposalLabel {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sub);
+  margin-bottom: 4px;
+}
+.inset .proposedSkill {
+  color: var(--mint);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -.45px;
+  text-transform: none;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 14px;
+  margin-bottom: 15px;
+}
+.inset .reviewLabel {
+  display: block;
+  color: var(--text);
+  font-size: 14px;
+  margin-bottom: 6px;
+}
+.aiSkills blockquote { color: var(--sub); }
+.aiSkills blockquote strong, .aiSkills > p strong { color: var(--text); }
+
+.skillSaveNotice {
+  position: sticky;
+  bottom: 12px;
+  z-index: 5;
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--amber);
+  background: var(--panel);
+  box-shadow: 0 6px 26px #0003;
+  padding: 14px 18px;
+}
+.skillSaveNotice strong { color: var(--amber); font-size: 16px; }
+.light .skillSaveNotice strong { color: #8c5100; }
+.skillSaveNotice p { font-size: 13px; margin-top: 4px; line-height: 1.45; }
+.skillSaveNotice b { color: var(--text); }
+.skillSaveNotice button { flex: none; }
+@media (max-width: 640px) {
+  .skillSaveNotice { flex-wrap: wrap; padding: 10px 12px; gap: 6px; }
+  .skillSaveNotice strong { font-size: 14px; }
+  .skillSaveNotice button { min-height: 34px; padding: 6px 10px; }
+  .skillSaveNotice p { margin-top: 2px; font-size: 12px; }
+  .skillSaveNotice > div { flex: 1 1 180px; }
+  .skillSaveNotice button svg { display: none; }
+}

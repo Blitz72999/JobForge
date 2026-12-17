@@ -66,9 +66,9 @@ export function SkillReview({
     <section className="card pane aiSkills">
       <h2>Local AI skill review</h2>
       <p>
-        Check your resume for technical skills and federal competencies. Review
-        the quoted evidence before accepting a suggestion. Save a verified
-        version to update your matches.
+        Check each suggestion against your resume.{" "}
+        <strong>Save a verified version after adding skills</strong> to update
+        your matches.
       </p>
       {model ? (
         <>
@@ -110,8 +110,13 @@ export function SkillReview({
         const valid = name.length > 1 && !/[,;|•\n]/.test(name) && !duplicate;
         return (
           <article className="inset" key={x.skill}>
-            <h3>{x.skill}</h3>
+            <span className="proposalLabel">Suggested skill</span>
+            <h3 className="proposedSkill">{name || x.skill}</h3>
+            <strong className="reviewLabel">
+              Why this skill was suggested
+            </strong>
             <p>{x.explanation}</p>
+            <strong className="reviewLabel">Evidence from your resume</strong>
             {x.evidence.map((q, i) => (
               <blockquote key={i}>
                 <strong>{q.source}</strong>
@@ -147,7 +152,7 @@ export function SkillReview({
                   dismiss(x.skill);
                 }}
               >
-                Accept
+                Add skill to draft
               </button>
               <button
                 className="btn"
