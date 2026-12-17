@@ -39,8 +39,15 @@ if (!(Test-Path 'web\dist\index.html')) {
 }
 & $Python -m alembic upgrade head
 Assert-Exit 'Database migration'
-$Windowless = Join-Path $PSScriptRoot '.venv\Scripts\pythonw.exe'
-if (!(Test-Path -LiteralPath $Windowless)) { throw 'A Windows Python installation with pythonw.exe is required.' }
+$Windowless = Join-Path $PSScriptRoot '.venv\Scripts\JobForge.exe'
+$LaunchArgs = ''
+& $Python -m server.windows_host
+if ($LASTEXITCODE -ne 0) {
+    Write-Warning 'JobForge.exe could not be built or verified. Using Python for this installation. Rerun setup to retry.'
+    $Windowless = Join-Path $PSScriptRoot '.venv\Scripts\pythonw.exe'
+    $LaunchArgs = '-m server.launch'
+    if (!(Test-Path -LiteralPath $Windowless)) { throw 'A Windows Python installation with pythonw.exe is required.' }
+}
 $Shell = New-Object -ComObject WScript.Shell
 function New-JobForgeShortcut([string]$Path, [string]$Arguments) {
     $Shortcut = $Shell.CreateShortcut($Path)
@@ -51,13 +58,13 @@ function New-JobForgeShortcut([string]$Path, [string]$Arguments) {
     $Shortcut.Description = 'JobForge personal job search'
     $Shortcut.Save()
 }
-New-JobForgeShortcut (Join-Path $PSScriptRoot '.venv\JobForge.background.lnk') '-m server.launch --background'
+New-JobForgeShortcut (Join-Path $PSScriptRoot '.venv\JobForge.background.lnk') ("$LaunchArgs --background".Trim())
 & $Python -m server.desktop
 Assert-Exit 'Windows startup configuration'
-New-JobForgeShortcut (Join-Path $PSScriptRoot 'JobForge.lnk') '-m server.launch'
-New-JobForgeShortcut (Join-Path ([Environment]::GetFolderPath('Programs')) 'JobForge.lnk') '-m server.launch'
+New-JobForgeShortcut (Join-Path $PSScriptRoot 'JobForge.lnk') $LaunchArgs
+New-JobForgeShortcut (Join-Path ([Environment]::GetFolderPath('Programs')) 'JobForge.lnk') $LaunchArgs
 Write-Host 'Preparing local Ollama. After setup, use JobForge from the Start menu.'
 & $Python -m server.local_setup
 Assert-Exit 'Local model setup'
-New-Item -Path '.venv\desktop-ready' -ItemType File -Force | Out-Null
+Set-Content -LiteralPath '.venv\desktop-ready' -Value ([IO.Path]::GetFileName($Windowless)) -Encoding ASCII
 Write-Host 'Setup complete. Use the JobForge shortcut for windowless launches.'

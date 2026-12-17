@@ -7,6 +7,7 @@ import {
   Mail,
   Search,
   Sparkles,
+  Trash2,
 } from "lucide-react";
 import {
   day,
@@ -375,7 +376,17 @@ type Version = {
   approved: boolean;
   id?: number;
 };
-export function DocumentHistory({ jobs, go }: { jobs: Job[]; go: Go }) {
+export function DocumentHistory({
+  jobs,
+  go,
+  run,
+}: {
+  jobs: Job[];
+  go: Go;
+  run: Run;
+}) {
+  const [removing, selectRemoval] = useState<Version>();
+  const [pending, setPending] = useState(false);
   const [archive, load] = useState<Data[]>([]),
     [error, fail] = useState("");
   const [q, query] = useState(""),
@@ -396,7 +407,7 @@ export function DocumentHistory({ jobs, go }: { jobs: Job[]; go: Go }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [jobs]);
   useEffect(() => {
     if (!preview) return;
     let active = true;
@@ -440,6 +451,7 @@ export function DocumentHistory({ jobs, go }: { jobs: Job[]; go: Go }) {
     return list.sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated));
   }, [jobs, archive]);
   function changePage(offset: number) {
+    selectRemoval(undefined);
     view(undefined);
     move(offset);
   }
@@ -450,6 +462,40 @@ export function DocumentHistory({ jobs, go }: { jobs: Job[]; go: Go }) {
       (kind === "All documents" || d.kind === kind) &&
       (!date || day(new Date(d.generatedAt || d.updated)) === date),
   );
+  async function remove(d: Version) {
+    setPending(true);
+    const result = await run(
+      () =>
+        request(
+          "documents",
+          {
+            job: d.job.id,
+            kind: d.kind,
+            updated: d.updated,
+            revision: d.id,
+          },
+          "DELETE",
+        ),
+      d.id ? "Version removed" : "Draft removed",
+    );
+    if (result?.deleted) {
+      load((rows) =>
+        rows.filter((row) =>
+          d.id
+            ? row.id !== d.id
+            : !(
+                row.job === d.job.id &&
+                row.kind === d.kind &&
+                row.updated === d.updated
+              ),
+        ),
+      );
+      if (preview?.id === d.id) view(undefined);
+      selectRemoval(undefined);
+      if (start && start >= results.length - 1) move(start - pageSize);
+    }
+    setPending(false);
+  }
   return (
     <section className="card pane documentLog">
       <div className="pickerSearch">
@@ -506,45 +552,96 @@ export function DocumentHistory({ jobs, go }: { jobs: Job[]; go: Go }) {
         </div>
       )}
       {results.slice(start, start + pageSize).map((d) => (
-        <button
-          key={d.id || d.job.id + "-" + d.kind}
-          className="pickerRow"
-          onClick={() => {
-            if (d.id) {
-              show("");
-              view(d);
-              window.scrollTo(0, 0);
-            } else
-              go(
-                d.kind === "Cover letter"
-                  ? "Cover Letter Studio"
-                  : "Resume Studio",
-                d.job.id,
-                d.kind,
-              );
-          }}
-        >
-          <span>
-            <b>
-              {d.kind} · {d.job.title}
-            </b>
-            <small>
-              {[d.job.company, d.job.location, d.job.requisition]
-                .filter(Boolean)
-                .join(" · ")}
-            </small>
-            <small>
-              {d.approved ? "Approved" : "Draft"} ·{" "}
-              {d.generatedAt
-                ? "Generated " + new Date(d.generatedAt).toLocaleString()
-                : "Saved " + new Date(d.updated).toLocaleString()}
-              {d.generatedAt && d.updated !== d.generatedAt
-                ? " · Updated " + new Date(d.updated).toLocaleString()
-                : ""}
-            </small>
-          </span>
-          <span className="mint">{d.id ? "View version" : "Open draft"}</span>
-        </button>
+        <div className="documentItem" key={d.id || d.job.id + "-" + d.kind}>
+          <div className="documentEntry">
+            <button
+              className="pickerRow"
+              onClick={() => {
+                if (d.id) {
+                  show("");
+                  view(d);
+                  window.scrollTo(0, 0);
+                } else
+                  go(
+                    d.kind === "Cover letter"
+                      ? "Cover Letter Studio"
+                      : "Resume Studio",
+                    d.job.id,
+                    d.kind,
+                  );
+              }}
+            >
+              <span>
+                <b>
+                  {d.kind} · {d.job.title}
+                </b>
+                <small>
+                  {[d.job.company, d.job.location, d.job.requisition]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </small>
+                <small>
+                  {d.approved ? "Approved" : "Draft"} ·{" "}
+                  {d.generatedAt
+                    ? "Generated " + new Date(d.generatedAt).toLocaleString()
+                    : "Saved " + new Date(d.updated).toLocaleString()}
+                  {d.generatedAt && d.updated !== d.generatedAt
+                    ? " · Updated " + new Date(d.updated).toLocaleString()
+                    : ""}
+                </small>
+              </span>
+              <span className="mint">
+                {d.id ? "View version" : "Open draft"}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="icon removeDocument"
+              aria-label={`Remove ${d.id ? "version" : "draft"} of ${d.kind} for ${d.job.title} at ${d.job.company}`}
+              title={d.id ? "Remove version" : "Remove draft"}
+              disabled={pending}
+              aria-expanded={removing === d}
+              onClick={() => selectRemoval(removing === d ? undefined : d)}
+            >
+              <Trash2 size={17} />
+            </button>
+          </div>
+          {removing === d && (
+            <div
+              className="inset removeConfirm"
+              role="group"
+              aria-label="Confirm removal"
+            >
+              <b>
+                Remove this {d.approved ? "approved " : ""}
+                {d.kind.toLowerCase()} {d.id ? "version" : "draft"}?
+              </b>
+              <p>
+                {d.id
+                  ? "Only this saved version will be deleted."
+                  : "This deletes the current draft from the studio and job package."}{" "}
+                Other versions and submitted copies stay saved. This cannot be
+                undone.
+              </p>
+              <div className="toolbar">
+                <button
+                  className="btn"
+                  disabled={pending}
+                  onClick={() => selectRemoval(undefined)}
+                >
+                  Cancel
+                </button>
+                <button
+                  className="btn danger"
+                  disabled={pending}
+                  onClick={() => remove(d)}
+                >
+                  {d.id ? "Remove version" : "Remove draft"}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       ))}
       {!results.length && (
         <p className="empty">

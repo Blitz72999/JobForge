@@ -2506,11 +2506,7 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
             Clearing site data removes them. The Windows app has separate
             storage.
           </p>
-          <Fields
-            v={v}
-            set={set}
-            fields="minimum:Pay preference ($):number|threshold:Match threshold (%):number"
-          />
+          <Fields v={v} set={set} fields="minimum:Pay preference ($):number" />
           <h2>Match weights</h2>
           <Fields
             v={v.weights}
@@ -2724,7 +2720,7 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
             <Fields
               v={v}
               set={set}
-              fields="base:Home city and state|radius:Radius in miles:number|extras:Additional cities:full|minimum:Minimum annual salary ($):number|threshold:Minimum match (%):number"
+              fields="base:Home city and state|radius:Radius in miles:number|extras:Additional cities:full|minimum:Minimum annual salary ($):number"
             />
             <label className="check">
               <input

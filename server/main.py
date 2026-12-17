@@ -608,6 +608,47 @@ def read_revision(id: int, db=DB):
     return {"text": draft["text"]}
 
 
+class DocumentRemoval(Input):
+    job: int
+    kind: Literal["Resume", "Federal resume", "Cover letter"]
+    updated: str = Field(min_length=1)
+    revision: int | None = None
+
+
+@app.delete("/api/documents")
+def remove_document(item: DocumentRemoval, db=DB):
+    # The Windows history also records the current save as a revision.
+    # Delete its mirror in the same transaction so it cannot reappear.
+    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    row = get(db, "job", item.job)
+    drafts = dict(row.body["drafts"])
+    current = drafts.get(item.kind)
+    is_current = bool(current and current.get("updated") == item.updated)
+    conflict = HTTPException(409, "This document changed. Reopen Document History and try again.")
+    if item.revision is None:
+        if not is_current:
+            raise conflict
+        del drafts[item.kind]
+        row.body = dict(row.body, drafts=drafts)
+        query = select(Record).where(
+            Record.kind == "revision",
+            Record.body["job"].as_integer() == item.job,
+            Record.body["kind"].as_string() == item.kind,
+            Record.body["updated"].as_string() == item.updated,
+        )
+        for revision in db.scalars(query):
+            db.delete(revision)
+    else:
+        revision = get(db, "revision", item.revision)
+        if is_current or any(
+            revision.body.get(k) != getattr(item, k) for k in ("job", "kind", "updated")
+        ):
+            raise conflict
+        db.delete(revision)
+    audit(db, item.kind + (" version removed" if item.revision else " draft removed"))
+    return {"deleted": True}
+
+
 @app.get("/api/jobs/{id}/export")
 def output(id: int, kind: str, fmt: str, db=DB):
     d = get(db, "job", id).body["drafts"].get(kind)

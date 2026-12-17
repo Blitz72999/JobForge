@@ -66,7 +66,7 @@ export async function localRequest(
     const { revisions, ...view } = current;
     return structuredClone(view);
   }
-  if (path === "documents")
+  if (path === "documents" && method !== "DELETE")
     return (current.revisions ?? []).map(({ text, ...info }) => info);
   if (path.startsWith("documents/")) {
     const revision = current.revisions?.find(
@@ -79,7 +79,7 @@ export async function localRequest(
     ? await pullBoards(current.jobs)
     : null;
   const state = structuredClone(
-      feeds || path.startsWith("job-management/")
+      feeds || path === "documents" || path.startsWith("job-management/")
         ? await loadWorkspace()
         : current,
     ),
@@ -126,6 +126,37 @@ export async function localRequest(
     await record("state", state);
     current = state;
     return value;
+  }
+  if (kind === "documents" && method === "DELETE") {
+    const owner = state.jobs.find((j) => j.id === body.job);
+    const conflict = new Error(
+      "This document changed. Reopen Document History and try again.",
+    );
+    if (
+      !owner ||
+      !["Resume", "Federal resume", "Cover letter"].includes(body.kind) ||
+      !body.updated
+    )
+      throw conflict;
+    const active = owner.drafts[body.kind]?.updated === body.updated;
+    if (body.revision == null) {
+      if (!active) throw conflict;
+      delete owner.drafts[body.kind];
+    } else {
+      const versions = state.revisions ?? [];
+      const index = versions.findIndex(
+        (d) =>
+          d.id === body.revision &&
+          d.job === body.job &&
+          d.kind === body.kind &&
+          d.updated === body.updated,
+      );
+      if (active || index < 0) throw conflict;
+      versions.splice(index, 1);
+    }
+    return write({ deleted: true }, [
+      body.kind + (body.revision ? " version removed" : " draft removed"),
+    ]);
   }
   if (kind === "job-management") {
     if (n === "review" && ["all", "missing"].includes(body.mode)) {
@@ -334,7 +365,7 @@ export async function localRequest(
       if (!previous) return;
       const versions = (state.revisions ??= []);
       versions.push({
-        id: versions.length + 1,
+        id: Math.max(Date.now(), (versions.at(-1)?.id ?? 0) + 1),
         job: job!.id,
         kind,
         updated: previous.updated,

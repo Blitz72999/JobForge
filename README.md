@@ -14,6 +14,14 @@ Start with **Master Resume** to verify your information. The site lets you filte
 - Choose **Private Jobs** for employment type, IT specialty, pay, workplace, experience, location and mileage. Distances are estimates from US ZIP coordinates. Use a ZIP or city and two-letter state. Nationwide remote jobs without a city are excluded from a radius. The first stated minimum years of experience maps to entry below 2, junior from 2, mid-level from 4, senior from 6 and expert from 8. You can correct inferred levels.
 - Pay filters require an overlapping annual range. A $75k minimum may include a posting whose range starts below $75k and ends above it. Unknown fields generally drop out when filtered. Telework N/A includes unlisted values. Filters are independent per menu and persist in the tab until reset.
 
+## Settings and documents in 1.12.0
+
+Use the **Settings** gear at the top right. The **System** group appears at the top of the sidebar while you’re in Settings or one of its subpages. On a small screen, use the menu button to open the sidebar. You can still reach Settings from the profile or storage indicator.
+
+In **Recommended Jobs**, change **Minimum match (%)** to a whole number from 0 to 100 and select **Save threshold**. The saved value also controls Top matches and supplies the initial federal shortlist minimum. In the Windows app it affects automatic drafting in the two assisted modes that prepare documents on a schedule. It does not change which jobs the feeds import.
+
+In **Document History**, select the trash icon beside a current draft or earlier version. Confirm the removal to delete only that item. Removing the current draft also removes it from the studio and application package. Previous versions stay read-only. You can prepare missing documents again from the job. Submitted snapshots, other versions and exported files stay intact. Removal cannot be undone.
+
 ## First start on Windows 11
 
 Updating an existing installation? Stop JobForge and back up the entire **data** folder as described under Privacy below. Extract the new release into a separate folder and copy the backed-up **data** folder next to **START_JOBFORGE.bat** before starting. Keep the old installation until you verify your records.
@@ -26,6 +34,7 @@ Updating an existing installation? Stop JobForge and back up the entire **data**
 
 ### Windows background mode in 1.8.0
 
+- Setup builds and checks a local **JobForge.exe** with the Windows .NET Framework compiler. The server and tray run inside this process. Look for **JobForge** in Task Manager or **JobForge.exe** under Details. Python remains installed for setup and the app runtime. If the compiler or runtime check fails, setup warns you and uses the existing windowless Python launcher. Stop the app and run **SETUP_JOBFORGE.ps1** again to retry.
 - JobForge starts quietly in the system tray when you sign in to your Windows account. Sign-in launch uses the current user's Startup folder and leaves the browser closed. Change **Start JobForge with Windows** under **Settings** by clicking your profile at the bottom left. The change applies immediately. If Windows has disabled the entry in Startup Apps, enable it there too.
 - **Close the JobForge tab** to leave the local server and scheduled searches running. Firefox keeps its normal minimize behavior. Click the JobForge tray icon near the clock to reopen the app. Check the hidden icons menu if necessary. Launching the shortcut again also reopens your existing instance.
 - **Stop JobForge** after saving edits in all tabs. Click the power icon in the upper right and confirm, or right-click the tray icon and open **Stop JobForge → Yes, stop after active work finishes**. Select **No, keep running** or dismiss the menu to cancel. Version 1.10.1 replaces the separate Windows Yes/No popup with these menu choices. The server finishes active requests and scheduled work before exiting. Long searches and downloads can take several minutes. Wait for the tray icon to disappear before moving files or upgrading. Close any remaining JobForge tabs yourself. Ollama and other browser tabs stay open.
@@ -46,7 +55,7 @@ You can close the browser tab and leave JobForge running in the tray. If alerts 
 
 ## Local Adzuna enrichment in 1.11.0
 
-On Windows, click **Local mode** at the top right and choose **Job Management → Enrich Adzuna jobs**. This checks existing Adzuna excerpts against JSearch, Greenhouse, Lever, Ashby and SmartRecruiters postings already stored on your computer. No API calls, credentials or credits are required for this check. It also runs automatically after manual and scheduled private feed refreshes, including results that would otherwise be discarded as duplicates. The searches themselves use your normal provider budgets.
+On Windows, click the **Settings** gear at the top right and choose **Job Management → Enrich Adzuna jobs**. This checks existing Adzuna excerpts against JSearch, Greenhouse, Lever, Ashby and SmartRecruiters postings already stored on your computer. No API calls, credentials or credits are required for this check. It also runs automatically after manual and scheduled private feed refreshes, including results that would otherwise be discarded as duplicates. The searches themselves use your normal provider budgets.
 
 JobForge compares the employer and job title, checks location, and looks for supporting evidence in requisition numbers, matching text and posting dates. Open an Adzuna job to see the result.
 
@@ -58,17 +67,17 @@ An automatic match refreshes inferred fields and the match rating against your p
 
 ## Recommended Jobs and Adzuna in 1.10.3
 
-**Recommended Jobs** ranks already imported private and federal positions against your master resume and available job details. It uses the same cutoff as **Top matches**. The default minimum is 75%. On Windows, change it under **Job Source Settings → Optional match preferences → Minimum match (%)**, then save. In the browser use **Settings → Match threshold (%)**. Unscored, applied, archived, rejected and withdrawn jobs are excluded. US only, search, stage and Saved can narrow the list further. A job marked Review can still meet the score threshold. Check qualifications, dates and eligibility before applying. Changing the threshold does not limit feed imports.
+**Recommended Jobs** ranks already imported private and federal positions against your master resume and available job details. It uses the same cutoff as **Top matches**. The default minimum is 75%. Change it directly on **Recommended Jobs** with **Minimum match (%) → Save threshold**. Unscored, applied, archived, rejected and withdrawn jobs are excluded. US only, search, stage and Saved can narrow the list further. A job marked Review can still meet the score threshold. Check qualifications, dates and eligibility before applying. Changing the threshold does not limit feed imports.
 
 Adzuna's US search API can truncate descriptions at 500 characters. Check the original posting before relying on a match score. In the Windows job details, click **Open listing via Adzuna**, copy the employer's full description, choose **Add full description**, paste it and select **Save and re-extract fields**. JobForge recalculates the match locally, retains the original excerpt, and keeps your saved corrections, notes and drafts. Existing drafts are not regenerated. A job that drops below the cutoff stays in **Private Jobs** and **Application Tracker**.
 
-Click **Local mode → Re-evaluate all jobs** to recheck existing titles and stored text without spending search credits. Future imports separate contract type and hours, use structured location details where available and exclude predicted salary. Normal refreshes can fill missing source fields on unedited listings with the same Adzuna ID. Missing text cannot be recovered by local re-evaluation.
+Click **Settings → Job Management → Re-evaluate all jobs** to recheck existing titles and stored text without spending search credits. Future imports separate contract type and hours, use structured location details where available and exclude predicted salary. Normal refreshes can fill missing source fields on unedited listings with the same Adzuna ID. Missing text cannot be recovered by local re-evaluation.
 
 ## Federal experience and qualification evidence in 1.10.2
 
 **Federal Jobs → Experience** filters the level shown on each job card. JobForge looks for role seniority and general experience requirements. When only an advertised GS grade is available, JobForge labels its estimate and uses the lowest grade in a range. Its approximate bands are GS-1 through 7 for entry, 8 through 9 for junior, 10 through 11 for mid-level, 12 through 13 for senior and 14 through 15 for expert. These are search aids. Agencies determine eligibility, and a year of specialized service at a lower grade is a separate requirement. Check the qualification matrix and use **Review extracted fields** to correct the level.
 
-The matrix keeps competency numbers with their text. **Missing evidence** groups unmet qualifications under one heading per category. Commas, semicolons and lists of grades stay together. Individual technical skills are still checked separately. Match scores and counts may change. To update previously extracted values, click **Local mode** at the top right, then **Re-evaluate all jobs**. This uses stored descriptions and preserves manual corrections.
+The matrix keeps competency numbers with their text. **Missing evidence** groups unmet qualifications under one heading per category. Commas, semicolons and lists of grades stay together. Individual technical skills are still checked separately. Match scores and counts may change. To update previously extracted values, click the **Settings** gear at the top right, then **Re-evaluate all jobs**. This uses stored descriptions and preserves manual corrections.
 
 ## Reviewing stored jobs in 1.10.0
 

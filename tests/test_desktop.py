@@ -211,3 +211,33 @@ def test_real_server_drains_scheduled_work(tmp_path, monkeypatch):
     assert not runner.is_alive() and not watcher.is_alive()
     with Session() as db:
         assert latest(db, "test_commit") == {"saved": True}
+
+
+def test_windows_host_builds_and_verifies_before_shortcuts(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from server import windows_host
+
+    folder = tmp_path / "Job Forge"
+    (folder / ".venv/Scripts").mkdir(parents=True)
+    calls = []
+
+    def invoke(cmd, check, **options):
+        assert check
+        calls.append(cmd)
+        if len(calls) == 1:
+            source = Path(cmd[-1]).read_text(encoding="utf-8-sig")
+            assert r'@"C:\Program Files\Python\python312.dll"' in source
+            assert 'AssemblyTitle("JobForge")' in source and "Py_Main(args.Length, args)" in source
+            assert "/target:winexe" in cmd and "/platform:anycpu" in cmd
+        else:
+            assert cmd == [str(folder / ".venv/Scripts/JobForge.exe"), "--check"]
+            assert options["cwd"] == folder
+
+    monkeypatch.setattr(windows_host.subprocess, "run", invoke)
+    windows_host.build(folder, "csc.exe", r"C:\Program Files\Python\python312.dll", "anycpu")
+    assert len(calls) == 2
+    setup = (windows_host.ROOT / "SETUP_JOBFORGE.ps1").read_text()
+    assert setup.index("-m server.windows_host") < setup.index("function New-JobForgeShortcut")
+    assert '("$LaunchArgs --background".Trim())' in setup
+    assert "JobForge.exe" in (windows_host.ROOT / "START_JOBFORGE.bat").read_text()

@@ -236,3 +236,51 @@ def test_document_history_metadata_and_archived_text():
         assert c.get("/api/state").json()["jobs"][0]["drafts"]["Resume"]["text"] == "Reviewed draft"
         c.delete("/api/data?confirm=DELETE").raise_for_status()
         assert c.get("/api/documents").json() == []
+
+
+def test_delete_one_document_at_a_time_preserves_submitted_copy():
+    with TestClient(app, base_url="http://localhost:3000") as c:
+        c.get("/")
+        c.headers["X-JobForge"] = "1"
+        c.post(
+            "/api/profile", json={"name": "Test", "verified": True, "skills": "Linux"}
+        ).raise_for_status()
+        job = c.post("/api/jobs", json={"title": "IT Specialist", "company": "Example"}).json()
+        base = f"/api/jobs/{job}"
+        c.post(base + "/prepare").raise_for_status()
+
+        def documents():
+            return c.get("/api/documents").json()
+
+        def read():
+            return c.get("/api/state").json()["jobs"][0]
+
+        def remove(version, **override):
+            info = {k: version[k] for k in ("job", "kind", "updated")}
+            return c.request("DELETE", "/api/documents", json={**info, **override})
+
+        original = next(d for d in documents() if d["kind"] == "Resume")
+        c.post(base + "/revision", json={"text": "Second draft"}).raise_for_status()
+        second = documents()[0]
+        c.post(
+            base + "/revision", json={"text": "Reviewed version", "approved": True}
+        ).raise_for_status()
+        newest = documents()[0]
+        c.post(base, json={"status": "Applied"}).raise_for_status()
+        before = read()
+        assert remove(original).status_code == 409
+        assert remove(original, revision=second["id"]).status_code == 409
+        assert remove(newest, revision=newest["id"]).status_code == 409
+        assert remove(second, revision=second["id"]).is_success
+        assert read() == before
+        assert remove(newest).is_success
+        assert remove(newest).status_code == 409
+        after = read()
+        assert list(after["drafts"]) == ["Cover letter"]
+        assert after["submitted"] == before["submitted"]
+        assert after["submitted"]["drafts"]["Resume"]["text"] == "Reviewed version"
+        assert after["history"] == before["history"]
+        assert {d["id"] for d in documents() if d["kind"] == "Resume"} == {original["id"]}
+        assert c.get(base + "/export?kind=Resume&fmt=txt").status_code == 404
+        assert c.get(f"/api/documents/{newest['id']}").status_code == 404
+        assert c.get(f"/api/documents/{second['id']}").status_code == 404

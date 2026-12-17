@@ -238,6 +238,19 @@ def test_browser_workspace(tmp_path):
                 "document.querySelector('.documentLog pre')?.textContent.includes('Fixture Inc')"
             )
             click("Close preview")
+            page.locator(".documentEntry").filter(has_text="View version").locator(
+                ".removeDocument"
+            ).first.click()
+            click("Remove version")
+            page.get_by_text("Version removed", exact=True).wait_for()
+            page.locator(".documentEntry").filter(has_text="Resume").locator(
+                ".removeDocument"
+            ).first.click()
+            click("Remove draft")
+            page.get_by_text("Draft removed", exact=True).wait_for()
+            page.reload()
+            click("Document History")
+            assert not page.locator(".documentEntry").filter(has_text="Resume").count()
             page.locator(".pickerRow").filter(has_text="Cover letter").filter(
                 has_text="Open draft"
             ).click()
@@ -262,6 +275,7 @@ def test_browser_workspace(tmp_path):
             page.get_by_label("Experience").select_option("Mid-level")
             page.locator(".filterGrid").get_by_label("Job type").select_option("Full-time")
             page.locator(".listingMain").click()
+            modal.get_by_text("Prepare missing documents").click()
             modal.get_by_text("1 of 2 approved").wait_for()
             page.once("dialog", lambda d: d.dismiss())
             click("Generate Application Package")
@@ -345,6 +359,12 @@ def test_browser_workspace(tmp_path):
             assert not page.locator(".jobRow").filter(has_text="SentinelOne").count()
             click("Application Tracker")
             page.locator(".jobRow").filter(has_text="SentinelOne").first.wait_for()
+            click("Recommended Jobs")
+            page.get_by_label("Minimum match (%)").fill("67")
+            click("Save threshold")
+            page.get_by_text("67% minimum match", exact=True).wait_for()
+            fits()
+            page.locator("header").get_by_role("button", name="Settings").click()
             click("Activity Logs")
             page.get_by_text(
                 "SentinelOne · 1 IT jobs found · 0 new · 1 already imported", exact=True

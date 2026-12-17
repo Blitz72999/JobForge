@@ -22,6 +22,7 @@ import {
   Columns3,
   MessagesSquare,
   Puzzle,
+  Settings as Gear,
   Settings2,
   Database,
   History,
@@ -91,21 +92,25 @@ const groups = [
   {
     title: "System",
     pages: [
+      "Settings",
       "Browser Extension",
       "AI Model Settings",
       "Job Source Settings",
       "Activity Logs",
     ],
-    icons: [Puzzle, Settings2, Database, History],
+    icons: [Gear, Puzzle, Settings2, Database, History],
   },
 ];
 if (hosted) {
   groups[1].pages.pop();
   groups[1].icons.pop();
   groups[3].pages = ["Settings", "Activity Logs"];
-  groups[3].icons = [Settings2, History];
+  groups[3].icons = [Gear, History];
 }
 const all = groups.flatMap((g) => g.pages);
+const system = groups[3];
+const workspaceGroups = groups.slice(0, 3);
+
 const subtitles: Record<string, string> = {
   Overview: hosted
     ? "Your saved jobs and applications. Use Add job to paste a posting. Choose Private Jobs to refresh employer feeds."
@@ -131,6 +136,53 @@ const subtitles: Record<string, string> = {
     "Draft, edit and approve an introduction for each employer.",
   Settings: "Manage your preferences and local data.",
 };
+function MatchThreshold({
+  settings,
+  run,
+}: {
+  settings: State["settings"];
+  run: Run;
+}) {
+  const [value, edit] = useState(String(settings.threshold));
+  const threshold = Number(value);
+  const valid =
+    value !== "" &&
+    Number.isInteger(threshold) &&
+    threshold >= 0 &&
+    threshold <= 100;
+  return (
+    <form
+      className="matchThreshold"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (valid && threshold !== settings.threshold)
+          run(
+            () => request("settings", { ...settings, threshold }),
+            "Match threshold saved",
+          );
+      }}
+    >
+      <label>
+        Minimum match (%)
+        <input
+          type="number"
+          min={0}
+          max={100}
+          step={1}
+          required
+          value={value}
+          onChange={(e) => edit(e.target.value)}
+        />
+      </label>
+      <button
+        className="btn primary"
+        disabled={!valid || threshold === settings.threshold}
+      >
+        Save threshold
+      </button>
+    </form>
+  );
+}
 function App() {
   const [state, set] = useState<State>(),
     [stopping, setStopping] = useState(false),
@@ -280,6 +332,7 @@ function App() {
       </div>
     );
   const { jobs, profiles, settings } = state;
+  const inSettings = system.pages.includes(page);
   const profile = profiles[0];
   const job = jobs.find((j) => j.id === id);
   const modalJob = dialog ? jobs.find((j) => j.id === modalId) : undefined;
@@ -342,27 +395,29 @@ function App() {
           JobForge
         </button>
         <nav>
-          {groups.map((group) => (
-            <div className="group" key={group.title}>
-              <h3>{group.title}</h3>
-              {group.pages.map((p, i) => {
-                const Icon = group.icons[i];
-                return (
-                  <button
-                    key={p}
-                    className={page === p ? "active" : ""}
-                    onClick={() => go(p)}
-                  >
-                    <Icon />
-                    {p}
-                    {p === "Application Queue" && queue.length > 0 && (
-                      <em>{queue.length}</em>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
+          {(inSettings ? [system, ...workspaceGroups] : workspaceGroups).map(
+            (group) => (
+              <div className="group" key={group.title}>
+                <h3>{group.title}</h3>
+                {group.pages.map((p, i) => {
+                  const Icon = group.icons[i];
+                  return (
+                    <button
+                      key={p}
+                      className={page === p ? "active" : ""}
+                      onClick={() => go(p)}
+                    >
+                      <Icon />
+                      {p}
+                      {p === "Application Queue" && queue.length > 0 && (
+                        <em>{queue.length}</em>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ),
+          )}
         </nav>
         <div className="account">
           <button onClick={() => go("Settings")}>
@@ -449,6 +504,14 @@ function App() {
             >
               <Bell />
               {!!notices.length && <i />}
+            </button>
+            <button
+              className={"icon settingsGear" + (inSettings ? " selected" : "")}
+              aria-label="Settings"
+              title="Settings"
+              onClick={() => go("Settings")}
+            >
+              <Gear />
             </button>
             {!hosted && state.desktop && (
               <button
@@ -560,7 +623,7 @@ function App() {
           ) : page === "Answer Library" ? (
             <Answers {...context} job={job} />
           ) : page === "Document History" ? (
-            <DocumentHistory jobs={jobs} go={go} />
+            <DocumentHistory jobs={jobs} go={go} run={run} />
           ) : studio ? (
             <Studio
               key={page + id + documentKind}
@@ -573,13 +636,7 @@ function App() {
               }}
               letter={page.startsWith("Cover")}
             />
-          ) : [
-              "Settings",
-              "AI Model Settings",
-              "Job Source Settings",
-              "Browser Extension",
-              "Activity Logs",
-            ].includes(page) ? (
+          ) : inSettings ? (
             <Settings key={page} {...context} page={page} />
           ) : (
             <>
@@ -679,26 +736,35 @@ function App() {
                 <section className="card recommendations">
                   <div className="between">
                     <h2>{filtered.length} jobs</h2>
-                    <button
-                      className="link"
-                      onClick={() =>
-                        go(hosted ? "Settings" : "Job Source Settings")
-                      }
-                    >
-                      <SlidersHorizontal size={16} />
-                      Preferences
-                    </button>
+                    {page === "Recommended Jobs" ? (
+                      <MatchThreshold
+                        key={settings.threshold}
+                        settings={settings}
+                        run={run}
+                      />
+                    ) : (
+                      <button
+                        className="link"
+                        onClick={() =>
+                          go(hosted ? "Settings" : "Job Source Settings")
+                        }
+                      >
+                        <SlidersHorizontal size={16} />
+                        Preferences
+                      </button>
+                    )}
                   </div>
                   {page === "Recommended Jobs" && (
                     <p className="matchRule">
                       <strong>{settings.threshold}% minimum match</strong> ·
                       Based on your master resume and available posting details.
+                      This minimum also applies to Top matches
+                      {!hosted && " and scheduled drafting"}.
                       {profile &&
                         !filtered.length &&
                         (query || stage || saved
                           ? " Clear the search, stage or Saved filter to see more jobs."
-                          : " Check your US only filter or adjust the minimum under Preferences" +
-                            (hosted ? "." : " → Optional match preferences."))}
+                          : " Check your US only filter or lower the minimum above.")}
                     </p>
                   )}
                   <JobList

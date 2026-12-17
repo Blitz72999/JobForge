@@ -127,3 +127,7 @@ Tests use fixture search results, old combined contract data and pasted qualific
 ## Local Adzuna enrichment in 1.11.0
 
 Fixture tests cover the five supported sources, duplicate imports, credit accounting, protected edits, preserved application data, score changes, scheduled drafts, ambiguous openings and browser controls. Live provider coverage, match accuracy on real listings and the native Windows upgrade remain unverified. Different employer names and job titles may prevent a match. Shared boilerplate and reposted positions can make matching uncertain. Longer text can still omit requirements. The Firefox extension is unchanged.
+
+## Windows identity, document removal and navigation in 1.12.0
+
+Checked the GUI host with a cross-compiled Windows executable and a stand-in runtime for argument handling. Setup checks the installed Python runtime, executable name, environment and app imports before updating shortcuts. Verify Task Manager display, tray behavior, sign-in launch, upgrade and fallback on Windows 11. Linux browser and API fixtures cover removal of current and archived documents, preservation of submitted snapshots and other versions, confirmation, stale requests, saved thresholds, and navigation between Settings and the workspace.

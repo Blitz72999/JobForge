@@ -1826,3 +1826,29 @@ button.stat label {
 .descriptionStatus.full { color: var(--mint) }
 .descriptionStatus.review { color: var(--amber) }
 .adzunaDetails details + .link { margin-top: 12px }
+
+.settingsGear.selected { color: var(--mint); background: var(--hover) }
+.recommendations > .between, .matchThreshold, .matchThreshold label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.matchThreshold label { margin: 0; font-size: 13px; color: var(--sub) }
+.matchThreshold input { width: 78px; margin: 0; font-variant-numeric: tabular-nums }
+.matchThreshold .btn { font-size: 13px; padding: 9px 13px }
+.documentItem { border-top: 1px solid var(--line) }
+.documentEntry { display: flex; align-items: center; gap: 8px }
+.documentEntry .pickerRow { flex: 1; min-width: 0; border-top: 0 }
+.removeDocument:hover, .removeDocument[aria-expanded="true"] { color: #fc8389; background: #ef62621a }
+.removeConfirm { margin: 0 0 14px }
+.removeConfirm p { line-height: 1.55; color: var(--sub) }
+@media (max-width: 760px) {
+  main > .toolbar:has(> .filter) { display: grid; grid-template-columns: 1fr 1fr }
+  main > .toolbar:has(> .filter) > .filter { grid-column: 1 / -1 }
+  main > .toolbar:has(> .filter) > select { min-width: 0; width: 100% }
+  main > .toolbar:has(> .filter) > .btn:only-of-type { grid-column: 1 / -1 }
+  .matchThreshold { flex: 1 1 100% }
+  .matchThreshold label { justify-content: space-between; flex: 1 1 auto }
+  .matchThreshold .btn { flex: 1 1 auto }
+}
