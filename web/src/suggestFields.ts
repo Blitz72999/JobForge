@@ -106,6 +106,7 @@ function telework(j: Job, text: string) {
 // Derive display values for old and new jobs without rewriting the source or a user's corrections.
 export function suggestFields(raw: Job): Job {
   const text = [
+    raw.source === "Adzuna" ? raw.title : "",
     raw.description,
     raw.required,
     raw.specialized,

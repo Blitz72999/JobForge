@@ -119,3 +119,7 @@ The tray uses a native submenu for cancellation or graceful shutdown. Tested the
 ## Federal experience and qualification parsing in 1.10.2
 
 Checked desktop and browser fixtures for numbered competencies, punctuation, repeated qualification text, degree and service requirements, mixed grades, lower-grade references, manual overrides and separate skill matching. The experience bands are approximate. Irregular source layouts, incomplete excerpts and non-GS pay plans may require review. Live announcements and a native Windows upgrade were not tested.
+
+## Recommended Jobs and Adzuna in 1.10.3
+
+Tests use fixture search results, old combined contract data and pasted qualifications. They check the dashboard cutoff, exclusions, structured fields, protected edits, link retention, recalculated scores and the full-description workflow. Native Windows and authenticated Adzuna searches remain unverified. Adzuna limits search descriptions to 500 characters. Verify inferred details against the original listing.

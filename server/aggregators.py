@@ -10,6 +10,7 @@ import httpx
 import keyring
 from sqlalchemy import func, select
 
+from . import adzuna_fields
 from .db import Record, Session, add, latest
 from .feeds import IncompleteSearch, plain
 from .jobs import STATE_NAMES, Job
@@ -472,6 +473,7 @@ def convert(name, r):
         return " – ".join("$" + str(n) for n in (low, high) if n)
 
     if name == "Adzuna":
+        location, country = adzuna_fields.location(r.get("location") or {})
         salary = (
             pay(r.get("salary_min"), r.get("salary_max"))
             if str(r.get("salary_is_predicted")) in ("0", "False")
@@ -483,11 +485,10 @@ def convert(name, r):
             sector="Private",
             source=name,
             salary=salary,
-            location=(r.get("location") or {}).get("display_name") or "",
+            location=location,
+            country=country,
             description=plain(r.get("description")),
-            employment=" ".join(
-                x.replace("_", " ") for x in [r.get("contract_time"), r.get("contract_type")] if x
-            ),
+            **adzuna_fields.contract(r),
             posted=(r.get("created") or "")[:10],
             url=r["redirect_url"],
             requisition=str(r["id"]) if r.get("id") is not None else "",

@@ -1806,3 +1806,8 @@ button.stat label {
 .missingEvidence h3 { font-size: 14px; margin: 16px 0 6px; color: var(--text) }
 .missingEvidence ul { padding-left: 20px; margin: 0; color: var(--sub) }
 .missingEvidence li { margin-bottom: 9px; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere }
+.matchRule { margin: 0; padding: 0 20px 14px; color: var(--sub); line-height: 1.5 }
+.matchRule strong { color: var(--mint) }
+.adzunaDetails h3 { margin: 0; font-size: 15px }
+.adzunaDetails details { margin-top: 12px; border-bottom: 0; padding-bottom: 0 }
+.adzunaDetails .link { display: inline-flex; align-items:center; gap:6px }

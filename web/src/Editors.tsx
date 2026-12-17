@@ -582,6 +582,89 @@ function MissingEvidence({ items }: { items: string[] }) {
   );
 }
 
+function AdzunaDescription({
+  job,
+  run,
+  dirty,
+}: {
+  job: Job;
+  run: Run;
+  dirty: boolean;
+}) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <section className="inset adzunaDetails">
+      <h3>
+        {job.fullDescription
+          ? "Full description added"
+          : "Adzuna search result"}
+      </h3>
+      <p>
+        {job.fullDescription
+          ? "Fields and match ratings use your pasted posting. Existing drafts stay unchanged."
+          : "Adzuna limits search descriptions to 500 characters. Qualifications may be missing from this match."}
+      </p>
+      {job.url && (
+        <a className="link" href={job.url} target="_blank" rel="noreferrer">
+          Open listing via Adzuna <ExternalLink size={14} />
+        </a>
+      )}
+      <details>
+        <summary>
+          {job.fullDescription
+            ? "Update full description"
+            : "Add full description"}
+        </summary>
+        <label>
+          Full job description
+          <textarea
+            rows={7}
+            maxLength={50000}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Paste the employer’s full posting, including qualifications."
+          />
+        </label>
+        <p className="hint">
+          {dirty
+            ? "Save your edits under Review extracted fields first."
+            : "Replaces the stored description and refreshes inferred fields locally. Saved corrections, notes and drafts are kept."}
+        </p>
+        <button
+          className="btn primary"
+          disabled={
+            busy || dirty || !text.trim() || text.trim() === job.description
+          }
+          onClick={async () => {
+            setBusy(true);
+            const result = await run(
+              () =>
+                request("jobs/" + job.id + "/description", {
+                  description: text,
+                }),
+              "Description and extracted fields updated",
+            );
+            if (result) setText("");
+            setBusy(false);
+          }}
+        >
+          Save and re-extract fields
+        </button>
+      </details>
+    </section>
+  );
+}
+
+function jobFieldsForEdit(j: Job) {
+  return Object.fromEntries(
+    (jobFields + "|" + extras)
+      .split("|")
+      .map((f) => f.split(":")[0])
+      .map((k) => [k, j[k]]),
+  );
+}
+
 export function JobDetails({ job: j, state, go, run }: Context & { job: Job }) {
   const [v, set] = useState<Data>({
     status: j.status,
@@ -596,14 +679,8 @@ export function JobDetails({ job: j, state, go, run }: Context & { job: Job }) {
       run(async () => M(await request("jobs/" + j.id + "/matrix")), "", false);
   }, [j.id, j.required, j.specialized, state.profiles[0]?.id]);
   useEffect(() => set((old) => ({ ...old, status: j.status })), [j.status]);
-  const [corrected, edit] = useState<Data>(
-    Object.fromEntries(
-      (jobFields + "|" + extras)
-        .split("|")
-        .map((f) => f.split(":")[0])
-        .map((k) => [k, j[k]]),
-    ),
-  );
+  const [corrected, edit] = useState<Data>(() => jobFieldsForEdit(j));
+  useEffect(() => edit(jobFieldsForEdit(j)), [j.id, j.description]);
   const needsProfile =
     !state.profiles.length || (hosted && state.demo && !j.sample);
   const r = needsProfile ? null : j.report;
@@ -711,6 +788,14 @@ export function JobDetails({ job: j, state, go, run }: Context & { job: Job }) {
             </button>
           )}
         </div>
+      )}
+      {!hosted && j.source === "Adzuna" && (
+        <AdzunaDescription
+          key={j.description}
+          job={j}
+          run={run}
+          dirty={Object.keys(corrected).some((k) => corrected[k] !== j[k])}
+        />
       )}
       {r ? (
         <div className="inset">

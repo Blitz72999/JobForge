@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 import zipcodes
 from pydantic import Field, PrivateAttr, model_validator
 
+from . import adzuna_fields
 from .db import add, audit, rows
 from .profile import Input
 from .qualifications import experience_line, identity, required_rows, requirements
@@ -208,6 +209,11 @@ class Job(Input):
                     "Company",
                 )
         desc = self.description
+        if self.source == "Adzuna":
+            adzuna_fields.enrich(self)
+            adzuna_fields.qualifications(self)
+            # Adzuna often puts the technology and work arrangement only in the title.
+            desc = self.title + "\n" + desc
         if not self.mode:
             m = re.search(
                 r"\b(hybrid|remote|on[- ]?site)\b(?! (?:access|support|desktop|management|control))",
@@ -232,7 +238,7 @@ class Job(Input):
             self.experience = "\n".join(x for x in lines if experience_line(x))[:4000]
         for k, pattern in {
             "education": "bachelor|degree|diploma",
-            "required": "required|must have|minimum qualifications",
+            "required": r"required|must have|minimum qualifications|\b(?:requirements|qualifications)\s*:\s*\S|\bmust (?:be|hold|possess|know|demonstrate)\b",
             "preferred": "preferred|nice to have",
             "clearance": "clearance|top secret",
             "citizenship": "citizen",
@@ -253,10 +259,10 @@ class Job(Input):
                         and (k != "required" or "preferred" not in x.lower())
                     )[:4000],
                 )
-        text = "\n".join([self.required, self.specialized, self.description, self.preferred])
+        text = "\n".join([self.required, self.specialized, desc, self.preferred])
         if not self.skills:
             self.skills = ", ".join(detect(text))
-        if not self.schedule:
+        if not self.schedule and self.source != "Adzuna":
             self.schedule = self.employment
         for field, pat in {
             "grade": r"\bGS[- ]?\d{1,2}\b(?:\s*(?:-|–|to|/)\s*(?:GS[- ]?)?\d{1,2}\b)?",

@@ -90,3 +90,12 @@ export const labelDate = (d: string) =>
   });
 export const rank = (a: Job, b: Job) =>
   (b.report?.score ?? -1) - (a.report?.score ?? -1);
+
+export function recommended(j: Job, threshold: number) {
+  return (
+    !j.applied &&
+    !["Applied", "Archived", "Rejected", "Withdrawn"].includes(j.status) &&
+    j.report?.score != null &&
+    j.report.score >= threshold
+  );
+}

@@ -10,7 +10,9 @@ BREAK = re.compile(rf"(?<=[.:;])\s+(?={MARKER}\s)")
 CONTINUATION = re.compile(
     r"^(?:[,;:.)]|(?:and|or|if|with|of|to|including|which|that|in addition|such as)\b)", re.I
 )
-SENTENCE = re.compile(r"(?<!\b[A-Za-z]\.)(?<!\be\.g\.)(?<!\bi\.e\.)(?<=\.)\s+(?=[A-Z])")
+SENTENCE = re.compile(
+    r"(?<!\b[A-Za-z]\.)(?<!\be\.g\.)(?<!\bi\.e\.)(?<=\.)\s+(?=[A-Z]|\d{1,2}\+?\s+(?:years?|yrs?)\b)"
+)
 DURATION = re.compile(
     r"\b(?:\d{1,2}\+?|one|two|three|four|five|six|seven|eight|nine|ten)"
     r"(?:\s*\(\d{1,2}\))?[ -]+(?:years?|yrs?)\b|\b(?:52 weeks?|12 months?)\b",

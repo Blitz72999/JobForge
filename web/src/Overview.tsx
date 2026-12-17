@@ -18,7 +18,7 @@ import {
   House,
   Blend,
 } from "lucide-react";
-import { hosted, day, rank, type Job, type State } from "./api";
+import { hosted, day, rank, recommended, type Job, type State } from "./api";
 
 function Logo({ company: c }: { company: string }) {
   const logos: Record<string, React.ReactNode> = {
@@ -401,12 +401,7 @@ export function Overview({
   });
   const jobs = state.jobs;
   const best = jobs
-    .filter(
-      (j) =>
-        !j.applied &&
-        !["Archived", "Withdrawn", "Rejected"].includes(j.status) &&
-        j.report?.score >= state.settings.threshold,
-    )
+    .filter((j) => recommended(j, state.settings.threshold))
     .sort(rank);
   const sets = [
     jobs,

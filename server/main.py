@@ -433,6 +433,11 @@ def maintain(action, *args):
         search_lock.release()
 
 
+@app.post("/api/jobs/{id}/description")
+def update_job_description(id: int, request: job_management.FullDescription):
+    return maintain(job_management.replace_adzuna_description, id, request)
+
+
 @app.post("/api/job-management/review")
 def review_jobs(request: job_management.Review):
     return maintain(job_management.review, request)

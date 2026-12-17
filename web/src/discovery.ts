@@ -53,9 +53,13 @@ export function categories(j: Job) {
   return Array.from(new Set(["Information Technology", ...explicit, ...found]));
 }
 export function experienceEstimate(j: Job) {
-  const text = [j.experience, j.required, j.description, j.specialized].join(
-    "\n",
-  );
+  const text = [
+    j.experience,
+    j.required,
+    j.description,
+    j.specialized,
+    j.source === "Adzuna" ? j.title : "",
+  ].join("\n");
   const federal =
     j.federal ??
     (j.sector
@@ -348,9 +352,9 @@ export function searchJobs(
     } else {
       if (
         f.type &&
-        !tidy(j.employment + " " + (j.schedule || "") + " " + j.title).includes(
-          tidy(f.type === "Internship" ? "intern" : f.type),
-        )
+        !tidy(
+          [j.employment, j.schedule, j.appointment, j.title].join(" "),
+        ).includes(tidy(f.type === "Internship" ? "intern" : f.type))
       )
         return false;
     }

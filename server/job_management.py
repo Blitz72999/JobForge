@@ -7,7 +7,8 @@ from fastapi import HTTPException
 from pydantic import Field
 from sqlalchemy import delete, select
 
-from .db import Record, audit, rows
+from .adzuna_fields import HOURS, TYPE
+from .db import Record, audit, get, rows
 from .jobs import Job
 from .profile import Input
 
@@ -96,6 +97,42 @@ def protected(j):
     return keys
 
 
+class FullDescription(Input):
+    description: str = Field(min_length=1, max_length=50000)
+
+
+def replace_adzuna_description(db, id, request):
+    row = get(db, "job", id)
+    j = row.body
+    if j["source"] != "Adzuna":
+        raise HTTPException(422, "This action is for Adzuna postings.")
+    if request.description == j.get("description"):
+        raise HTTPException(422, "Paste the full posting before refreshing fields.")
+    manual = corrected(j) | {"description"}
+    locked = protected(j)
+    keep = {k: j[k] for k in Job.model_fields if k in j and (k not in DERIVED or k in locked)}
+    keep["description"] = request.description
+    try:
+        parsed = Job(**keep).model_dump()
+    except ValueError as exc:
+        raise HTTPException(422, "Check the posting for an invalid date or field.") from exc
+    # Recompute inferred fields. The interface derives specialty and seniority from
+    # the new text. Keep provider data, user corrections, drafts and history.
+    original = j.get("original") or {k: j.get(k, "") for k in Job.model_fields}
+    updated = {k: parsed[k] for k in DERIVED if k not in locked}
+    row.body = dict(
+        j,
+        **updated,
+        description=request.description,
+        original=original,
+        manualFields=sorted(manual),
+        analysis=None,
+        fullDescription=True,
+    )
+    audit(db, "Adzuna posting updated from the full description")
+    return {"updated": True}
+
+
 def review(db, request):
     by_job = {}
     for field, groups in request.suggestions.items():
@@ -115,6 +152,9 @@ def review(db, request):
             if k not in manual
             and (missing(j.get(k)) or (request.mode == "all" and k not in locked))
         }
+        if j["source"] == "Adzuna" and request.mode == "all" and "schedule" not in manual:
+            if HOURS.search(j.get("schedule", "")) and TYPE.search(j["schedule"]):
+                refresh.add("schedule")
         if not refresh:
             continue
         values = {k: j[k] for k in Job.model_fields if k in j and k not in refresh}

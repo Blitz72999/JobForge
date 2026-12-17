@@ -49,7 +49,7 @@ function paragraphs(text: string) {
     marker.test(block)
       ? [block]
       : block.split(
-          /(?<!\b[A-Za-z]\.)(?<!\be\.g\.)(?<!\bi\.e\.)(?<=\.)\s+(?=[A-Z])/,
+          /(?<!\b[A-Za-z]\.)(?<!\be\.g\.)(?<!\bi\.e\.)(?<=\.)\s+(?=[A-Z]|\d{1,2}\+?\s+(?:years?|yrs?)\b)/,
         ),
   );
 }

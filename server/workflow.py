@@ -4,7 +4,7 @@ from threading import Event, Lock, RLock, Thread
 
 from fastapi import HTTPException
 
-from . import desktop
+from . import adzuna_fields, desktop
 from .aggregators import (
     SourceError,
     batch_report,
@@ -237,6 +237,8 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
                 eligible += 1
                 r, created = ingest(db, job, existing)
                 if not created:
+                    if job.source == r.body["source"] == "Adzuna":
+                        adzuna_fields.backfill(r, job)
                     if job.source == r.body["source"] == "USAJOBS":
                         # Repair older imports without replacing reviewed values or application history.
                         changes = {

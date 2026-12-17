@@ -51,6 +51,7 @@ import {
   request,
   day,
   rank,
+  recommended,
   type State,
   type Job,
   type Run,
@@ -117,7 +118,8 @@ const subtitles: Record<string, string> = {
     "Review announcement requirements and map specialized experience.",
   "Application Queue":
     "Prepare shortlisted jobs and review documents before applying.",
-  "Recommended Jobs": "Unsubmitted jobs that meet your match threshold.",
+  "Recommended Jobs":
+    "Private and federal jobs already in your workspace. Applied, archived, rejected and withdrawn jobs are excluded.",
   "Application Tracker":
     "Track each application from discovery to a final decision.",
   "Answer Library": "Review and approve reusable screening answers.",
@@ -322,10 +324,7 @@ function App() {
         (!stage || j.status === stage) &&
         (!saved || j.saved) &&
         (page !== "Federal Jobs" || j.federal) &&
-        (page !== "Recommended Jobs" ||
-          (!j.applied &&
-            !["Archived", "Rejected", "Withdrawn"].includes(j.status) &&
-            j.report?.score >= settings.threshold)),
+        (page !== "Recommended Jobs" || recommended(j, settings.threshold)),
     )
     .sort(
       sort === "Best match"
@@ -533,7 +532,7 @@ function App() {
               </span>
             </div>
           )}
-          {page === "Overview" && !profile && (
+          {["Overview", "Recommended Jobs"].includes(page) && !profile && (
             <section className="card setup between">
               <div>
                 <h2>Set up your master resume</h2>
@@ -690,6 +689,18 @@ function App() {
                       Preferences
                     </button>
                   </div>
+                  {page === "Recommended Jobs" && (
+                    <p className="matchRule">
+                      <strong>{settings.threshold}% minimum match</strong> ·
+                      Based on your master resume and available posting details.
+                      {profile &&
+                        !filtered.length &&
+                        (query || stage || saved
+                          ? " Clear the search, stage or Saved filter to see more jobs."
+                          : " Check your US only filter or adjust the minimum under Preferences" +
+                            (hosted ? "." : " → Optional match preferences."))}
+                    </p>
+                  )}
                   <JobList
                     jobs={filtered.slice(0, limit)}
                     open={open}

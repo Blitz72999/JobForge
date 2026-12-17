@@ -44,6 +44,14 @@ The Windows tray sends one summary after each manual or scheduled refresh that i
 
 You can close the browser tab and leave JobForge running in the tray. If alerts are missing, check **Activity Logs** for new imports and **Windows Settings → System → Notifications** for banner permissions and Do not disturb.
 
+## Recommended Jobs and Adzuna in 1.10.3
+
+**Recommended Jobs** ranks already imported private and federal positions against your master resume and available job details. It uses the same cutoff as **Top matches**. The default minimum is 75%. On Windows, change it under **Job Source Settings → Optional match preferences → Minimum match (%)**, then save. In the browser use **Settings → Match threshold (%)**. Unscored, applied, archived, rejected and withdrawn jobs are excluded. US only, search, stage and Saved can narrow the list further. A job marked Review can still meet the score threshold. Check qualifications, dates and eligibility before applying. Changing the threshold does not limit feed imports.
+
+Adzuna's US search API can truncate descriptions at 500 characters. Check the original posting before relying on a match score. In the Windows job details, click **Open listing via Adzuna**, copy the employer's full description, choose **Add full description**, paste it and select **Save and re-extract fields**. JobForge recalculates the match locally, retains the original excerpt, and keeps your saved corrections, notes and drafts. Existing drafts are not regenerated. A job that drops below the cutoff stays in **Private Jobs** and **Application Tracker**.
+
+Click **Local mode → Re-evaluate all jobs** to recheck existing titles and stored text without spending search credits. Future imports separate contract type and hours, use structured location details where available and exclude predicted salary. Normal refreshes can fill missing source fields on unedited listings with the same Adzuna ID. Missing text cannot be recovered by local re-evaluation.
+
 ## Federal experience and qualification evidence in 1.10.2
 
 **Federal Jobs → Experience** filters the level shown on each job card. JobForge looks for role seniority and general experience requirements. When only an advertised GS grade is available, JobForge labels its estimate and uses the lowest grade in a range. Its approximate bands are GS-1 through 7 for entry, 8 through 9 for junior, 10 through 11 for mid-level, 12 through 13 for senior and 14 through 15 for expert. These are search aids. Agencies determine eligibility, and a year of specialized service at a lower grade is a separate requirement. Check the qualification matrix and use **Review extracted fields** to correct the level.

@@ -717,7 +717,16 @@ export function SearchPortal({
                         j.telework && "Telework " + j.telework,
                         j.deadline && "Closes " + j.deadline,
                       ]
-                    : [j.employment, j.mode, experience(j)]
+                    : [
+                        ...new Set([
+                          j.employment,
+                          j.source === "Adzuna" &&
+                            j.appointment !== "N/A" &&
+                            j.appointment,
+                          j.mode,
+                          experience(j),
+                        ]),
+                      ]
                   )
                     .filter(Boolean)
                     .join(" · ")}

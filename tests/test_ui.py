@@ -822,3 +822,68 @@ def test_federal_experience_and_missing_evidence(url):
             "Required experience with routers, switches, or firewalls; familiarity with audits."
         )
         b.close()
+
+
+def test_recommendations_and_adzuna_description(url):
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=shutil.which("chromium"))
+        page = b.new_page()
+        page.set_default_timeout(5500)
+        page.goto(url)
+        page.get_by_text("Recommended Jobs", exact=True).first.click()
+        expect(page.get_by_text("75% minimum match")).to_be_visible()
+        expect(page.get_by_text("Set up your master resume")).to_be_visible()
+        page.evaluate("""async ()=>{
+          const post=async (path,data)=>{
+            const r=await fetch("/api/"+path,{method:"POST",headers:{"Content-Type":"application/json","X-JobForge":"1"},body:JSON.stringify(data)});
+            if(!r.ok) throw Error(await r.text());
+            return r.json();
+          };
+          await post("profile",{name:"Test",verified:true,skills:"Linux, Azure, DNS"});
+          await post("settings",{threshold:80,base:"Boston, MA"});
+          const common={title:"Network Engineer",location:"Boston, MA",sector:"Private",skills:"Linux"};
+          for(const [company,status] of [["Old","Applied"],["Closed","Archived"],["Declined","Rejected"],["Dropped","Withdrawn"]]) {
+            const id=await post("jobs",{...common,company});
+            await post("jobs/"+id,{status});
+          }
+          await post("jobs",{...common,company:"Agency",sector:"Federal"});
+          await post("jobs",{...common,company:"Low match",skills:"Kubernetes"});
+          await post("jobs",{...common,company:"Adzuna Corp",skills:"",title:"Network Engineer - Linux",source:"Adzuna",appointment:"Contract",schedule:"Full-time",employment:"Full-time",description:"Join our team.",url:"https://example.org/job"});
+        }""")
+        page.reload()
+        page.get_by_text("Recommended Jobs", exact=True).first.click()
+        expect(page.get_by_text("80% minimum match")).to_be_visible()
+        rows = page.locator(".jobRow")
+        expect(rows).to_have_count(2)
+        expect(rows.filter(has_text="Agency")).to_have_count(1)
+        rows.filter(has_text="Adzuna Corp").locator(".jobTitle").click()
+        modal = page.get_by_role("dialog")
+        expect(modal.get_by_text("Adzuna limits search", exact=False)).to_be_visible()
+        modal.get_by_text("Add full description", exact=True).click()
+        full = "Hybrid role. 5 years of experience. Requirements:\nDNS and Azure required. Travel up to 20%. No relocation assistance."
+        modal.get_by_label("Full job description", exact=True).fill(full)
+        modal.get_by_text("Save and re-extract fields", exact=True).click()
+        expect(modal.get_by_text("Full description added", exact=True)).to_be_visible()
+        modal.get_by_text("Review extracted fields", exact=True).click()
+        expect(modal.get_by_role("combobox", name="IT specialty", exact=True)).to_have_value(
+            "Network Engineering & Administration"
+        )
+        expect(modal.get_by_label("Technical skills", exact=True)).to_have_value(
+            re.compile("Azure")
+        )
+        expect(modal.get_by_label("Travel (e.g. 25%)", exact=True)).to_have_value("20%")
+        for label, value in [
+            ("Experience level", "Mid-level"),
+            ("Telework", "Eligible"),
+            ("Schedule", "Full-time"),
+            ("Appointment", "Contract"),
+            ("Relocation", "Not authorized"),
+        ]:
+            expect(modal.get_by_role("combobox", name=label, exact=True)).to_have_value(value)
+        page.keyboard.press("Escape")
+        page.get_by_text("Private Jobs", exact=True).first.click()
+        page.get_by_role("combobox", name="Job type", exact=True).select_option("Contract")
+        expect(page.locator(".listingMain")).to_have_count(1)
+        page.locator(".listingMain").first.click()
+        expect(modal.get_by_text("Full description added", exact=True)).to_be_visible()
+        b.close()
