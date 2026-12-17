@@ -1875,3 +1875,9 @@ button.stat label {
 .insightRow:hover { background:var(--hover); color:var(--text) }
 .verification .warn { white-space:pre-line }
 @media(max-width:900px){.insightGrid { grid-template-columns:1fr }}
+.aiSkills article { margin-top: 14px; overflow-wrap: anywhere; }
+.aiSkills blockquote {
+  margin: 12px 0; padding: 2px 12px;
+  border-left: 2px solid #20c8bc; color: var(--muted); line-height: 1.5;
+}
+.aiSkills .toolbar { margin: 12px 0 0; }

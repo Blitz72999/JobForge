@@ -139,3 +139,7 @@ Fixture tests cover administrative text, preserved eligibility checks, qualifica
 ## Clearance filtering and skill review in 1.14.0
 
 Fixtures check active, optional, obtainable and unspecified clearance requirements, sector switching, the saved display preference, skill suggestions and directional skill coverage. The filter interprets text and can miss unusual or contradictory requirements. Review the full announcement. Suggestions can miss indirect experience and require user verification. Native Windows setup and live job sources remain unverified in this release.
+
+## Local skill review and startup in 1.15.0
+
+Automated fixtures exercise the local model boundary, invalid evidence references, duplicate filtering, offline fallback, unsaved review controls and startup indicator. Validate latency, quality and evidence selection using the installed Ollama model on Windows. Extracted quotes come from input lines, but the interpretation can still be inaccurate. Very long resumes may exceed the eight-batch limit.

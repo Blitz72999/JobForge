@@ -1,3 +1,4 @@
+import { SkillReview, reviewSource } from "./SkillReview";
 import { skillSuggestions } from "./skillSuggestions";
 import { Availability, ExpirationControls } from "./ExpirationControls";
 import { AdzunaStatus } from "./AdzunaStatus";
@@ -376,6 +377,20 @@ export function Profile({ state, run, job, open }: Context & { job?: Job }) {
         </button>
       </section>
       <div className="stack">
+        {!hosted && (
+          <SkillReview
+            key={JSON.stringify([state.settings.model, reviewSource(v)])}
+            profile={v}
+            model={state.settings.model}
+            add={(name) => {
+              set({
+                ...v,
+                skills: [v.skills, name].filter(Boolean).join(", "),
+              });
+              O(false);
+            }}
+          />
+        )}
         <section className="card pane">
           {suggestions.length > 0 && (
             <div className="skillReview">

@@ -1144,3 +1144,61 @@ def test_clearance_and_reviewable_skill_evidence(url):
         visit("Master Resume")
         expect(page.get_by_role("button", name="Add Customer Service")).to_be_visible()
         b.close()
+
+
+def test_startup_and_ai_skill_review(url):
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=shutil.which("chromium"))
+        page = b.new_page()
+        page.set_default_timeout(6000)
+        pending = []
+        page.route("**/api/state", lambda route: pending.append(route), times=1)
+        page.goto(url, wait_until="domcontentloaded")
+        bar = page.get_by_role("progressbar", name="Loading workspace")
+        expect(bar).to_be_visible()
+        expect(page.locator("#startup img")).to_be_visible()
+        page.wait_for_timeout(200)
+        pending[0].continue_()
+        expect(bar).to_be_hidden()
+        page.evaluate("""async ()=>{
+          for (const [path,data] of Object.entries({settings:{model:'local'},profile:{name:'Fixture',skills:'Linux',experience:'Resolved technical issues for clients.',verified:true}})){
+           const r=await fetch("/api/"+path,{method:"POST",headers:{"Content-Type":"application/json","X-JobForge":"1"},body:JSON.stringify(data)});
+           if(!r.ok)throw Error(await r.text());
+          }
+        }""")
+        page.reload()
+        page.get_by_text("Master Resume", exact=True).first.click()
+        panel = page.locator(".aiSkills")
+
+        def respond(route):
+            assert "name" not in route.request.post_data_json
+            route.fulfill(
+                json=dict(
+                    total=1,
+                    reviewed=1,
+                    suggestions=[
+                        dict(
+                            skill=k,
+                            explanation="Identified technical issues.",
+                            evidence=[
+                                dict(source="Work", text="Resolved technical issues for clients.")
+                            ],
+                        )
+                        for k in ["Problem Solving", "Customer Service"]
+                    ],
+                )
+            )
+
+        page.route("**/api/profile/skill-review", respond)
+        panel.get_by_text("Review skills with Ollama").click()
+        expect(panel).to_contain_text("Resolved technical issues")
+        panel.get_by_text("Reject", exact=True).last.click()
+        panel.get_by_text("Edit", exact=True).click()
+        panel.get_by_label("Skill name").fill("Technical problem solving")
+        panel.get_by_text("Accept", exact=True).click()
+        expect(page.locator(".tags")).to_contain_text("Technical problem solving")
+        expect(page.get_by_role("button", name="Save verified version")).to_be_disabled()
+        page.reload()
+        page.get_by_text("Master Resume", exact=True).first.click()
+        expect(page.locator(".tags")).not_to_contain_text("Technical problem solving")
+        b.close()

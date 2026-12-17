@@ -14,6 +14,16 @@ Start with **Master Resume** to verify your information. The site lets you filte
 - Choose **Private Jobs** for employment type, IT specialty, pay, workplace, experience, location and mileage. Distances are estimates from US ZIP coordinates. Use a ZIP or city and two-letter state. Nationwide remote jobs without a city are excluded from a radius. The first stated minimum years of experience maps to entry below 2, junior from 2, mid-level from 4, senior from 6 and expert from 8. You can correct inferred levels.
 - Pay filters require an overlapping annual range. A $75k minimum may include a posting whose range starts below $75k and ends above it. Unknown fields generally drop out when filtered. Telework N/A includes unlisted values. Filters are independent per menu and persist in the tab until reset.
 
+## Local AI skill review and startup in 1.15.0
+
+In the Windows app select an installed local Ollama model under **Settings → AI Model Settings**. Open **Master Resume → Local AI skill review → Review skills with Ollama**. The review uses the current resume editor, so you can run it after an upload or on a previously saved profile. It runs on demand. Keep the page open while it works.
+
+JobForge checks for additional IT, transferable and federal competencies from a predefined list. Each suggestion has a model explanation and one or two excerpts taken directly from the input. Check the source and interpretation. Use **Accept** to add the skill to the draft, **Edit** to adjust the skill name before accepting, or **Reject** to dismiss it for this review. Check the verification box and select **Save verified version** to update your profile and matches. Unsaved suggestions disappear on reload. An accepted skill does not establish eligibility, grade, duration or proficiency.
+
+Review uses the configured loopback Ollama service and shares the local generation queue. It processes up to eight groups of resume excerpts and reports the number reviewed. Large resumes may be only partially covered. Built-in skill suggestions remain available if Ollama is offline and in the standalone browser workspace.
+
+A moving bar and JobForge logo indicate that the workspace is opening. The bar shows activity without estimating a percentage. Reduced-motion preferences disable animation.
+
 ## Clearance filtering and skill review in 1.14.0
 
 **Hide jobs requiring active clearance** appears next to **US only** on Overview, Recommended Jobs, Private Jobs and Federal Jobs. It starts enabled and remembers your choice in this browser. It also applies to the quick search. It leaves imports, notifications, automatic drafting and Application Tracker unchanged. Jobs offering a path to obtain clearance or listing it only as a preference should stay visible. Wording varies, especially in excerpts. Toggle the filter off to double-check and verify the original posting.

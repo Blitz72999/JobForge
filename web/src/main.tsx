@@ -361,10 +361,11 @@ function App() {
         <p>To restart, open JobForge from the Windows Start menu.</p>
       </div>
     );
+  if (!state && !error) return null;
   if (!state)
     return (
       <div className="splash">
-        {error || "Loading JobForge…"}
+        {error}
         {error && <button onClick={() => location.reload()}>Retry</button>}
       </div>
     );

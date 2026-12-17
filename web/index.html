@@ -5,9 +5,71 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>JobForge · Local job search</title>
     <link rel="icon" href="/mark.svg" />
+    <style>
+      #startup {
+        display: none;
+      }
+      #root:empty + #startup {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        gap: 18px;
+        background: radial-gradient(ellipse at center, #102830 0%, #0a111b 60%);
+        color: #f3fafb;
+        font:
+          26px system-ui,
+          sans-serif;
+        letter-spacing: -1px;
+      }
+      #startup img {
+        animation: forgeLift 2s ease-in-out infinite;
+      }
+      #startup [role="progressbar"] {
+        margin-top: 8px;
+        width: min(210px, 60vw);
+        height: 4px;
+        border-radius: 4px;
+        background: #254048;
+        overflow: hidden;
+      }
+      #startup [role="progressbar"]::after {
+        content: "";
+        display: block;
+        width: 44%;
+        height: 100%;
+        border-radius: 4px;
+        background: linear-gradient(90deg, #16b5ae, #76ffe1);
+        animation: forgeSlide 1.35s ease-in-out infinite alternate;
+      }
+      @keyframes forgeSlide {
+        to {
+          transform: translateX(127%);
+        }
+      }
+      @keyframes forgeLift {
+        50% {
+          transform: translateY(-5px);
+          filter: drop-shadow(0 4px 12px #30e2c755);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #startup img,
+        #startup [role="progressbar"]::after {
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>
+    <div id="startup" role="status" aria-label="Starting JobForge">
+      <img src="/mark.svg" width="72" height="72" alt="" />
+      <strong>JobForge</strong>
+      <div role="progressbar" aria-label="Loading workspace"></div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

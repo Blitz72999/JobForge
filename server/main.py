@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 from sqlalchemy import delete, func, select
 
-from . import ai, desktop, enrichment, expanded, expiration, job_management, screening
+from . import ai, desktop, enrichment, expanded, expiration, job_management, screening, skill_review
 from .aggregators import KEYS, SourceError, plan_hint, private_search, query_plan, usage
 from .aggregators import credentials as read_keys
 from .db import ROOT, Record, Session, add, audit, get, latest, migrate, rows
@@ -233,6 +233,11 @@ def download(raw, name):
 def original(id: int, db=DB):
     r = get(db, "file", id)
     return download(r.data, "original." + r.body["name"].split(".")[-1].lower())
+
+
+@app.post("/api/profile/skill-review")
+def review_skills(p: skill_review.ResumeEvidence, db=DB):
+    return skill_review.suggest(p, settings(db))
 
 
 @app.post("/api/profile/records")
