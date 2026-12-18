@@ -229,3 +229,7 @@ New letters prioritize verified evidence for distinct duties and close separatel
 ## Federal announcements and employer lookups in 1.30.0
 
 New and returning USAJOBS listings retain available duties, requirements, evaluation, application and document sections. The interface flags likely email and direct submission instructions for manual verification. Adzuna enrichment can use additional JSearch board hints, retrieves smaller Greenhouse indexes and explains blocked public-only jobs. 74 targeted tests passed across imports, duplicate refreshes, enrichment, job management, materials and browser views. Native Windows and live provider payloads remain unverified. Detection depends on agency wording and cannot resolve missing sections or provider access restrictions.
+
+## Draft approval and local writing in 1.31.0
+
+Resume Studio shows pending and approved wording and can select the edited line. The cover letter writer checks broader work examples when a template misses, with direct evidence first. An explicit Ollama retry keeps the current draft on failure. Local model checks can restart a stopped Windows service. The header and Settings show the build number. 75 targeted tests passed for writing, validation, startup, retry, skill review, package generation, browser workflows, approvals and downloads. Native Windows and live Ollama generation remain unverified.

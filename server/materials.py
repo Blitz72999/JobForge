@@ -150,21 +150,22 @@ def work(text, score, mode):
 
 # Choose the local writing path from document kind and tailoring mode. Return editable text,
 # evidence and warnings to the caller before any revision is saved.
-def compose(p, j, s, opt):
+def compose(p, j, s, opt, *, retry_ollama=False):
+    diagnostics = {}
     writing = bool(s.get("model")) and (opt.kind == "Cover letter" or opt.mode != "Conservative")
     facts, score, method = ordered(p, j, dict(s, model="") if writing else s)
     # For letters, select the strongest distinct examples before asking
     # Ollama to write. Resume generation still uses the full profile.
-    result = write(s, p, j, opt, score) if writing and opt.kind != "Cover letter" else None
+    result = (
+        write(s, p, j, opt, score, diagnostics=diagnostics)
+        if writing and opt.kind != "Cover letter"
+        else None
+    )
     # Distinguish locally ranked template prose from Ollama-written prose.
     if opt.kind == "Cover letter" and not writing:
         method = "Local template · Model2Vec evidence ranking"
     if writing and opt.kind != "Cover letter":
-        method = (
-            "Ollama · " + s["model"]
-            if result
-            else "Local template · Ollama unavailable or draft failed checks"
-        )
+        method = "Ollama · " + s["model"] if result else "Local template · Resume summary"
     suggestions = suggest(p, j, s, opt, score)
     if suggestions and not result:
         method = "Local summary template · Bullet suggestions by Ollama · " + s["model"]
@@ -210,16 +211,16 @@ def compose(p, j, s, opt):
         paragraphs, facts = letter(
             p, j, opt.tone, heading, focus, [f for f in facts if f in history]
         )
-        if writing and facts:
-            result = write(s, p, j, opt, score, selected=set(facts))
         if writing:
-            method = (
-                "Ollama · " + s["model"]
-                if result
-                else "Local template · Ollama unavailable or draft failed checks"
-                if facts
-                else "Local template · No matching work example"
+            # A template's grammar and keyword rules are not a complete
+            # measure of transferable experience. Only widen the evidence
+            # pool on a miss or an explicit retry. The template stays intact.
+            broaden = retry_ollama or not facts
+            diagnostics["broaderReview"] = broaden
+            result = write(
+                s, p, j, opt, score, selected=set(facts), broaden=broaden, diagnostics=diagnostics
             )
+            method = "Ollama · " + s["model"] if result else "Local template · Cover letter"
         if result:
             body, facts = result
             paragraphs = [*paragraphs[: 2 if fed else 1], *body, paragraphs[-1]]
@@ -290,6 +291,7 @@ def compose(p, j, s, opt):
             else []
         ),
         generated=bool(result),
+        **diagnostics,
         suggestions=suggestions,
         approved=False,
         **opt.model_dump(),

@@ -4,6 +4,7 @@
 
 import hashlib
 import json
+import os
 import threading
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
@@ -38,9 +39,40 @@ def models():
         ]
 
 
+# The Windows startup check cannot guarantee Ollama stays up through a
+# scheduled refresh. Serialize recovery and recheck before spawning so two
+# callers never launch competing services. Never install or pull here.
+service_lock = threading.Lock()
+
+
+def recovery_enabled():
+    return (
+        os.name == "nt"
+        and os.getenv("JOBFORGE_OLLAMA") != "0"
+        and not (os.getenv("JOBFORGE_PREVIEW") or os.getenv("JOBFORGE_DEMO"))
+    )
+
+
+def ready_models():
+    try:
+        return models()
+    except httpx.ConnectError:
+        if not recovery_enabled():
+            raise
+    from .local_setup import start_service
+
+    with service_lock:
+        try:
+            return start_service(interactive=False)
+        except (OSError, RuntimeError) as exc:
+            raise ValueError("service start failed") from exc
+
+
 # Reject remote-backed models even when they appear in the local service's tag list.
 def check_local(client, model):
-    if not model or "cloud" in model.lower() or model not in models():
+    if not model or "cloud" in model.lower():
+        raise ValueError("Remote model refused")
+    if model not in ready_models():
         raise ValueError("No local model")
     metadata = client.post(HOST + "show", json={"model": model}).raise_for_status().json()
     if (

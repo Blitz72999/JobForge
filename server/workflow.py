@@ -122,9 +122,18 @@ def save_draft(db, r, d):
 
 # Compose one document for the selected job, then pass it through the same history writer as a
 # full package.
-def generate(db, r, opt):
+def generate(db, r, opt, *, retry_ollama=False):
     version = rows(db, "profile", 1).first()
-    d = compose(profile(db), r.body, settings(db), opt)
+    config = settings(db)
+    if retry_ollama and (
+        not config.get("model") or (opt.kind != "Cover letter" and opt.mode == "Conservative")
+    ):
+        raise HTTPException(409, "Select a local model and a writing mode before retrying.")
+    d = compose(profile(db), r.body, config, opt, retry_ollama=retry_ollama)
+    # A failed explicit retry must never replace a previously saved draft
+    # or its approval with fallback text, including on a model outage.
+    if retry_ollama and not d["generated"]:
+        raise HTTPException(409, d["writingIssue"] + " Your current draft is unchanged.")
     save_draft(db, r, dict(d, profileId=version.id))
 
 

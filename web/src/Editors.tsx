@@ -1,5 +1,6 @@
 // Forms for profile, job, document and settings changes. Most mutations pass a request to App's
 // run helper, which refreshes the shared state after success.
+import { version } from "../package.json";
 import { SkillReview, reviewSource } from "./SkillReview";
 import { skillSuggestions } from "./skillSuggestions";
 import { Availability, ExpirationControls } from "./ExpirationControls";
@@ -627,9 +628,8 @@ function PackageReview({
           <summary>
             {d.kind} · {d.approved ? "Approved" : "Draft"}
           </summary>
-          <small>
-            {d.method} · {d.mode}
-          </small>
+          <WritingStatus draft={d} />
+          <small>{d.mode}</small>
           <div className="package-text">{d.text}</div>
         </details>
       ))}
@@ -1242,20 +1242,74 @@ function comparison(original: string, text: string, side: boolean) {
     ),
   );
 }
+// Use the saved generation result, never the currently selected model.
+// A resume may have Ollama bullet suggestions even if its summary fell back.
+function WritingStatus({ draft: d }: { draft: Data }) {
+  const letter = d.kind === "Cover letter";
+  const fallback =
+    d.writingIssue ||
+    (!d.generated &&
+      /unavailable|failed checks|no matching work/i.test(d.method || ""));
+  const badge = d.generated
+    ? letter
+      ? "Ollama wrote the letter"
+      : "Ollama wrote the summary"
+    : d.suggestions?.length
+      ? "Template summary · Ollama bullet suggestions"
+      : !letter && d.mode === "Conservative"
+        ? "Conservative · Original wording"
+        : fallback
+          ? "Template fallback"
+          : "Local template";
+  return (
+    <div className="writingStatus">
+      <span
+        className={
+          "writerBadge " +
+          (d.generated ? "success" : fallback ? "fallback" : "")
+        }
+      >
+        {badge}
+      </span>
+      <span>{d.method}</span>
+      {d.broaderReview && d.generated && (
+        <small>
+          Ollama reviewed broader experience. Check how the examples relate to
+          this role.
+        </small>
+      )}
+      {fallback && (
+        <p className="warn" role="status">
+          {d.writingIssue || "This older draft has no detailed failure reason."}
+        </p>
+      )}
+    </div>
+  );
+}
+
 // Keep proposed rewrites available for individual review before they become part of the draft.
 function BulletReview({
   suggestions,
   text,
   update,
+  saved,
+  approved,
+  locate,
 }: {
   suggestions: Array<{ original: string; suggestion: string }>;
   text: string;
   update: (value: string) => void;
+  saved: string;
+  approved: boolean;
+  locate: (line: string) => void;
 }) {
   const lines = text.split("\n");
   return (
-    <details open className="bullet-review">
-      <summary>Review experience bullets · {suggestions.length}</summary>
+    <details open={!approved} className="bullet-review">
+      <summary>
+        {approved ? "Review approved wording" : "Review experience bullets"} ·{" "}
+        {suggestions.length}
+      </summary>
       <p>
         Choose the wording for each bullet. Check scope, tools and results
         before saving. Your master resume stays unchanged.
@@ -1266,6 +1320,8 @@ function BulletReview({
         );
         const index = matches[0];
         const locked = matches.length !== 1;
+        const selected = lines[index];
+        const pending = !saved.split("\n").includes(selected);
         return (
           <fieldset key={original}>
             <legend>Bullet {i + 1}</legend>
@@ -1294,6 +1350,21 @@ function BulletReview({
                 </label>
               ))}
             </div>
+            {!locked && (
+              <div className="between">
+                <small className={pending ? "warn" : "mint"}>
+                  {selected === suggestion ? "Suggestion" : "Original"} ·{" "}
+                  {pending
+                    ? "In draft · Save or approve to keep this change"
+                    : approved
+                      ? "Approved"
+                      : "Saved"}
+                </small>
+                <button className="link" onClick={() => locate(selected)}>
+                  Show in draft
+                </button>
+              </div>
+            )}
             {locked && (
               <p>
                 Edited or repeated bullet. Review this line directly in the
@@ -1335,6 +1406,7 @@ export function Studio({
     template: letter ? "Modern" : "Master",
     pages: 2,
   });
+  const editor = useRef<HTMLTextAreaElement>(null);
   const [text, W] = useState(""),
     [compare, C] = useState(false);
   useLayoutEffect(() => {
@@ -1342,7 +1414,7 @@ export function Studio({
     if (d)
       set({ mode: d.mode, tone: d.tone, pages: d.pages, template: d.template });
     C(false);
-  }, [kind, d?.updated]);
+  }, [j?.id, kind, d?.updated]);
   if (!j)
     return (
       <section className="card pane">
@@ -1385,6 +1457,31 @@ export function Studio({
   const path = "jobs/" + j.id;
   const changed =
     d && (text !== d.text || Object.keys(v).some((k) => v[k] !== d[k]));
+  // Compare the server's saved text to the proposed wording so an
+  // approval receipt always reflects what will actually be exported.
+  const accepted = (d?.suggestions || []).filter((item: Data) =>
+    d?.text.split("\n").includes(item.suggestion),
+  );
+  const approvedNow = d?.approved && !changed;
+  function locate(line: string) {
+    C(false);
+    requestAnimationFrame(() => {
+      const field = editor.current;
+      if (!field) return;
+      const start = ("\n" + text + "\n").indexOf("\n" + line + "\n");
+      if (start < 0) return;
+      field.focus({ preventScroll: true });
+      field.setSelectionRange(start, start + line.length);
+      field.scrollIntoView({ block: "center" });
+    });
+  }
+  function save(approved: boolean) {
+    run(
+      () => request(path + "/revision", { kind, ...v, text, approved }),
+      approved ? "Approved" : "Draft saved",
+    );
+  }
+
   return (
     <div className="stack">
       <section className="card pane">
@@ -1525,9 +1622,46 @@ export function Studio({
         </div>
         {d ? (
           <>
+            <WritingStatus draft={d} />
+            {!hosted &&
+              !d.generated &&
+              (letter || v.mode !== "Conservative") &&
+              (state.settings.model ? (
+                <button
+                  className="btn"
+                  onClick={() => {
+                    if (
+                      confirm(
+                        "Retry with " +
+                          state.settings.model +
+                          " using your latest verified profile? A successful draft will replace current edits and require new approval. A failed retry keeps this draft.",
+                      )
+                    ) {
+                      run(
+                        () =>
+                          request(path + "/generate?retryOllama=true", {
+                            ...v,
+                            kind,
+                          }),
+                        "Ollama draft ready for review",
+                      );
+                    }
+                  }}
+                >
+                  <RotateCw />
+                  Retry with Ollama
+                </button>
+              ) : (
+                <button
+                  className="link"
+                  onClick={() => go("AI Model Settings")}
+                >
+                  Choose a local model in AI Model Settings
+                </button>
+              ))}
             <p>
-              {d.method} · Verified profile from {labelDate(p.stamp)}. Review
-              every change before sharing.
+              Verified profile from {labelDate(p.stamp)}. Review every change
+              before sharing.
             </p>
             {d.profileId !== state.profiles[0].id && (
               <p className="warn">
@@ -1562,11 +1696,40 @@ export function Studio({
               </p>
             )}
             {!letter && !!d.suggestions?.length && (
-              <BulletReview
-                suggestions={d.suggestions}
-                text={text}
-                update={W}
-              />
+              <>
+                {approvedNow && (
+                  <div className="approvalReceipt" role="status">
+                    <strong>
+                      Approved and saved · {accepted.length} of{" "}
+                      {d.suggestions.length} suggestions included
+                    </strong>
+                    {accepted.map((item: Data) => (
+                      <p key={item.original}>
+                        {item.suggestion}{" "}
+                        <button
+                          className="link"
+                          onClick={() => locate(item.suggestion)}
+                        >
+                          Show in draft
+                        </button>
+                      </p>
+                    ))}
+                    <small>
+                      Downloads use this saved version. Your master resume is
+                      unchanged.
+                    </small>
+                  </div>
+                )}
+                <BulletReview
+                  key={d.updated}
+                  suggestions={d.suggestions}
+                  text={text}
+                  update={W}
+                  saved={d.text}
+                  approved={approvedNow}
+                  locate={locate}
+                />
+              </>
             )}
             {!letter && d.generated && d.suggestions?.length === 0 && (
               <p>
@@ -1600,31 +1763,36 @@ export function Studio({
               </div>
             ) : (
               <textarea
+                ref={editor}
                 aria-label="Draft"
                 className="editor"
                 value={text}
                 onChange={(e) => W(e.target.value)}
               />
             )}
+            {changed && (
+              <p className="warn" role="status">
+                Unsaved changes · Save draft or approve to update downloads.
+              </p>
+            )}
+            {approvedNow && (
+              <p className="mint" role="status">
+                Approved version saved. Downloads include your edits.
+              </p>
+            )}
             <div className="toolbar">
               {[false, true].map((approved) => (
                 <button
                   key={String(approved)}
                   className={"btn " + (approved ? "primary" : "")}
-                  onClick={() =>
-                    run(
-                      () =>
-                        request(path + "/revision", {
-                          kind,
-                          ...v,
-                          text,
-                          approved,
-                        }),
-                      approved ? "Approved" : "Draft saved",
-                    )
-                  }
+                  disabled={approved && approvedNow}
+                  onClick={() => save(approved)}
                 >
-                  {approved ? "Approve" : "Save draft"}
+                  {approved
+                    ? approvedNow
+                      ? "Approved and saved"
+                      : "Approve"
+                    : "Save draft"}
                 </button>
               ))}
               {["docx", "pdf", "txt"].map((fmt) => (
@@ -2714,6 +2882,7 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
   if (hosted && page === "Settings")
     return (
       <div className="two">
+        <small className="versionInfo">JobForge v{version}</small>
         <JobManagement run={run} jobs={state.jobs} />
         <ExpirationControls
           settings={state.settings}
@@ -3112,6 +3281,7 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
     );
   return (
     <div className="two">
+      <small className="versionInfo">JobForge v{version}</small>
       <JobManagement run={run} jobs={state.jobs} />
       <ExpirationControls
         settings={state.settings}

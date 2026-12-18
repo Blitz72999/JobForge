@@ -116,6 +116,7 @@ def test_ui(url):
         click("Preview formatted resume")
         page.get_by_role("img", name="Resume page 1").wait_for()
         click("Preview formatted resume")
+        expect(page.locator(".buildVersion")).to_have_text(re.compile(r"^v\d+\.\d+\.\d+$"))
         start = editor.input_value()
         assert original in start
         use = page.get_by_role("radio", name="Use suggestion")
@@ -131,8 +132,24 @@ def test_ui(url):
         page.get_by_text("Draft saved", exact=True).wait_for()
         expect(use).to_be_checked()
         expect(editor).to_have_value(start.replace(original, suggestion))
+        # Approve without a separate save. The status, archived text and
+        # downloaded copy must agree even after changing a radio choice.
+        page.get_by_role("radio", name="Keep original").check()
+        click("Save draft")
+        expect(page.get_by_text("Original · Saved", exact=True)).to_be_visible()
+        use.check()
+        expect(page.get_by_text("Suggestion · In draft", exact=False)).to_be_visible()
         click("Approve")
         page.get_by_text("Resume · Approved").wait_for()
+        receipt = page.locator(".approvalReceipt")
+        expect(receipt).to_contain_text(suggestion)
+        expect(receipt).to_contain_text("1 of 1 suggestions included")
+        receipt.get_by_text("Show in draft").click()
+        assert editor.evaluate("e=>e.value.slice(e.selectionStart,e.selectionEnd)") == suggestion
+        with page.expect_download() as approved_download:
+            click("TXT")
+        saved_text = approved_download.value.path().read_text()
+        assert suggestion in saved_text and original not in saved_text
         with page.expect_download() as download:
             click("PDF")
         assert download.value.path().read_bytes().startswith(b"%PDF")

@@ -1,5 +1,7 @@
 // React starts here. App owns the current page, selected record and shared workspace. Follow
 // the context object into each screen to see which actions it can request.
+// Both desktop and hosted builds show the same release as the UI package.
+import { version } from "../package.json";
 import { JobBatch, JobCheck, StatusActions } from "./JobBatch";
 import { useNotices } from "./useNotices";
 import { needsClearance } from "./clearance";
@@ -563,6 +565,9 @@ function App() {
                   ? "Sample data"
                   : "Local mode"}
             </button>
+            <span className="buildVersion" title="JobForge version">
+              v{version}
+            </span>
             <span className="separator" />
             <button
               className="icon"
@@ -585,7 +590,7 @@ function App() {
             <button
               className={"icon settingsGear" + (inSettings ? " selected" : "")}
               aria-label="Settings"
-              title="Settings"
+              title={`Settings · JobForge v${version}`}
               onClick={() => go("Settings")}
             >
               <Gear />

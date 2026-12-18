@@ -134,6 +134,7 @@ def test_remote_metadata_fails_closed(chat):
     chat.metadata = {"remote_host": "external.invalid"}
     result = compose(candidate, role, settings, Options(kind="Cover letter"))
     assert not chat and not result["generated"] and "Local template" in result["method"]
+    assert "remote" in result["writingIssue"]
 
 
 def test_unsupported_falls_back(chat):
@@ -216,6 +217,7 @@ def test_offline_fallback(monkeypatch):
     draft = compose(candidate, role, settings, Options(kind="Cover letter"))
     assert not draft["generated"] and not draft["approved"]
     assert "Local template" in draft["method"]
+    assert "could not reach" in draft["writingIssue"]
     assert not ai.progress["active"] and not ai.progress["waiting"]
 
 
@@ -392,3 +394,89 @@ def test_letter_rejects_bad_structure_or_source(extra):
         validate(
             Draft.model_validate_json(response(*paragraphs)), [candidate["experience"]], role, True
         )
+
+
+def test_unmatched_template_requests_transferable_work(chat):
+    # A valid experience line can start with a verb that the template
+    # doesn't recognize. Only the selected verified line reaches writing.
+    profile = dict(
+        candidate,
+        experience="Technician | Example School\n- Oversight of Linux servers for 20 classrooms.\n- Coordinated shipping for 800 packages.",
+    )
+    chat.replies = [
+        '{"examples":[1]}',
+        response(
+            "I found the Systems Administrator role at Test College on USAJOBS. I am interested in supporting students.",
+            "My work at Example School included oversight of Linux servers for 20 classrooms.",
+            "I would welcome a conversation about your Linux classrooms. Thank you for your time.",
+        ),
+    ]
+    result = compose(profile, role, settings, Options(kind="Cover letter"))
+    assert result["generated"] and result["broaderReview"]
+    assert "800 packages" in str(chat[0]) and "800 packages" not in str(chat[1])
+    assert "fixture@example.net" not in str(chat)
+    assert len(result["evidence"]) == 1 and "20 classrooms" in result["text"]
+
+
+@pytest.mark.parametrize(
+    "selection,reason", [([], "no relevant"), ([0], "nonexistent"), ([40], "nonexistent")]
+)
+def test_broad_selection_must_reference_verified_work(chat, selection, reason):
+    chat.replies = [json.dumps({"examples": selection})]
+    result = compose(candidate, role, settings, Options(kind="Cover letter"), retry_ollama=True)
+    assert not result["generated"] and len(chat) == 1
+    assert reason in result["writingIssue"]
+
+
+def test_invalid_letter_discloses_reason_without_model_text(chat):
+    chat.replies = [response("Invalid letter with private text.")] * 2
+    result = compose(candidate, role, settings, Options(kind="Cover letter"))
+    assert not result["generated"] and "paragraph" in result["writingIssue"]
+    assert "private text" not in str(result)
+
+
+def test_failed_retry_preserves_approved_version(chat):
+    from fastapi import HTTPException
+
+    from server import workflow
+    from server.db import Session, add, rows
+    from server.jobs import ingest
+
+    with Session.begin() as db:
+        add(db, "profile", candidate)
+        add(db, "settings", settings)
+        row = ingest(db, Job(**role))[0]
+        opt = Options(kind="Cover letter")
+        workflow.save_draft(db, row, dict(kind=opt.kind, approved=True, text="Reviewed version"))
+        chat.replies = ['{"examples":[]}']
+        with pytest.raises(HTTPException, match="unchanged"):
+            workflow.generate(db, row, opt, retry_ollama=True)
+        assert row.body["drafts"][opt.kind]["approved"]
+        assert row.body["drafts"][opt.kind]["text"] == "Reviewed version"
+        assert len(list(rows(db, "revision"))) == 1
+
+
+def test_retry_writes_letter_after_template_and_accepts_simple_thanks(chat):
+    from server import workflow
+    from server.db import Session, add, rows
+    from server.jobs import ingest
+
+    with Session.begin() as db:
+        add(db, "profile", candidate)
+        row = ingest(db, Job(**role))[0]
+        opt = Options(kind="Cover letter")
+        workflow.generate(db, row, opt)
+        assert not row.body["drafts"][opt.kind]["generated"]
+        add(db, "settings", settings)
+        chat.replies = [
+            '{"examples":[1]}',
+            response(
+                "I found the Systems Administrator role at Test College on USAJOBS. I am interested in supporting students and staff.",
+                "I managed Linux servers for 20 classrooms at Example School.",
+                "Thank you for your time.",
+            ),
+        ]
+        workflow.generate(db, row, opt, retry_ollama=True)
+        letter = row.body["drafts"][opt.kind]
+        assert letter["generated"] and letter["broaderReview"] and not letter["approved"]
+        assert "20 classrooms" in letter["text"] and len(list(rows(db, "revision"))) == 2

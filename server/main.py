@@ -755,8 +755,8 @@ def analyze(id: int, db=DB):
 
 
 @app.post("/api/jobs/{id}/generate")
-def draft(id: int, opt: Options, db=DB):
-    generate(db, get(db, "job", id), opt)
+def draft(id: int, opt: Options, retryOllama: bool = False, db=DB):
+    generate(db, get(db, "job", id), opt, retry_ollama=retryOllama)
 
 
 class Revision(Options):

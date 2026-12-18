@@ -2058,3 +2058,17 @@ input.jobCheck { width:17px;height:17px;flex:0 0 17px;cursor:pointer;accent-colo
 .federalApply p, .federalText p { white-space: pre-wrap; }
 .federalApply details p { max-height: 22rem; overflow: auto; }
 .federalApply .link { display: inline-block; margin-top: 12px; }
+
+/* Show the saved writing method and approval state alongside the draft.
+   Labels and messages remain readable without the status colors. */
+.writingStatus { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; color:var(--sub); margin:12px 0; }
+.writerBadge { background:var(--input); border:1px solid var(--line); border-radius:6px; padding:5px 9px; font-weight:600; }
+.writerBadge.success, .approvalReceipt strong { color:var(--mint); }
+.writerBadge.fallback { color:var(--amber); }
+.writingStatus p, .writingStatus small { flex-basis:100%; margin:0; }
+.approvalReceipt { border-left:3px solid var(--mint); padding:14px; background:var(--input); margin:12px 0; overflow-wrap:anywhere; }
+
+/* Settings keeps the build number accessible when the compact header hides it. */
+.buildVersion, .versionInfo { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--sub); white-space: nowrap; }
+@media(max-width: 1100px) { .buildVersion { display: none; } }
+.versionInfo { grid-column: 1 / -1; }

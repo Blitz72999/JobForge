@@ -112,3 +112,31 @@ def test_install_and_start_with_winget(monkeypatch, local):
     ]
     assert popen.call_args.args[0] == [exe, "serve"]
     assert local == [setup.DEFAULT]
+
+
+def test_runtime_restarts_stopped_service_without_install(monkeypatch):
+    # Simulate the gap between Windows sign-in and a later studio request.
+    monkeypatch.setattr(ai, "recovery_enabled", lambda: True)
+    monkeypatch.setattr(
+        ai,
+        "models",
+        Mock(side_effect=[httpx.ConnectError("down"), httpx.ConnectError("down"), [setup.DEFAULT]]),
+    )
+    monkeypatch.setattr(setup, "executable", lambda: "ollama.exe")
+    spawn = Mock()
+    monkeypatch.setattr(setup.subprocess, "Popen", spawn)
+    client = Mock()
+    client.post.return_value.raise_for_status.return_value.json.return_value = {}
+    ai.check_local(client, setup.DEFAULT)
+    assert spawn.call_args.args[0] == ["ollama.exe", "serve"]
+    assert spawn.call_args.kwargs["env"]["OLLAMA_NO_CLOUD"] == "1"
+    client.post.assert_called_once_with(ai.HOST + "show", json={"model": setup.DEFAULT})
+
+
+def test_runtime_respects_no_auto_start(monkeypatch):
+    monkeypatch.setenv("JOBFORGE_OLLAMA", "0")
+    monkeypatch.setattr(ai, "models", Mock(side_effect=httpx.ConnectError("down")))
+    monkeypatch.setattr(setup, "start_service", Mock())
+    with pytest.raises(httpx.ConnectError):
+        ai.ready_models()
+    setup.start_service.assert_not_called()
