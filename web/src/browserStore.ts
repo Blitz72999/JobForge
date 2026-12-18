@@ -168,32 +168,42 @@ export async function localRequest(
   // Remove the selected draft through the document history route so the next read reflects the
   // deletion.
   if (kind === "documents" && method === "DELETE") {
-    const owner = state.jobs.find((j) => j.id === body.job);
-    const conflict = new Error(
-      "This document changed. Reopen Document History and try again.",
-    );
-    if (
-      !owner ||
-      !["Resume", "Federal resume", "Cover letter"].includes(body.kind) ||
-      !body.updated
-    )
-      throw conflict;
-    const active = owner.drafts[body.kind]?.updated === body.updated;
-    if (body.revision == null) {
-      if (!active) throw conflict;
-      delete owner.drafts[body.kind];
-    } else {
-      const versions = state.revisions ?? [];
-      const index = versions.findIndex(
-        (d) =>
-          d.id === body.revision &&
-          d.job === body.job &&
-          d.kind === body.kind &&
-          d.updated === body.updated,
+    // Change only the fresh workspace clone until every version has passed
+    // the same identity checks. One IndexedDB write commits the entire batch.
+    const items: Data[] = Array.isArray(body) ? body : [body];
+    if (!items.length) throw Error("Select at least one document.");
+    for (const item of items) {
+      const owner = state.jobs.find((j) => j.id === item.job);
+      const conflict = new Error(
+        "This document changed. Reopen Document History and try again.",
       );
-      if (active || index < 0) throw conflict;
-      versions.splice(index, 1);
+      if (
+        !owner ||
+        !["Resume", "Federal resume", "Cover letter"].includes(item.kind) ||
+        !item.updated
+      )
+        throw conflict;
+      const active = owner.drafts[item.kind]?.updated === item.updated;
+      if (item.revision == null) {
+        if (!active) throw conflict;
+        delete owner.drafts[item.kind];
+      } else {
+        const versions = state.revisions ?? [];
+        const index = versions.findIndex(
+          (d) =>
+            d.id === item.revision &&
+            d.job === item.job &&
+            d.kind === item.kind &&
+            d.updated === item.updated,
+        );
+        if (active || index < 0) throw conflict;
+        versions.splice(index, 1);
+      }
     }
+    if (Array.isArray(body))
+      return write({ deleted: true }, [
+        `Document History · ${items.length} documents removed`,
+      ]);
     return write({ deleted: true }, [
       body.kind + (body.revision ? " version removed" : " draft removed"),
     ]);

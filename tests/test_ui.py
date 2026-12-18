@@ -1227,3 +1227,50 @@ def test_startup_and_ai_skill_review(url):
         page.get_by_text("Master Resume", exact=True).first.click()
         expect(page.locator(".tags")).to_contain_text("Problem Solving")
         b.close()
+
+
+def test_history_select_across_pages(url):
+    # Generate enough versions to exercise selections on both sides of a
+    # page boundary. A filter change must clear hidden selections.
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=shutil.which("chromium"))
+        page = b.new_page()
+        page.set_default_timeout(5000)
+        page.goto(url)
+        page.evaluate("""async ()=>{
+          async function post(path,data){
+            const r=await fetch('/api/'+path,{method:'POST',headers:{'X-JobForge':'1','Content-Type':'application/json'},body:JSON.stringify(data)});
+            if(!r.ok)throw Error(await r.text());
+            return r.json()
+          }
+          await post('profile',{name:'Example',verified:true,skills:'Linux'});
+          const id=await post('jobs',{company:'Example',title:'IT Specialist'});
+          await post('jobs/'+id+'/prepare',{});
+          for(let i=0;i<10;i++) await post('jobs/'+id+'/revision',{text:'Saved version '+i});
+        }""")
+        page.reload()
+
+        def click(label):
+            page.get_by_text(label, exact=True).first.click()
+
+        click("Document History")
+        checks = page.locator(".documentEntry input[type=checkbox]")
+        expect(checks).to_have_count(10)
+        page.get_by_label("Select this page").check()
+        expect(page.get_by_text("10 selected", exact=True)).to_be_visible()
+        page.get_by_label("Document type").select_option("Resume")
+        expect(page.get_by_text("0 selected", exact=True)).to_be_visible()
+        checks.first.check()
+        click("Next")
+        checks.first.check()
+        click("Delete selected")
+        click("Cancel")
+        expect(page.get_by_text("2 selected", exact=True)).to_be_visible()
+        click("Delete selected")
+        click("Confirm deletion (2)")
+        expect(checks).to_have_count(9)
+        page.reload()
+        click("Document History")
+        expect(checks).to_have_count(10)
+        expect(page.locator(".documentEntry").filter(has_text="Open draft")).to_have_count(1)
+        b.close()

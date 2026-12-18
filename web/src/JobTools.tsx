@@ -384,6 +384,10 @@ type Version = {
   approved: boolean;
   id?: number;
 };
+// Include the timestamp so a new current draft never inherits an old selection.
+function versionKey(d: Version) {
+  return JSON.stringify([d.job.id, d.kind, d.updated, d.id]);
+}
 // Browse stored versions in pages and remove unwanted drafts by their own ID.
 export function DocumentHistory({
   jobs,
@@ -394,6 +398,8 @@ export function DocumentHistory({
   go: Go;
   run: Run;
 }) {
+  const [selected, choose] = useState<Set<string>>(new Set());
+  const [confirming, confirmBatch] = useState(false);
   const [removing, selectRemoval] = useState<Version>();
   const [pending, setPending] = useState(false);
   const [archive, load] = useState<Data[]>([]),
@@ -459,7 +465,12 @@ export function DocumentHistory({
     }
     return list.sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated));
   }, [jobs, archive]);
+  function clearSelection() {
+    choose(new Set());
+    confirmBatch(false);
+  }
   function changePage(offset: number) {
+    confirmBatch(false);
     selectRemoval(undefined);
     view(undefined);
     move(offset);
@@ -471,37 +482,62 @@ export function DocumentHistory({
       (kind === "All documents" || d.kind === kind) &&
       (!date || day(new Date(d.generatedAt || d.updated)) === date),
   );
-  async function remove(d: Version) {
+  // Selections can span pages of one search. Changing a filter starts a
+  // fresh selection and keeps the confirmation count tied to visible results.
+  const page = results.slice(start, start + pageSize);
+  const checked = results.filter((d) => selected.has(versionKey(d)));
+  const wholePage =
+    page.length > 0 && page.every((d) => selected.has(versionKey(d)));
+  function toggle(items: Version[], value: boolean) {
+    selectRemoval(undefined);
+    confirmBatch(false);
+    const next = new Set(selected);
+    for (const item of items) {
+      if (value) next.add(versionKey(item));
+      else next.delete(versionKey(item));
+    }
+    choose(next);
+  }
+  async function remove(items: Version[], batch = false) {
     setPending(true);
+    const payload = items.map((d) => ({
+      job: d.job.id,
+      kind: d.kind,
+      updated: d.updated,
+      revision: d.id,
+    }));
     const result = await run(
-      () =>
-        request(
-          "documents",
-          {
-            job: d.job.id,
-            kind: d.kind,
-            updated: d.updated,
-            revision: d.id,
-          },
-          "DELETE",
-        ),
-      d.id ? "Version removed" : "Draft removed",
+      () => request("documents", batch ? payload : payload[0], "DELETE"),
+      batch
+        ? `${items.length} document${items.length === 1 ? "" : "s"} deleted`
+        : items[0].id
+          ? "Version removed"
+          : "Draft removed",
     );
     if (result?.deleted) {
+      // Remove current draft mirrors from the cached archive before the next
+      // metadata response so deleted documents never appear as older versions.
       load((rows) =>
-        rows.filter((row) =>
-          d.id
-            ? row.id !== d.id
-            : !(
-                row.job === d.job.id &&
-                row.kind === d.kind &&
-                row.updated === d.updated
-              ),
+        rows.filter(
+          (row) =>
+            !items.some((d) =>
+              d.id
+                ? row.id === d.id
+                : row.job === d.job.id &&
+                  row.kind === d.kind &&
+                  row.updated === d.updated,
+            ),
         ),
       );
-      if (preview?.id === d.id) view(undefined);
-      selectRemoval(undefined);
-      if (start && start >= results.length - 1) move(start - pageSize);
+      toggle(items, false);
+      changePage(
+        Math.min(
+          start,
+          Math.floor(
+            Math.max(0, results.length - items.length - 1) / pageSize,
+          ) * pageSize,
+        ),
+      );
     }
     setPending(false);
   }
@@ -512,6 +548,7 @@ export function DocumentHistory({
           value={q}
           onChange={(s) => {
             query(s);
+            clearSelection();
             changePage(0);
           }}
         />
@@ -520,6 +557,7 @@ export function DocumentHistory({
           value={kind}
           onChange={(e) => {
             type(e.target.value);
+            clearSelection();
             changePage(0);
           }}
         >
@@ -536,6 +574,7 @@ export function DocumentHistory({
             value={date}
             onChange={(e) => {
               filter(e.target.value);
+              clearSelection();
               changePage(0);
             }}
           />
@@ -545,6 +584,85 @@ export function DocumentHistory({
         Open the latest draft in its studio or read an earlier version. Older
         records without a generation date use the saved date.
       </p>
+      {results.length > 0 && (
+        <div className="toolbar historySelection">
+          <label>
+            <input
+              type="checkbox"
+              disabled={pending}
+              checked={wholePage}
+              onChange={(e) => toggle(page, e.target.checked)}
+            />{" "}
+            Select this page
+          </label>
+          <span>{checked.length} selected</span>
+          {checked.length > 0 && (
+            <button className="btn" disabled={pending} onClick={clearSelection}>
+              Clear selection
+            </button>
+          )}
+          <button
+            className="btn danger"
+            disabled={pending || !checked.length || confirming}
+            onClick={() => {
+              selectRemoval(undefined);
+              confirmBatch(true);
+            }}
+          >
+            Delete selected
+          </button>
+        </div>
+      )}
+      {confirming && checked.length > 0 && (
+        <div
+          className="inset removeConfirm"
+          role="group"
+          aria-label="Confirm selected documents"
+        >
+          <b>
+            Permanently delete {checked.length} selected{" "}
+            {checked.length === 1 ? "document" : "documents"}?
+          </b>
+          <p>
+            {checked.filter((d) => !d.id).length} current drafts ·{" "}
+            {checked.filter((d) => d.id).length} earlier versions ·{" "}
+            {checked.filter((d) => d.approved).length} approved
+          </p>
+          <p>
+            Current drafts will also be removed from their studios and job
+            packages. Submitted copies and unselected versions stay saved. This
+            cannot be undone.
+          </p>
+          <details>
+            <summary>Review selection across pages</summary>
+            <ul>
+              {checked.map((d) => (
+                <li key={versionKey(d)}>
+                  {d.kind} · {d.job.title} · {d.job.company} ·{" "}
+                  {d.id ? "Earlier version" : "Current draft"} ·{" "}
+                  {new Date(d.updated).toLocaleString()}
+                </li>
+              ))}
+            </ul>
+          </details>
+          <div className="toolbar">
+            <button
+              className="btn"
+              disabled={pending}
+              onClick={() => confirmBatch(false)}
+            >
+              Cancel
+            </button>
+            <button
+              className="btn danger"
+              disabled={pending}
+              onClick={() => remove(checked, true)}
+            >
+              Confirm deletion ({checked.length})
+            </button>
+          </div>
+        </div>
+      )}
       {error && <p role="alert">{error}</p>}
       {preview && (
         <div className="inset">
@@ -560,9 +678,16 @@ export function DocumentHistory({
           <pre>{text || "Loading…"}</pre>
         </div>
       )}
-      {results.slice(start, start + pageSize).map((d) => (
+      {page.map((d) => (
         <div className="documentItem" key={d.id || d.job.id + "-" + d.kind}>
           <div className="documentEntry">
+            <input
+              type="checkbox"
+              disabled={pending}
+              checked={selected.has(versionKey(d))}
+              aria-label={`Select ${d.id ? "version" : "draft"} of ${d.kind} for ${d.job.title} at ${d.job.company}, ${new Date(d.updated).toLocaleString()}`}
+              onChange={(e) => toggle([d], e.target.checked)}
+            />
             <button
               className="pickerRow"
               onClick={() => {
@@ -610,7 +735,10 @@ export function DocumentHistory({
               title={d.id ? "Remove version" : "Remove draft"}
               disabled={pending}
               aria-expanded={removing === d}
-              onClick={() => selectRemoval(removing === d ? undefined : d)}
+              onClick={() => {
+                confirmBatch(false);
+                selectRemoval(removing === d ? undefined : d);
+              }}
             >
               <Trash2 size={17} />
             </button>
@@ -643,7 +771,7 @@ export function DocumentHistory({
                 <button
                   className="btn danger"
                   disabled={pending}
-                  onClick={() => remove(d)}
+                  onClick={() => remove([d])}
                 >
                   {d.id ? "Remove version" : "Remove draft"}
                 </button>

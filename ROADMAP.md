@@ -159,3 +159,7 @@ The offline source index covers tracked files, direct Python calls through proje
 ## Employer descriptions in 1.18.0
 
 Public index and description formats checked for MV Transportation, Sedgwick and Leidos. Coverage is limited by current public listings, title changes and location differences. Extend the allowlist only after verifying each employer's public interface. The grouped review also works for repeated excerpts from other employers. Automatic drafting settings and existing drafts are unchanged. The packaged Windows host, live paid providers and long-running retry intervals on a Windows machine remain unverified.
+
+## Scheduled drafting and history in 1.19.0
+
+Scheduled preparation skips incomplete Adzuna postings in both automatic modes. Existing drafts and job statuses remain unchanged. The history selector deletes explicit versions together, with stale-selection rollback and submitted snapshots preserved. Targeted tests cover desktop and browser storage, cross-page selection and partially described high matches. Native Windows and real provider accounts remain untested for this change.

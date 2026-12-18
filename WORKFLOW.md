@@ -67,15 +67,16 @@ On Windows, the screen sends a request to Python on your computer. Python reads 
 
 ## Tailor a resume and cover letter
 
-1. [web/src/JobTools.tsx](web/src/JobTools.tsx) `JobSelect` identifies the posting. `prepare` requests POST /api/jobs/{id}/prepare. [server/main.py](server/main.py) `prepare` checks the verified profile and prepares the requested package.
-2. For a single document, [web/src/Editors.tsx](web/src/Editors.tsx) `Studio` uses the generate route. [server/main.py](server/main.py) `draft` calls [server/workflow.py](server/workflow.py) `generate`.
-3. Both paths use [server/materials.py](server/materials.py) `compose`. Its `ordered` helper uses [server/ai.py](server/ai.py) `rank` and [server/semantic.py](server/semantic.py) `encode` to prioritize relevant resume passages. Model2Vec compares text.
-4. When enabled, [server/writer.py](server/writer.py) `write` requests local model prose and checks it. [server/tailoring.py](server/tailoring.py) `suggest` proposes bullet edits. [server/letter.py](server/letter.py) `letter` supplies a template-based letter path.
-5. [server/workflow.py](server/workflow.py) `save_draft` records the result against the job. Review it in [web/src/Editors.tsx](web/src/Editors.tsx) `PackageReview` before using it.
+1. For scheduled searches, [server/workflow.py](server/workflow.py) `prepare_if_recommended` skips incomplete Adzuna descriptions before evaluating the match. Manual preparation follows the steps below.
+2. [web/src/JobTools.tsx](web/src/JobTools.tsx) `JobSelect` identifies the posting. `prepare` requests POST /api/jobs/{id}/prepare. [server/main.py](server/main.py) `prepare` checks the verified profile and prepares the requested package.
+3. For a single document, [web/src/Editors.tsx](web/src/Editors.tsx) `Studio` uses the generate route. [server/main.py](server/main.py) `draft` calls [server/workflow.py](server/workflow.py) `generate`.
+4. Both paths use [server/materials.py](server/materials.py) `compose`. Its `ordered` helper uses [server/ai.py](server/ai.py) `rank` and [server/semantic.py](server/semantic.py) `encode` to prioritize relevant resume passages. Model2Vec compares text.
+5. When enabled, [server/writer.py](server/writer.py) `write` requests local model prose and checks it. [server/tailoring.py](server/tailoring.py) `suggest` proposes bullet edits. [server/letter.py](server/letter.py) `letter` supplies a template-based letter path.
+6. [server/workflow.py](server/workflow.py) `save_draft` records the result against the job. Review it in [web/src/Editors.tsx](web/src/Editors.tsx) `PackageReview` before using it.
 
 ## Edit, export and track an application
 
-1. [server/main.py](server/main.py) `revise` handles saved edits. [web/src/JobTools.tsx](web/src/JobTools.tsx) `DocumentHistory` browses revisions and requests removal of a selected draft.
+1. [server/main.py](server/main.py) `revise` handles saved edits. [web/src/JobTools.tsx](web/src/JobTools.tsx) `DocumentHistory` sends one or more selected versions to DELETE /api/documents. The desktop handler `remove_document` calls `delete_version` in one transaction. [web/src/browserStore.ts](web/src/browserStore.ts) commits the browser selection in one write.
 2. [server/main.py](server/main.py) `output` handles GET /api/jobs/{id}/export. [server/export.py](server/export.py) `export` chooses the format. Master-style resumes use [server/master.py](server/master.py) `render`.
 3. [web/src/MasterPreview.tsx](web/src/MasterPreview.tsx) uses [web/src/masterLayout.ts](web/src/masterLayout.ts) `masterLayout` for the preview. Both layout implementations read [server/resume_style.json](server/resume_style.json).
 4. [server/main.py](server/main.py) `edit` sends application changes to [server/workflow.py](server/workflow.py) `change`. Marking a job applied records the status locally. You submit the actual application yourself.

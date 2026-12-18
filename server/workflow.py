@@ -153,6 +153,11 @@ def discover(
 # database is decided earlier.
 def prepare_if_recommended(db, r, s):
     j = r.body
+    # An excerpt can score 100% on very little evidence. Only use an Adzuna
+    # posting for scheduled drafts once enrichment has supplied the full text.
+    # The explicit Prepare and Generate actions remain available on demand.
+    if j.get("source") == "Adzuna" and not j.get("fullDescription"):
+        return
     if expiration.availability(j, r.stamp, s)["label"].startswith("Expired"):
         return
     m = match(j, profile(db), s)

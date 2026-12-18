@@ -240,16 +240,14 @@ def test_browser_workspace(tmp_path):
                 "document.querySelector('.documentLog pre')?.textContent.includes('Fixture Inc')"
             )
             click("Close preview")
-            page.locator(".documentEntry").filter(has_text="View version").locator(
-                ".removeDocument"
-            ).first.click()
-            click("Remove version")
-            page.get_by_text("Version removed", exact=True).wait_for()
-            page.locator(".documentEntry").filter(has_text="Resume").locator(
-                ".removeDocument"
-            ).first.click()
-            click("Remove draft")
-            page.get_by_text("Draft removed", exact=True).wait_for()
+            # Remove the earlier letter and current resume while keeping the approved letter.
+            for kind, label in (("Cover letter", "View version"), ("Resume", "Open draft")):
+                page.locator(".documentEntry").filter(has_text=kind).filter(has_text=label).locator(
+                    "input[type=checkbox]"
+                ).first.check()
+            click("Delete selected")
+            click("Confirm deletion (2)")
+            page.get_by_text("2 documents deleted", exact=True).wait_for()
             page.reload()
             click("Document History")
             assert not page.locator(".documentEntry").filter(has_text="Resume").count()

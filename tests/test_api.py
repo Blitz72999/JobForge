@@ -286,3 +286,46 @@ def test_delete_one_document_at_a_time_preserves_submitted_copy():
         assert c.get(base + "/export?kind=Resume&fmt=txt").status_code == 404
         assert c.get(f"/api/documents/{newest['id']}").status_code == 404
         assert c.get(f"/api/documents/{second['id']}").status_code == 404
+
+
+def test_batch_removal_rolls_back_stale_selections():
+    # Mix an archived version and current drafts across two jobs. The last
+    # stale timestamp must roll back changes to the first job as well.
+    with TestClient(app, base_url="http://localhost:3000") as c:
+        c.get("/")
+        c.headers["X-JobForge"] = "1"
+        c.post(
+            "/api/profile", json={"name": "Test", "verified": True, "skills": "Linux"}
+        ).raise_for_status()
+
+        def remove(items):
+            return c.request("DELETE", "/api/documents", json=items)
+
+        def docs():
+            return c.get("/api/documents").json()
+
+        def payload(d):
+            return {k: d[k] for k in ("job", "kind", "updated")}
+
+        selection = []
+        for company in ("Alpha", "Beta"):
+            job = c.post("/api/jobs", json={"title": "IT Specialist", "company": company}).json()
+            base = f"/api/jobs/{job}"
+            c.post(base + "/prepare").raise_for_status()
+            resume = next(d for d in docs() if d["job"] == job and d["kind"] == "Resume")
+            if company == "Alpha":
+                c.post(base + "/revision", json={"text": "Replacement"}).raise_for_status()
+                selection.append(dict(payload(resume), revision=resume["id"]))
+                selection.append(payload(docs()[0]))
+            else:
+                selection.append(payload(resume))
+            c.post(base, json={"status": "Applied"}).raise_for_status()
+        before = docs()
+        assert remove([]).status_code == 422
+        assert remove([*selection[:-1], dict(selection[-1], updated="stale")]).status_code == 409
+        assert docs() == before
+        remove(selection).raise_for_status()
+        assert [d["kind"] for d in docs()] == ["Cover letter"] * 2
+        for j in c.get("/api/state").json()["jobs"]:
+            assert list(j["drafts"]) == ["Cover letter"]
+            assert "Resume" in j["submitted"]["drafts"]

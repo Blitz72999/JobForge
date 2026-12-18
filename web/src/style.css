@@ -1959,3 +1959,10 @@ button.stat label {
 .groupReview .employerText,.groupChoices { white-space:pre-wrap; max-height:280px; overflow:auto; overflow-wrap:anywhere }
 .groupChoices { margin-bottom:14px }
 .groupChoices input { width:auto; margin-right:9px }
+
+/* Keep page selection and confirmation reachable in narrow history views. */
+.historySelection { flex-wrap:wrap; gap:12px; margin:14px 0 }
+.historySelection label { display:flex; align-items:center; gap:8px; margin:0 }
+.documentLog input[type="checkbox"] { flex:0 0 18px; width:18px; height:18px; margin:0; cursor:pointer; accent-color:var(--mint) }
+.documentLog .removeConfirm ul { max-height:190px; overflow:auto; overflow-wrap:anywhere }
+.documentLog .removeConfirm details { margin:12px 0 }

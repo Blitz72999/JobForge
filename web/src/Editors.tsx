@@ -3068,8 +3068,9 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
         <p>
           Control scheduled imports in Job Source Settings. Manual and Assisted
           keep drafting on demand. Semi-autonomous also prepares drafts for high
-          matches. Advanced assisted also enables reviewed Firefox autofill. You
-          always submit manually.
+          matches. Automatic drafting skips partial Adzuna descriptions.
+          Advanced assisted also enables reviewed Firefox autofill. You always
+          submit manually.
         </p>
         <h2>Match weights</h2>
         <Fields

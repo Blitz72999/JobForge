@@ -270,3 +270,21 @@ def test_no_match_for_remote_boilerplate_or_stale_opening():
         row.body = dict(row.body, description=INTRO, posted="2026-03-03")
         assert enrichment.enrich(db, [dict(donor, posted="2025-01-01")])["review"] == 1
         assert row.body["description"] == INTRO
+
+
+@pytest.mark.parametrize("mode", ["Semi-autonomous", "Advanced assisted"])
+def test_partial_adzuna_skips_scheduled_drafts(monkeypatch, mode):
+    # Even a perfect excerpt score must leave the job discoverable without
+    # creating documents or an in-app Ready for review notice.
+    with Session.begin() as db:
+        workflow.add(db, "profile", {"verified": True, "skills": "Linux"})
+    settings = Settings(boards="", Adzuna=True, scheduleApis=True, autonomy=mode).model_dump()
+    monkeypatch.setattr(workflow, "private_search", lambda *a, **kw: ([posting()], 1, False))
+    monkeypatch.setattr(workflow, "match", lambda *a: dict(score=100, recommendation="Apply"))
+    monkeypatch.setattr(workflow, "generate", lambda *a: pytest.fail("Unexpected scheduled draft"))
+    result = workflow.discover(settings, scheduled=True, sector="Private")
+    assert result["count"] == 1 and not result["errors"]
+    with Session() as db:
+        job = rows(db, "job").first().body
+        assert job["status"] == "Discovered" and not job["drafts"]
+        assert not rows(db, "revision").first()

@@ -728,10 +728,25 @@ class DocumentRemoval(Input):
 # Check the requested version against the current job before deletion. An old browser tab must
 # not delete a newer replacement.
 @app.delete("/api/documents")
-def remove_document(item: DocumentRemoval, db=DB):
+def remove_document(item: DocumentRemoval | list[DocumentRemoval], db=DB):
+    # Hold one transaction across all selections. A stale version or missing
+    # job raises before commit, rolling back every deletion in this request.
+    items = item if isinstance(item, list) else [item]
+    if not items:
+        raise HTTPException(422, "Select at least one document.")
+    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    for selected in items:
+        delete_version(db, selected)
+    if isinstance(item, list):
+        audit(db, f"Document History · {len(items)} documents removed")
+    else:
+        audit(db, item.kind + (" version removed" if item.revision else " draft removed"))
+    return {"deleted": True}
+
+
+def delete_version(db, item):
     # The Windows history also records the current save as a revision.
     # Delete its mirror in the same transaction so it cannot reappear.
-    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
     row = get(db, "job", item.job)
     drafts = dict(row.body["drafts"])
     current = drafts.get(item.kind)
@@ -757,8 +772,6 @@ def remove_document(item: DocumentRemoval, db=DB):
         ):
             raise conflict
         db.delete(revision)
-    audit(db, item.kind + (" version removed" if item.revision else " draft removed"))
-    return {"deleted": True}
 
 
 # Hand the saved document to export.py and send its bytes back as a download. The user chooses
