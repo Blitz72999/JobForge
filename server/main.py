@@ -519,6 +519,11 @@ def description_status(db=DB):
     return dict(**description_queue.summary(db), available=not (DEMO or PREVIEW))
 
 
+@app.get("/api/job-management/description-issues")
+def description_issues(state: str = "", reason: str = "", page: int = 1, db=DB):
+    return description_queue.issues(db, state, reason, max(1, page))
+
+
 # Groups are loaded on demand so polling queue counts never transfers long descriptions.
 @app.get("/api/job-management/description-groups")
 def description_groups(db=DB):

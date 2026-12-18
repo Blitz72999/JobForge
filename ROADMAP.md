@@ -191,3 +191,9 @@ Desktop document preparation now evaluates existing and new matches after worksp
 ## Configurable background checks in 1.24.1
 
 The rolling hourly cap defaults to 360 and accepts 1–1,000. A batch of 12 starts every two minutes at the default when capacity allows. 17 targeted tests passed for queue timing, persistence, validation, prior usage, public source fixtures and responsive dashboard controls. Live throughput and native Windows startup remain unverified.
+
+## Enrichment diagnostics in 1.25.0
+
+Job Management now shows reasons, paginated job details and source performance. The worker honors site cooldowns, retries temporary failures and separates restricted or missing pages from uncertain matches. Earlier checks may lack HTTP details. The default remains 360 checks per hour.
+
+41 targeted queue, enrichment and browser tests passed with fixtures. Live source behavior and native Windows startup remain unverified.

@@ -8,6 +8,7 @@ from datetime import date
 from itertools import chain
 from urllib.parse import urlsplit
 
+from . import enrichment_stats as stats
 from . import expiration
 from .db import audit, latest, rows
 from .job_management import corrected, reparse
@@ -267,6 +268,8 @@ def enrich(db, incoming=(), *, automatic=False):
         if row.body.get("enrichment", {}).get("reason"):
             review += 1
     total = len(targets)
+    # Count compared excerpts, including those without a usable local donor.
+    stats.record(db, [stats.LOCAL], stats.LOCAL, total, updated)
     review_label = "needs review" if review == 1 else "need review"
     message = (
         f"Adzuna · {total} excerpts checked · {updated} enriched · "

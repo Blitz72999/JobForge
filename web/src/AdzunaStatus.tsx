@@ -6,7 +6,7 @@ export function AdzunaStatus({ job }: { job: Job }) {
   if (job.source !== "Adzuna") return null;
   const state = job.fullDescription
     ? "full"
-    : job.enrichment?.reason
+    : job.enrichment?.reason || job.employerCheck?.state === "review"
       ? "review"
       : "partial";
   const labels = {
@@ -23,11 +23,15 @@ export function AdzunaStatus({ job }: { job: Job }) {
         job.enrichment?.reason
       }
     >
-      {state === "partial" && job.employerCheck?.attempts
-        ? job.employerCheck.attempts >= 3
-          ? "Partial · checks exhausted"
-          : "Partial · retry scheduled"
-        : labels[state]}
+      {state === "partial" && job.employerCheck?.state === "deferred"
+        ? "Partial · source cooldown"
+        : state === "partial" &&
+            job.employerCheck?.attempts &&
+            job.employerCheck?.after
+          ? job.employerCheck.attempts >= 3
+            ? "Partial · checks exhausted"
+            : "Partial · retry scheduled"
+          : labels[state]}
     </span>
   );
 }

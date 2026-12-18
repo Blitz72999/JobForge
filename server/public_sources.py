@@ -10,6 +10,7 @@ import httpx
 from sqlalchemy import select as sql_select
 
 from . import enrichment, feeds
+from . import enrichment_stats as stats
 from .db import Record, latest
 from .employer_pages import AGENT, SITES, extract, select
 from .jobs import BOARD_NAMES, key
@@ -95,14 +96,17 @@ def structured(pages, ad, path):
     rules.parse(pages.read(host, "/robots.txt").splitlines())
     delay = max(2, rules.crawl_delay(AGENT) or 0)
     if delay > 30 or not rules.can_fetch(AGENT, "https://" + host + path):
-        return None, ""
+        raise stats.Restricted
     try:
         html = pages.read(host, path, delay)
     except httpx.HTTPStatusError as exc:
         # Resolve only a recognized board identity. Never contact a redirect
         # target or propagate its tracking query to a third party.
         if exc.response.is_redirect:
-            return None, board(exc.response.headers.get("location", ""))
+            line = board(exc.response.headers.get("location", ""))
+            if not line:
+                raise
+            return None, line
         raise
     company, title = enrichment.role(ad)
     item = extract(company, html)
@@ -164,17 +168,26 @@ def inventory(pages, line, ad):
     return candidates
 
 
-def lookup(pages, ad, config):
+def lookup(pages, ad, config, trace):
+    # Record the method before each lookup so even a failed request has a
+    # source. The caller discards this trace if the job changes mid-check.
     company = enrichment.role(ad)[0]
-    if config["public"] and company in SITES:
+    # After a conclusive miss, try only newly discovered boards. Do not
+    # revisit a blocked or removed page when the directory grows.
+    skip = set(ad.get("employerCheck", {}).get("retiredBoards", []))
+    use_pages = config["public"] and not ad.get("employerCheck", {}).get("retiredPage")
+    if use_pages and company in SITES:
+        trace.append(stats.EMPLOYER)
         donor, reason, options = pages.lookup(ad)
         if donor or options or not config["directory"].get(company):
             return donor, reason, options
-    lines = list(config["directory"].get(company, []))
+    lines = [line for line in config["directory"].get(company, []) if line not in skip]
     options = []
     for line in lines:
+        trace.append(line.split()[0])
         options.extend(inventory(pages, line, ad))
-    if not options and config["public"] and (path := details(ad)):
+    if not options and use_pages and (path := details(ad)):
+        trace.append(stats.PUBLIC)
         item, line = structured(pages, ad, path)
         if (
             config["boards_enabled"]
@@ -183,6 +196,7 @@ def lookup(pages, ad, config):
             and line not in lines
             and line.split()[0] not in config["pausedFeeds"]
         ):
+            trace.append(line.split()[0])
             options.extend(inventory(pages, line, ad))
         if item and not options:
             options.append(item)
@@ -194,5 +208,16 @@ def lookup(pages, ad, config):
         if max(180, len(ad["description"]) + 80) <= len(item["description"]) < 48000
         and not item["description"].endswith(("...", "…"))
     ]
+    if not usable:
+        reason = (
+            "No longer description available"
+            if options
+            else (
+                "No matching structured job posting"
+                if stats.PUBLIC in trace
+                else "No matching employer posting"
+            )
+        )
+        return None, reason, []
     donor, reason = select(ad, usable)
     return donor, reason, usable[:4]

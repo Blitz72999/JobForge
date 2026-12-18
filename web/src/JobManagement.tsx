@@ -152,6 +152,116 @@ function GroupReview({ run }: { run: Run }) {
   );
 }
 
+// Counters refer to current jobs. Performance counts are cumulative and can
+// include several source checks for the same posting during a single attempt.
+const issueLabels: Record<string, string> = {
+  retry: "Retry scheduled",
+  deferred: "Source cooldown",
+  restricted: "Access restricted",
+  missing: "Page unavailable",
+  waitingSource: "Awaiting another source",
+  review: "Needs review",
+  unavailable: "Attempts exhausted",
+};
+
+function IssueList({
+  state,
+  reason,
+  onClose,
+  version,
+}: {
+  state: string;
+  reason: string;
+  onClose: () => void;
+  version: Data;
+}) {
+  const [page, move] = useState(1);
+  const [result, setResult] = useState<Data>();
+  const [failed, error] = useState(false);
+  // Request one compact page only when the user opens a category. Recheck
+  // it alongside the dashboard and discard stale responses on navigation.
+  useEffect(() => {
+    let live = true;
+    const query = new URLSearchParams({ state, reason, page: String(page) });
+    request("job-management/description-issues?" + query)
+      .then((data) => {
+        if (!live) return;
+        if (!data.items.length && page > 1) move(1);
+        else setResult(data);
+        error(false);
+      })
+      .catch(() => {
+        if (live) error(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, [state, reason, page, version]);
+  return (
+    <section className="checkIssues" aria-label="Enrichment details">
+      <div className="between">
+        <strong>
+          {reason || issueLabels[state]} {result && "(" + result.total + ")"}
+        </strong>
+        <button className="link" onClick={onClose}>
+          Close details
+        </button>
+      </div>
+      {failed ? (
+        <p>Details unavailable. Retrying…</p>
+      ) : !result ? (
+        <p>Loading details…</p>
+      ) : !result.total ? (
+        <p>No current jobs in this group.</p>
+      ) : (
+        <>
+          {result.items.map((job: Data) => (
+            <article key={job.id}>
+              <div>
+                <strong>{job.title}</strong>
+                <br />
+                {job.company} · {job.location}
+              </div>
+              <div>
+                {job.source}
+                <br />
+                {job.reason}
+              </div>
+              <div>
+                Attempts · {job.attempts}
+                <br />
+                {job.after
+                  ? "Next check after " +
+                    new Date(job.after * 1000).toLocaleString()
+                  : issueLabels[job.state]}
+              </div>
+            </article>
+          ))}
+          {result.total > 25 && (
+            <div className="toolbar">
+              <button
+                className="btn"
+                disabled={page === 1}
+                onClick={() => move(page - 1)}
+              >
+                Previous
+              </button>
+              Page {page} of {Math.ceil(result.total / 25)}
+              <button
+                className="btn"
+                disabled={page * 25 >= result.total}
+                onClick={() => move(page + 1)}
+              >
+                Next
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
 // Poll counts only while this panel is mounted. A full workspace reload on
 // every poll could interrupt unsaved settings elsewhere on the page.
 function EmployerChecks({ run, jobs }: { run: Run; jobs: Job[] }) {
@@ -160,6 +270,7 @@ function EmployerChecks({ run, jobs }: { run: Run; jobs: Job[] }) {
   const [notice, setNotice] = useState("");
   const [failed, setFailed] = useState(false);
   // Keep edits separate from the ten-second queue status refresh.
+  const [details, inspect] = useState<{ state: string; reason: string }>();
   const [draftLimit, editLimit] = useState<string>();
   useEffect(() => {
     let live = true;
@@ -266,20 +377,94 @@ function EmployerChecks({ run, jobs }: { run: Run; jobs: Job[] }) {
         {Object.entries({
           complete: "Full descriptions",
           partial: "Partial descriptions",
-          review: "With review options",
+          withOptions: "With review options",
           waiting: "Queued",
           processing: "Checking now",
-          retry: "Retry scheduled",
-          unavailable: "Attempts exhausted",
+          ...issueLabels,
           unsupported: "Local sources only",
           protected: "Protected or expired",
         }).map(([key, label]) => (
           <div key={key}>
-            <dt>{label}</dt>
+            <dt>
+              {issueLabels[key] ? (
+                <button
+                  className="link"
+                  aria-pressed={details?.state === key}
+                  onClick={() => inspect({ state: key, reason: "" })}
+                >
+                  {label}
+                </button>
+              ) : (
+                label
+              )}
+            </dt>
             <dd>{counts[key] ?? data[key] ?? 0}</dd>
           </div>
         ))}
       </dl>
+      <details
+        className="checkReasons"
+        open={Object.keys(data.reasons).length > 0}
+      >
+        <summary>Reasons for incomplete checks</summary>
+        <p className="hint">
+          Select a reason or a queue status to inspect jobs. Earlier checks may
+          lack an HTTP code or source.
+        </p>
+        {Object.entries(data.reasons).map(([reason, n]) => (
+          <button
+            key={reason}
+            className="link"
+            onClick={() => inspect({ reason, state: "" })}
+          >
+            {reason}
+            <strong>{String(n)}</strong>
+          </button>
+        ))}
+      </details>
+      {details && (
+        <IssueList
+          key={JSON.stringify(details)}
+          {...details}
+          version={data}
+          onClose={() => inspect(undefined)}
+        />
+      )}
+      <details>
+        <summary>Source performance</summary>
+        <p className="hint">
+          Since this update. Each job can be checked by several sources or
+          checked again. Only the source that supplied an automatically accepted
+          description gets credit.
+        </p>
+        <table className="sourceRates">
+          <thead>
+            <tr>
+              <th>Source</th>
+              <th>Checked</th>
+              <th>Enriched</th>
+              <th>Rate</th>
+            </tr>
+          </thead>
+          <tbody>
+            {Object.keys(data.performance).map((name) => {
+              const { checked, enriched } = data.performance[name];
+              return (
+                <tr key={name}>
+                  <td>{name}</td>
+                  <td>{checked}</td>
+                  <td>{enriched}</td>
+                  <td>
+                    {checked
+                      ? ((100 * enriched) / checked).toFixed(1) + "%"
+                      : "—"}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </details>
       {/* Save each switch independently so a settings draft elsewhere on
            this page cannot replace the durable queue preferences. */}
       <fieldset className="enrichmentSources">
@@ -350,10 +535,11 @@ function EmployerChecks({ run, jobs }: { run: Run; jobs: Job[] }) {
         </button>
       </div>
       <p className="hint">
-        Up to three jobs are checked at once while JobForge is open. Failed
-        checks wait 24 hours between attempts. After three attempts, retry
-        manually once the cooldown ends. Pausing stops background checks. Source
-        preferences save immediately.
+        Up to three jobs are checked at once while JobForge is open. Temporary
+        errors retry after a cooldown. After three attempts, retry manually once
+        the cooldown ends. Restricted or missing pages wait for another source.
+        Use Review possible matches to check alternatives. Pausing stops
+        background checks. Source preferences save immediately.
       </p>
       <GroupReview run={run} />
       {failed && <p>Counts may be out of date. Retrying…</p>}

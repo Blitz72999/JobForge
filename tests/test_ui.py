@@ -1357,7 +1357,38 @@ def test_bulk_queue_and_unread_notices(url):
         browser.close()
 
 
-def test_enrichment_dashboard(url):
+def test_enrichment_dashboard(url, tmp_path):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from server.enrichment_stats import PUBLIC, record
+    from server.jobs import Job, ingest
+
+    engine = create_engine("sqlite:///" + str(tmp_path / "jobforge.db"))
+    with Session(engine) as db, db.begin():
+        row = ingest(
+            db,
+            Job(
+                source="Adzuna",
+                company="Leidos",
+                title="IT Engineer",
+                description="Test excerpt",
+                location="Boston, MA",
+            ),
+            [],
+        )[0]
+        row.body = dict(
+            row.body,
+            employerCheck=dict(
+                attempts=1,
+                state="retry",
+                reason="HTTP 503 · Temporary provider failure",
+                source=PUBLIC,
+                after=time.time() + 3600,
+            ),
+        )
+        record(db, [PUBLIC], PUBLIC, 4, 1)
+    engine.dispose()
     # The test server disables external checks. Expose only the count panel
     # with its real API payload and leave all background work disabled.
     with sync_playwright() as p:
@@ -1374,6 +1405,14 @@ def test_enrichment_dashboard(url):
         panel = page.locator(".employerChecks")
         expect(panel.get_by_text("Adzuna description enrichment")).to_be_visible()
         expect(panel.get_by_role("checkbox")).to_have_count(4)
+        panel.get_by_role("button", name="Retry scheduled").click()
+        detail = panel.get_by_role("region", name="Enrichment details")
+        expect(detail).to_contain_text("Next check after")
+        expect(detail).to_contain_text("Leidos")
+        panel.get_by_role("button", name=re.compile("HTTP 503")).click()
+        expect(detail).to_contain_text("IT Engineer")
+        panel.get_by_text("Source performance", exact=True).click()
+        expect(panel.locator(".sourceRates")).to_contain_text("25.0%")
         hourly = panel.get_by_label("Background checks per hour")
         save = panel.get_by_role("button", name="Save hourly limit")
         expect(hourly).to_have_value("360")

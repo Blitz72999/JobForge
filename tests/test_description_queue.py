@@ -4,6 +4,7 @@ import json
 from threading import Event
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -91,7 +92,7 @@ def test_durable_retry_and_protection():
 
     def miss(job):
         calls.append(job)
-        return None, "No match", []
+        raise httpx.ReadTimeout("Transient failure")
 
     for attempts in range(1, 4):
         queue.batch(SimpleNamespace(lookup=miss), Event())
@@ -291,7 +292,8 @@ def test_public_job_schema_and_robots():
         assert path == "/robots.txt"
         return "User-agent: *\nDisallow: /"
 
-    assert sources.structured(SimpleNamespace(read=denied), ad, "/details/12345") == (None, "")
+    with pytest.raises(queue.stats.Restricted):
+        sources.structured(SimpleNamespace(read=denied), ad, "/details/12345")
 
 
 def test_window_switches_and_manual_retry(monkeypatch):
@@ -450,3 +452,90 @@ def test_configurable_limit_and_rolling_usage():
     queue.batch(pages, Event())
     with Session() as db:
         assert len(calls) == 1 and queue.summary(db)["checked"] == 3
+
+
+@pytest.mark.parametrize(
+    "code,state",
+    [(403, "restricted"), (404, "missing"), (410, "missing"), (429, "retry"), (503, "retry")],
+)
+def test_failure_categories_and_retry_after(code, state):
+    import time
+
+    with Session.begin() as db:
+        seed(db)
+
+    def reject(job):
+        httpx.Response(
+            code,
+            headers={"Retry-After": "7200"},
+            request=httpx.Request("GET", "https://example.org/?secret=private"),
+        ).raise_for_status()
+
+    pages = SimpleNamespace(lookup=reject)
+    queue.batch(pages, Event())
+    queue.batch(pages, Event())
+    with Session() as db:
+        summary = queue.summary(db)
+        assert summary["counts"] == {state: 1}
+        assert summary["performance"]["Employer websites"] == {"checked": 1, "enriched": 0}
+        detail = queue.issues(db, state, "", 1)["items"][0]
+        assert "private" not in str(detail)
+        assert detail["attempts"] == 1 and str(code) in detail["reason"]
+        assert detail["reason"] in summary["reasons"]
+        if state == "retry":
+            assert detail["after"] > time.time() + 7100
+        else:
+            assert detail["after"] is None
+
+
+def test_diagnostics_history_paging_and_date():
+    import time
+    from email.utils import formatdate
+
+    assert (
+        queue.stats.cooldown(
+            httpx.Response(
+                429, headers={"Retry-After": formatdate(time.time() + 8100, usegmt=True)}
+            )
+        )
+        > 8000
+    )
+    with Session.begin() as db:
+        for i in range(26):
+            r = seed(db, location=f"City {i}, NJ")
+            r.body = dict(
+                r.body,
+                employerCheck={
+                    "attempts": 1,
+                    "reason": "Public job data was unavailable or unreadable.",
+                    "after": time.time() + 3600,
+                },
+            )
+    with TestClient(main.app, base_url="http://localhost:3000") as client:
+        client.get("/")
+        client.headers["X-JobForge"] = "1"
+        route = "/api/job-management/description-issues"
+        first = client.get(route, params={"state": "retry"}).json()
+        assert first["total"] == 26 and len(first["items"]) == 25
+        reason = first["items"][0]["reason"]
+        assert "unavailable" in reason
+        assert len(client.get(route, params={"reason": reason, "page": 2}).json()["items"]) == 1
+
+
+def test_missing_text_and_cooldown_do_not_repeat():
+    with Session.begin() as db:
+        seed(db)
+        seed(db, location="Boston, MA")
+
+    def lookup(job):
+        if job["location"].startswith("Boston"):
+            raise queue.stats.CoolingDown(1200)
+        return None, "No matching title in the public employer index.", []
+
+    for _ in range(2):
+        queue.batch(SimpleNamespace(lookup=lookup), Event())
+    with Session() as db:
+        results = queue.summary(db)
+        assert results["counts"] == {"waitingSource": 1, "deferred": 1}
+        assert queue.issues(db, "deferred", "", 1)["items"][0]["attempts"] == 0
+        assert results["performance"]["Employer websites"]["checked"] == 1

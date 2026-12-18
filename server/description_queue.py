@@ -14,6 +14,7 @@ from pydantic import Field
 from sqlalchemy import select
 
 from . import enrichment, expiration, public_sources
+from . import enrichment_stats as stats
 from .db import Record, Session, add, audit, latest
 from .employer_pages import DAY, Interrupted, PublicPages
 from .job_management import corrected, reparse
@@ -80,25 +81,95 @@ def status(row, config, now):
         "label"
     ].startswith("Expired"):
         return "protected"
-    if not public_sources.supported(job, config):
-        return "unsupported"
+    info = job.get("employerCheck", {})
     if row.id in active:
         return "processing"
-    info = job.get("employerCheck", {})
+    if info.get("options") or job.get("localOptions") or info.get("state") == "review":
+        return "review"
+    # A new verified feed can unblock a missing description without revisiting
+    # the same blocked page. Older records lack HTTP metadata, so keep their
+    # existing schedule unless the saved reason identifies a definitive miss.
+    state = info.get("state")
+    if not state and info.get("reason", "").startswith(
+        (
+            "No matching title",
+            "The employer requisition",
+            "Could not confirm",
+            "Multiple",
+            "Several",
+        )
+    ):
+        state = stats.outcome(info["reason"], [])[0]
+    if state in ("waitingSource", "missing", "restricted", "review"):
+        lines = config["directory"].get(enrichment.role(job)[0], [])
+        if state != "review" and set(lines) - set(info.get("boards", [])):
+            return "waiting"
+        return state
+    if not public_sources.supported(job, config):
+        return "unsupported"
+    if state == "deferred" and info.get("after", 0) > now:
+        return "deferred"
     if info.get("attempts", 0) >= 3:
         return "unavailable"
     return "retry" if info.get("after", 0) > now else "waiting"
+
+
+ISSUES = {"retry", "deferred", "missing", "restricted", "review", "waitingSource", "unavailable"}
+
+
+def diagnostic(row, state):
+    j = row.body
+    info = j.get("employerCheck", {})
+    reason = (
+        info.get("reason")
+        or j.get("enrichment", {}).get("reason")
+        or "Earlier check · reason unavailable"
+    )
+    if not info.get("state") and reason == "Public job data was unavailable or unreadable.":
+        reason = "Earlier check · HTTP details unavailable"
+    return dict(
+        id=row.id,
+        company=j["company"],
+        title=j["title"],
+        location=j.get("location", ""),
+        state=state,
+        reason=reason,
+        source=info.get("source")
+        or (stats.LOCAL if j.get("localOptions") else "Earlier check · source unknown"),
+        attempts=info.get("attempts", 0),
+        after=info.get("after") if state in {"retry", "deferred"} else None,
+    )
+
+
+def issues(db, state, reason, page):
+    # Keep long texts, options and URLs out of the paginated diagnostics.
+    config = config_for(db)
+    now = time.time()
+    items = []
+    for row in jobs(db):
+        current = status(row, config, now)
+        if current not in ISSUES or (state and current != state):
+            continue
+        item = diagnostic(row, current)
+        if not reason or item["reason"] == reason:
+            items.append(item)
+    items.sort(key=lambda item: (item["after"] or float("inf"), item["id"]))
+    return dict(items=items[(page - 1) * 25 : page * 25], total=len(items))
 
 
 def summary(db):
     config = config_for(db)
     now = time.time()
     counts = Counter()
+    latest_stats = latest(db, stats.KEY)
     review = partial = 0
+    reasons = Counter()
     for row in jobs(db):
         state = status(row, config, now)
         counts[state] += 1
         partial += state != "complete"
+        if state in ISSUES:
+            reasons[diagnostic(row, state)["reason"]] += 1
         if state not in ("complete", "protected") and (
             row.body.get("localOptions") or row.body.get("employerCheck", {}).get("options")
         ):
@@ -106,7 +177,11 @@ def summary(db):
     return dict(
         counts=counts,
         partial=partial,
-        review=review,
+        withOptions=review,
+        reasons=dict(reasons.most_common()),
+        performance={
+            name: latest_stats.get(name, {"checked": 0, "enriched": 0}) for name in stats.SOURCES
+        },
         checked=len(recent_checks(db)),
         limit=latest(db, PREF).get("limit", HOURLY),
         maximum=MAX_HOURLY,
@@ -141,12 +216,14 @@ def review_groups(db):
                 options={},
             ),
         )
+        if j.get("employerCheck", {}).get("state") == "review":
+            group["manualReview"] = True
         group["jobs"].append(dict(id=row.id, location=j["location"], stamp=row.stamp))
         for option in [*j.get("localOptions", []), *j.get("employerCheck", {}).get("options", [])]:
             group["options"][option["url"]] = option
     result = []
     for group in groups.values():
-        if len(group["jobs"]) > 1 or group["options"]:
+        if len(group["jobs"]) > 1 or group["options"] or group.get("manualReview"):
             group["options"] = list(group["options"].values())
             group["token"] = review_token(group)
             result.append(group)
@@ -232,6 +309,7 @@ def control(db, action):
             info = row.body.get("employerCheck", {})
             if (
                 enrichment.eligible(row.body)
+                and info.get("state", "retry") == "retry"
                 and info.get("attempts", 0) >= 3
                 and info.get("after", 0) <= time.time()
             ):
@@ -241,7 +319,7 @@ def control(db, action):
     return "Employer checks paused." if action == "pause" else "Employer checks resumed."
 
 
-def commit(snapshot, donor, reason, options):
+def commit(snapshot, donor, reason, options, trace=(), failure=None, boards=()):
     # Never hold a database lock during network I/O. Recheck the original job
     # and pause flag under a write lock before replacing any inferred fields.
     identity, stamp, original = snapshot
@@ -298,15 +376,45 @@ def commit(snapshot, donor, reason, options):
                         excerpt=job["description"],
                     ),
                 )
+                winner = (
+                    line.split()[0]
+                    if line
+                    else (
+                        stats.PUBLIC
+                        if donor["url"].startswith("https://www.adzuna.com/")
+                        else stats.EMPLOYER
+                    )
+                )
+                stats.record(db, trace, winner)
                 return True
-        attempts = job.get("employerCheck", {}).get("attempts", 0) + 1
+        state, reason, delay = failure or stats.outcome(reason, options)
+        attempts = job.get("employerCheck", {}).get("attempts", 0)
+        checked = list(trace)
+        if state == "deferred":
+            checked = checked[:-1]
+        else:
+            attempts += 1
+        stats.record(db, checked)
+        if attempts >= 3 and state == "retry":
+            delay = max(delay, DAY)
+
+        old = job.get("employerCheck", {})
+        retired = set(old.get("retiredBoards", []))
+        terminal = state in ("missing", "restricted", "waitingSource")
+        if terminal:
+            retired.update(boards)
         row.body = dict(
             job,
             employerCheck=dict(
+                retiredBoards=sorted(retired),
+                retiredPage=terminal or old.get("retiredPage", False),
                 attempts=attempts,
                 options=options,
                 reason=reason,
-                after=time.time() + DAY,
+                state=state,
+                source=" → ".join(trace),
+                boards=boards,
+                after=time.time() + delay if delay else 0,
             ),
         )
         return False
@@ -331,7 +439,7 @@ def batch(pages, stop):
         # in the same city it represents. Offer it for explicit review instead.
         for row in jobs(db):
             state = status(row, config, now)
-            if state in {"waiting", "retry", "unavailable"}:
+            if state in ISSUES or state == "waiting":
                 peers[group_key(row.body), enrichment.place(row.body)] += 1
             if state == "waiting" and len(todo) < capacity:
                 todo.append((row.id, row.stamp, row.body))
@@ -355,7 +463,8 @@ def batch(pages, stop):
             # unstarted items in a batch already selected by the worker.
             if len(times) >= prefs.get("limit", HOURLY):
                 return None
-            body = {"times": [*times, time.time()]}
+            reserved_at = time.time()
+            body = {"times": [*times, reserved_at]}
             if window:
                 window.body = body
             else:
@@ -364,7 +473,9 @@ def batch(pages, stop):
         try:
             job = snapshot[2]
             try:
-                donor, reason, options = public_sources.lookup(pages, job, config)
+                trace = []
+                failure = None
+                donor, reason, options = public_sources.lookup(pages, job, config, trace)
                 if donor and peers[group_key(job), enrichment.place(job)] > 1:
                     donor, reason = (
                         None,
@@ -381,12 +492,33 @@ def batch(pages, stop):
                 AttributeError,
                 RecursionError,
                 IndexError,
-            ):
+            ) as exc:
+                failure = stats.failure(exc)
                 options = []
                 donor, reason = None, "Public job data was unavailable or unreadable."
             if stop.is_set() or paused.is_set():
                 return None
-            return commit(snapshot, donor, reason, options)
+            if failure and failure[0] == "deferred" and len(trace) == 1:
+                # No method ran. Release just this reservation while preserving
+                # concurrent workers' timestamps and prior hourly usage.
+                with mutex, Session.begin() as db:
+                    window = next(
+                        iter(db.scalars(select(Record).where(Record.kind == "description_window"))),
+                        None,
+                    )
+                    if window and reserved_at in window.body["times"]:
+                        kept = list(window.body["times"])
+                        kept.remove(reserved_at)
+                        window.body = {"times": kept}
+            return commit(
+                snapshot,
+                donor,
+                reason,
+                options,
+                trace,
+                failure,
+                config["directory"].get(enrichment.role(job)[0], []),
+            )
         finally:
             active.discard(snapshot[0])
 
@@ -404,6 +536,14 @@ def batch(pages, stop):
     return cadence(limit)
 
 
+def remember_block(host, until):
+    # Only fixed public origins reach this callback. Store wall-clock
+    # deadlines so restarting JobForge cannot bypass a Retry-After header.
+    with mutex, Session.begin() as db:
+        blocks = latest(db, "description_cooldowns")
+        add(db, "description_cooldowns", {**blocks, host: until})
+
+
 def start(stop):
     with Session() as db:
         if latest(db, PREF).get("paused"):
@@ -415,7 +555,11 @@ def start(stop):
     def loop():
         # Pause interrupts pacing as well as the next request. The desktop stop
         # event also interrupts idle waits so shutdown does not wait five minutes.
-        pages = PublicPages(lambda seconds: stop.wait(seconds) or paused.is_set())
+        pages = PublicPages(lambda seconds: stop.wait(seconds) or paused.is_set(), remember_block)
+        with Session() as db:
+            for host, until in latest(db, "description_cooldowns").items():
+                if until > time.time():
+                    pages.blocked[host] = time.monotonic() + (until - time.time())
         due = time.monotonic() + 10
         while not stop.wait(1):
             if time.monotonic() < due and not wake.is_set():

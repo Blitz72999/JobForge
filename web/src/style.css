@@ -2011,3 +2011,18 @@ input.jobCheck { width:17px;height:17px;flex:0 0 17px;cursor:pointer;accent-colo
 .prepActions span {color:var(--sub);font-size:13px;font-variant-numeric:tabular-nums}
 .prepPanel p {line-height:1.5}
 @media(max-width:580px){.prepPanel{margin-inline:10px;padding:12px}.prepPanel .btn{width:100%;white-space:normal}.prepControls label.check{flex-basis:100%}}
+
+/* Keep queue drill-downs readable without a horizontally scrolling job table. */
+.employerChecks dt .link {font:inherit;text-align:left;text-decoration:underline;text-underline-offset:3px}
+.employerChecks dl div:has([aria-pressed=true]) {border-color:var(--mint)}
+.checkReasons .link {display:flex;width:100%;justify-content:space-between;gap:12px;text-align:left;padding:9px 0;border-bottom:1px solid var(--line)}
+.checkIssues {font-size:13px;line-height:1.6;overflow-wrap:anywhere;padding:14px;margin:12px 0;border:1px solid var(--line);border-radius:10px}
+.checkIssues article {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px;padding:12px 0;border-top:1px solid var(--line)}
+.sourceRates {width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.sourceRates :is(td,th) {text-align:right;border-bottom:1px solid var(--line);padding:8px 3px}
+.sourceRates :is(td,th):first-child {text-align:left}
+@media(max-width:540px){.sourceRates {font-size:11px;table-layout:fixed}.sourceRates :is(td,th):first-child{width:32%}}
+
+/* Make the count as well as the status name open its detail list. */
+.employerChecks dl div:has(dt button) { position:relative }
+.employerChecks dt button::after { content:""; position:absolute; inset:0; cursor:pointer }

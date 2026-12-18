@@ -728,11 +728,16 @@ function AdzunaDescription({
       {!job.fullDescription && job.employerCheck?.reason && (
         <p className="hint">
           {job.employerCheck.reason}{" "}
-          {job.employerCheck.attempts >= 3
-            ? "Automatic attempts exhausted."
-            : "Next check after " +
-              new Date(job.employerCheck.after * 1000).toLocaleDateString() +
-              "."}
+          {job.employerCheck.source && job.employerCheck.source + " · "}
+          {!job.employerCheck.after
+            ? job.employerCheck.state === "review"
+              ? "Check possible matches in Job Management."
+              : "Waiting for another source."
+            : job.employerCheck.attempts >= 3
+              ? "Automatic attempts exhausted."
+              : "Next check after " +
+                new Date(job.employerCheck.after * 1000).toLocaleString() +
+                "."}
         </p>
       )}
       {job.enrichment?.excerpt && (

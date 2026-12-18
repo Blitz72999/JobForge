@@ -13,6 +13,7 @@ import httpx
 from bs4 import BeautifulSoup
 
 from .enrichment import US, choose, place, reference, role
+from .enrichment_stats import CoolingDown, Restricted, cooldown
 from .feeds import plain
 from .jobs import key
 
@@ -36,8 +37,9 @@ class Interrupted(Exception):
 class PublicPages:
     # A single worker owns this bounded cache. Share indexes and pages across repeated
     # titles, including failed requests, without writing downloaded pages to disk.
-    def __init__(self, stopped):
+    def __init__(self, stopped, remember=None):
         self.stopped = stopped
+        self.remember = remember
         self.hosts = {}
         self.lock = Lock()
         self.cache = {}
@@ -49,7 +51,9 @@ class PublicPages:
         # serialized reader shared between the queue's three worker threads.
         with self.lock:
             if host not in self.hosts:
-                self.hosts[host] = PublicPages(self.stopped)
+                reader = PublicPages(self.stopped, self.remember)
+                reader.blocked = self.blocked
+                self.hosts[host] = reader
             reader = self.hosts[host]
         with reader.lock:
             return reader._read(host, path, delay)
@@ -60,7 +64,7 @@ class PublicPages:
         if self.stopped(0):
             raise Interrupted
         if self.blocked.get(host, 0) > now:
-            raise ValueError("Source cooling down")
+            raise CoolingDown(self.blocked[host] - now)
         if url in self.cache and self.cache[url][0] > now:
             return self.cache[url][1]
         if self.stopped(max(0, self.next_request - now)):
@@ -83,10 +87,10 @@ class PublicPages:
             # the whole domain for access limits and server failures only.
             code = exc.response.status_code
             if code in (401, 403, 429) or code >= 500:
-                wait = exc.response.headers.get("Retry-After", "")
-                self.blocked[host] = time.monotonic() + max(
-                    3600, int(wait) if wait.isdigit() and len(wait) < 9 else 0
-                )
+                delay_seconds = cooldown(exc.response)
+                self.blocked[host] = time.monotonic() + delay_seconds
+                if self.remember:
+                    self.remember(host, time.time() + delay_seconds)
             raise
         except (httpx.HTTPError, ValueError):
             self.blocked[host] = time.monotonic() + 3600
@@ -108,11 +112,11 @@ class PublicPages:
         robots.parse(self.read(host, "/robots.txt").splitlines())
         delay = max(2, robots.crawl_delay(AGENT) or 0)
         if delay > 30:
-            raise ValueError("Source requires longer delay")
+            raise Restricted("Source requires longer delay")
 
         def fetch(path):
             if not robots.can_fetch(AGENT, "https://" + host + path):
-                raise ValueError("Restricted path")
+                raise Restricted("Restricted path")
             return self.read(host, path, delay)
 
         # Follow only MV's named job sitemap. Ignore alternate locales, tracking
