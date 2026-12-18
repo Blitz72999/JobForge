@@ -70,6 +70,7 @@ def test_letter_prose(tone):
     target = Job(
         title="Systems Administrator",
         company="Northstar Medical",
+        source="USAJOBS",
         grade="GS-11",
         series="2210",
         requisition="ABC-12",
@@ -77,7 +78,17 @@ def test_letter_prose(tone):
     ).model_dump()
     result = compose(candidate, target, s, Options(kind="Cover letter", tone=tone))
     text = result["text"]
-    assert "Northstar Medical" in text and "Systems Administrator" in text
+    # Header, optional federal reference and salutation precede exactly
+    # two body paragraphs. The signature follows without another close.
+    blocks = text.split("\n\n")
+    assert len(blocks) == (6 if tone == "Formal federal" else 5)
+    opening, background, signature = blocks[-3:]
+    assert (
+        "Northstar Medical" in opening
+        and "Systems Administrator" in opening
+        and "USAJOBS" in opening
+    )
+    assert "45 minutes" in background and signature.endswith(candidate["name"])
     assert (
         "By automating account setup with PowerShell, I cut onboarding time from 45 minutes to 15."
         in text
@@ -134,3 +145,20 @@ def test_ambiguous_employer_is_omitted():
 
     fact = "Maintained Linux servers across three sites."
     assert not employer({"experience": f"Admin | A\n- {fact}\nAdmin | B\n- {fact}"}, fact)
+
+
+@pytest.mark.parametrize(
+    "source,expected",
+    [
+        ("JSearch · LinkedIn", "on LinkedIn"),
+        ("Adzuna", "on Adzuna"),
+        ("Company", "on your careers site"),
+        ("Manual", ""),
+        ("JSearch · <untrusted>", "on JSearch"),
+    ],
+)
+def test_letter_discovery_source(source, expected):
+    draft = compose(p, dict(j, source=source), dict(s, model=""), Options(kind="Cover letter"))
+    opening = draft["text"].split("\n\n")[-3]
+    assert expected in opening and "untrusted" not in opening and "Manual" not in opening
+    assert any("where you found" in note for note in draft["checks"]) == (not expected)

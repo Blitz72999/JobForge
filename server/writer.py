@@ -9,6 +9,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import ai
+from .letter import COPY, discovery_source
 from .skills import detect
 
 
@@ -30,10 +31,10 @@ Each paragraph must cite its supporting fact IDs in the separate evidence array.
 Preserve exact numbers, units, scope, tense, and employers. Never invent outcomes, seniority, tools, dates, eligibility, years of experience, clearances or credentials.
 Avoid buzzwords, keyword lists, repetitive sentence openings, flattery and unsupported claims about the employer.
 Use complete sentences. No headings, bullets, placeholders, contact details, addresses, greetings or signatures."""
-LETTER = """Write a first-person letter that sounds like the applicant talking to a future colleague. Lead with a specific task, problem or result from a cited job or project. Name the past employer only when the cited fact identifies it. Do not open with an application announcement.
-Build around one example. Explain what the person actually did in plain everyday language, choosing a few details instead of copying a list of duties. A second example should help explain the first. Vary sentence length.
-Mention the exact title and company once in a sentence about the role. Connect a specific duty in the posting to how the applicant would approach it. Never imply past employment at the target. Do not invent a story, emotions, conversations, values, or outcomes. Do not infer benefits from time saved.
-Use a short close tied to the work. Skip generic invitations to discuss priorities, flattery, buzzwords and phrases such as "directly aligns" or "excited about the opportunity". No salutation or sign-off."""
+LETTER = """Write exactly two single-line paragraphs in a natural first-person voice. No separate closing paragraph.
+Paragraph one: name the exact job title and company, and say where you found the opening using discoverySource. If blank, omit the source entirely. Explain what draws you to that employer using a specific responsibility, team, audience or mission explicitly described in the posting. Never invent company news, research, personal history or prior employment at the target.
+Paragraph two: tell one brief story from the cited work or projects. Describe a specific action and its documented result. Use one or two examples at most and favor a relevant measured impact. Preserve qualifiers such as approximately. Never turn scope into an outcome or invent a metric. End this same paragraph with how the experience would help with a concrete task in this job.
+Avoid lists of duties, generic praise and stock invitations to discuss priorities. No greeting, signature or contact information."""
 SUMMARY = """Write one concise resume summary paragraph of 35 to 75 words without first-person pronouns.
 Emphasize the strongest relevant work and concrete results. Never present the target role or employer as previous employment."""
 
@@ -78,7 +79,9 @@ def evidence(p, score, limit, federal):
 # Passing these screens still requires a human factual review.
 def validate(draft, facts, j, letter, screening=False):
     parts = draft.paragraphs
-    if (letter and len(parts) < 2) or (not letter and len(parts) != 1):
+    if (
+        letter and (len(parts) != 2 or any(re.search(r"[\r\n\u2028\u2029]", p.text) for p in parts))
+    ) or (not letter and len(parts) != 1):
         raise ValueError("paragraph count")
     text = " ".join(x.text for x in parts)
     if (
@@ -88,8 +91,16 @@ def validate(draft, facts, j, letter, screening=False):
     ):
         raise ValueError("length")
     target = j["title"] + " " + j["company"] if letter else ""
-    if letter and not all(j[k].lower() in text.lower() for k in ("title", "company")):
+    if letter and not all(j[k].lower() in parts[0].text.lower() for k in ("title", "company")):
         raise ValueError("target")
+    # The desktop retries missing source details before using the template.
+    source = discovery_source(j) if letter else ""
+    if source and source.casefold() not in parts[0].text.casefold():
+        raise ValueError("missing discovery source")
+    if letter:
+        for board in COPY["sources"]:
+            if board.casefold()!=source.casefold() and re.search(r"\b(?:found|saw|discovered|listed|posted|came across)\b[^.!?]{0,160}\b(?:on|via|through) "+re.escape(board)+r"\b",parts[0].text,re.I):
+                raise ValueError("wrong discovery source")
     used = []
     for part in parts:
         if any(i < 1 or i > len(facts) for i in part.evidence):
@@ -124,6 +135,8 @@ def validate(draft, facts, j, letter, screening=False):
                 raise ValueError("target employment")
         check = line
         if letter:
+            if source:
+                check = re.sub(re.escape(source), "", check, flags=re.I)
             for k in ("company", "title"):
                 check = re.sub(re.escape(j[k]), "", check, flags=re.I)
         numbers = r"\d+(?:[.,]\d+)*%?"
@@ -182,7 +195,7 @@ def _write(s, j, opt, facts):
                 + (
                     ". Use two short paragraphs, 70 to 110 words."
                     if opt.tone == "Concise"
-                    else ". Use three short paragraphs, around 110 to 170 words. Stop earlier if the facts are limited."
+                    else ". Use two paragraphs, around 110 to 170 words. Stop earlier if the facts are limited."
                 )
             )
             # Give the model an audible distinction between the tone choices.
@@ -196,11 +209,15 @@ def _write(s, j, opt, facts):
                     "Concise": "Keep one example and a brief invitation.",
                 }[opt.tone]
             )
-        requirements = "\n".join(
-            j.get(k, "") for k in ["required", "specialized", "skills", "description"]
-        ).strip()[: s["context"] // 2]
+        # Include the employer summary before lengthy federal qualifications.
+        fields = ["required", "specialized", "skills", "description"]
+        if letter:
+            fields = ["description", "required", "specialized", "skills"]
+        requirements = "\n".join(j.get(k, "") for k in fields).strip()[: s["context"] // 2]
+        source = discovery_source(j) if letter else ""
         data = json.dumps(
             dict(
+                **({"discoverySource": source} if letter else {}),
                 title=j["title"],
                 company=j["company"],
                 requirements=requirements,
@@ -212,7 +229,7 @@ def _write(s, j, opt, facts):
             ai.check_local(client, model)
             schema = Draft.model_json_schema()
             schema["properties"]["paragraphs"].update(
-                minItems=2 if letter else 1, maxItems=4 if letter else 1
+                minItems=2 if letter else 1, maxItems=2 if letter else 1
             )
             for attempt in range(2):
                 payload = dict(

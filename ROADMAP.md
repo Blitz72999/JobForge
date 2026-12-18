@@ -217,3 +217,7 @@ Refreshes recover structured schedule and appointment categories. Federal experi
 ## Cover letter voice in 1.27.0
 
 Ollama instructions and both templates favor a relevant example over a fixed introduction. The method label distinguishes template writing from local model prose. 39 targeted tests passed for writing, factual checks, fallback, document generation and the browser workspace. Ollama responses were simulated. Native Windows rendering and live model writing remain unverified.
+
+## Two-paragraph letters in 1.28.0
+
+Fresh cover letters introduce the opening and employer before related achievements. Missing discovery sources prompt review. Existing drafts are unchanged. The employer context comes from the posting. 54 targeted tests passed covering writing, source and paragraph checks, evidence, browser exports and package preparation. Live Ollama writing and native Windows startup remain unverified.

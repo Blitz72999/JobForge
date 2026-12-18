@@ -211,7 +211,7 @@ Both editions include the MIT-licensed Model2Vec potion-base-2M model. It ranks 
 
 Generate a new letter in Resume Studio to use the updated writing style. Existing drafts stay unchanged. Check the method line above the draft. **Ollama** means a local model wrote the body. **Local template** means JobForge selected resume examples and combined them with prepared wording. The browser uses the local template. On Windows it also works when no model is selected, the model is unavailable or its draft does not pass the checks.
 
-Letters can lead with a work example and connect it to a specific task. Review employer names, statements of interest and proposed next steps before approving. Use **Conversational** for a relaxed voice or **Formal federal** to keep the announcement reference.
+New letters keep the contact header, greeting and signature around two body paragraphs. The opening names the role and employer, identifies the recorded source when known and explains interest using the posting. For JSearch listings, a recognized original publisher takes precedence. A missing source triggers a review reminder outside the document. The second paragraph connects one or two verified examples to the work and includes the closing thought. JobForge favors documented measures of scope or impact. It uses the supplied posting for employer context and does not run an external company search. Review employer names, statements of interest and proposed next steps before approving. Use **Conversational** for a relaxed voice or **Formal federal** to keep the announcement reference.
 
 ### Review experience bullet suggestions
 

@@ -9,7 +9,7 @@ import {
   requiredRows,
   requirements,
 } from "./qualifications";
-import { letter } from "./letter";
+import { discoverySource, letter } from "./letter";
 import catalog from "../../server/skills.json";
 import { type Data, type Job } from "./api";
 import { encoder, dot } from "./semantic";
@@ -375,6 +375,8 @@ export async function compose(j: Job, p: Data, opt: Data) {
     checks.push(
       "Confirm the announcement number and agency instructions before sending.",
     );
+  if (opt.kind === "Cover letter" && !discoverySource(j))
+    checks.push("Add where you found this opening before sending.");
   if (opt.kind === "Cover letter" && !facts.length)
     checks.push(
       "Add a verified example of relevant work before sending this letter.",

@@ -8,7 +8,7 @@ from pydantic import Field, model_validator
 
 from .ai import rank
 from .jobs import overlap
-from .letter import letter
+from .letter import discovery_source, letter
 from .profile import Input
 from .semantic import encode, similarity
 from .skills import listed
@@ -270,6 +270,11 @@ def compose(p, j, s, opt):
         + (
             ["Add a verified example of relevant work before sending this letter."]
             if opt.kind == "Cover letter" and not facts
+            else []
+        )
+        + (
+            ["Add where you found this opening before sending."]
+            if opt.kind == "Cover letter" and not discovery_source(j)
             else []
         ),
         generated=bool(result),

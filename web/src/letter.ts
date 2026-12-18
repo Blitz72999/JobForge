@@ -3,6 +3,22 @@
 import copy from "../../server/letter.json";
 import { type Data, type Job } from "./api";
 
+// Shared provider names prevent a pasted note or tracking URL from turning
+// into the discovery source. JSearch can also retain the original publisher.
+export function discoverySource(j: Job) {
+  const parts = (j.source || "").split(" · ");
+  if (parts[0] === "Company") return "your careers site";
+  for (const part of parts[0] === "JSearch"
+    ? parts.reverse()
+    : parts.slice(0, 1)) {
+    const label = copy.sources.find(
+      (x) => x.toLowerCase() === part.trim().toLowerCase(),
+    );
+    if (label) return label;
+  }
+  return "";
+}
+const measured = new RegExp(copy.measure, "i");
 const actions = new Set(copy.actions.split(" "));
 const terms = (s: string) => s.toLowerCase().match(/[a-z0-9+#]{3,}/g) || [];
 function sentence(raw: string) {
@@ -32,6 +48,13 @@ function sentence(raw: string) {
   }
   // Match the desktop editor. Shorten a task list only when the grammar
   // is clear and the omitted portion has no measured result.
+  // Keep quantified scope and supporting roles intact when shortening lists.
+  const managed = line.match(new RegExp(copy.endpoints, "i"));
+  if (managed)
+    return `I use ${managed[2]} to manage ${managed[1]}, deploy patches and address vulnerabilities.`;
+  const rollout = line.match(new RegExp(copy.rollout, "i"));
+  if (rollout)
+    return `I helped maintain and secure ${rollout[1]} using ${rollout[2]}.`;
   const training = line.match(
     /^Administered ([\w.-]+) ([\w -]+) (?:initiatives|campaigns), supporting (?:user )?enrollment, (?:campaign management, )?reporting(?:, and [\w -]+)?$/i,
   );
@@ -89,7 +112,15 @@ export function letter(
             : w,
         )
       : j.title;
-  const target = title + " role at " + j.company;
+  const target = (title + " position at " + j.company)
+    .replace(/\s+/g, " ")
+    .trim();
+  const source = discoverySource(j);
+  let intro = source
+    ? `I found the ${target} on ${source}.`
+    : `I am interested in the ${target}.`;
+  if (casual)
+    intro = intro.replace("I found", "I came across").replace("I am", "I’m");
   const context = [j.required, j.specialized, j.skills, j.title, j.description]
     .join(" ")
     .toLowerCase();
@@ -120,7 +151,10 @@ export function letter(
         3 * hits +
         2 * Number(relevant) +
         Math.min(overlap, 3) +
-        Number(/\d/.test(fact)) -
+        3 *
+          Number(
+            measured.test(fact) && (hits > 0 || relevant || overlap >= 2),
+          ) -
         2 * Number(text.split(",").length >= 3 && !/\d/.test(text)),
       fact,
     });
@@ -141,55 +175,78 @@ export function letter(
       ranked.find(
         ([text, v]) =>
           text !== selected[0][0] &&
+          (!measured.test(selected[1][1].fact) || measured.test(v.fact)) &&
           matches(topic[4], v.fact) &&
           employer(p, v.fact) === org,
       );
     if (follow) selected[1] = follow;
   }
+  // Prefer a related example with a real measure over an unrelated duty.
+  if (topic && selected.length === 2 && !measured.test(selected[1][1].fact)) {
+    const related = ranked.find(
+      ([text, v]) =>
+        text !== selected[0][0] &&
+        measured.test(v.fact) &&
+        matches(topic[1], v.fact),
+    );
+    if (related) selected[1] = related;
+  }
   let previous = "";
   const chosen = selected.map(([text, v], i) => {
     const name = employer(p, v.fact);
     if (text.startsWith("I ")) {
-      if (name && name !== previous)
+      if (name && name !== previous) {
+        const org =
+          (/^(U\.S\. |United States )/.test(name) ? "the " : "") + name;
         text =
-          "At " +
-          (/^(U\.S\. |United States )/.test(name) ? "the " : "") +
-          name +
-          ", " +
-          text;
-      else if (i && actions.has(text.split(" ")[1]))
+          i && text.startsWith("I use ")
+            ? text.replace(/\.$/, "") + " at " + org.replace(/\.$/, "") + "."
+            : "At " + org + ", " + text;
+      } else if (i && actions.has(text.split(" ")[1]))
         text = "I also " + text.slice(2);
     }
     previous = name;
     return text;
   });
-  let intro =
-    chosen[0] ||
+  // Close within paragraph two. The greeting and signature stand alone.
+  // Match a service relationship, never a hiring preference or hiring path.
+  const audience = copy.audiences.find(([pattern]) =>
+    matches(
+      "(?:support(?:ing|s)?|serv(?:e|es|ing)|services for|services to)\\s+(?:our |the )?(?:" +
+        pattern +
+        ")",
+      j.description || "",
+    ),
+  )?.[1];
+  if (audience)
+    intro +=
+      " I am especially interested in helping your team support " +
+      audience +
+      ".";
+  if (topic) intro += " " + topic[2];
+  else if (focus.length && !audience)
+    intro +=
+      " I would particularly enjoy putting my experience with " +
+      focus.slice(0, 2).join(" and ") +
+      " to work on your team.";
+  if (!topic && !audience && !focus.length && chosen.length)
+    intro +=
+      " I would like to bring the experience I gained in my previous work to your team.";
+  const examples =
+    chosen.join(" ") ||
     (focus.length
       ? "My background includes " + focus.slice(0, 2).join(" and ") + "."
       : "");
-  let link = "I’m interested in the " + target + ".";
-  if (topic && !brief) {
-    if (tone !== "Technical") intro += " " + topic[2];
-    link =
-      "In the " +
-      target +
-      ", " +
-      (federal ? "I would" : "I’d") +
-      " " +
-      topic[3] +
-      ".";
-  } else if (federal)
-    link = chosen.length
-      ? "I would welcome the opportunity to bring that experience to " +
-        j.company +
+  const close =
+    topic && !brief
+      ? (federal ? "I would" : "I’d") +
+        " use that experience to " +
+        topic[3] +
         "."
-      : "I am interested in the position at " + j.company + ".";
-  if (federal) intro = intro.replace("can’t", "cannot");
-  const body = [chosen[1], link].filter(Boolean).join(" ");
-  const closing = casual
-    ? "Thanks for your time."
-    : "Thank you for your consideration.";
+      : casual
+        ? "Thanks for your time."
+        : "Thank you for considering my application.";
+  const body = (examples + " " + close).trim();
   const greetings: Record<string, string> = copy.greetings;
   return {
     paragraphs: [
@@ -197,7 +254,6 @@ export function letter(
       greetings[tone].replace("{company}", () => j.company),
       intro,
       body,
-      closing,
       (casual ? "Best," : "Sincerely,") + "\n" + p.name,
     ].filter(Boolean),
     evidence: selected.map(([, v]) => v.fact),

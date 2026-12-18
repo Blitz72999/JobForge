@@ -9,65 +9,72 @@
   },
   "topics": [
     [
-      "cybersecurity|infosec|information security|phishing|security awareness",
+      "vulnerability management|vulnerability remediation|patch management|patch deployment|endpoint security",
+      "patching|patch deployment|remediation|endpoints?",
+      "I enjoy the challenge of closing security gaps without interrupting the work people depend on.",
+      "check which devices received a patch and follow up on the ones that missed it",
+      "patch deployment|patches|monitoring|remediation|security standards"
+    ],
+    [
+      "phishing|security awareness|security education",
       "phishing|security awareness",
-      "The real test of that training comes later, when an email looks almost right and someone has to decide whether to click.",
+      "Your emphasis on security awareness caught my attention because I want people to feel comfortable reporting an email even when they are unsure whether it is a threat.",
       "make sure people know where to send a suspicious message and what to do while they wait for an answer",
       "incidents?|tickets?|reporting suspicious"
     ],
     [
-      "incident response|security operations|siem|soc analyst|splunk|cybersecurity|infosec",
+      "incident response|security operations|incident tracking|siem|soc analyst|splunk",
       "incidents?|alerts?|triage|investigations?",
-      "When an incident changes hands, a clear record of what happened can save the next person from starting over.",
+      "I am drawn to the incident work on your team because I like piecing together what happened and turning that information into a clear next step.",
       "keep the details of an incident clear from the first report through the final handoff",
       "tickets?|documentation|remediation"
     ],
     [
       "account provisioning|access management|identity management|user permissions|active directory|entra id|onboarding",
       "accounts?|permissions|onboarding|active directory|access",
-      "A new employee should be able to sign in on the first day with just the access the job calls for.",
+      "What appeals to me about joining your team is the chance to make access requests easier for employees while protecting the systems they use.",
       "simplify routine access requests while keeping the right approvals in place",
       "permissions|accounts?|onboarding"
     ],
     [
       "help desk|desktop support|service desk|end user|it support|technical support",
       "tickets?|support|troubleshooting|help desk|users",
-      "When someone asks for help, the first thing I want to know is what they were trying to get done.",
+      "I am interested in supporting your users because I like working through a problem with someone and seeing them get back to their day.",
       "get people back to work and leave clear notes for anyone who sees the same problem again",
       "tickets?|documentation|training"
     ],
     [
       "network engineer|network administrator|routing|switching|wireless|firewall",
       "networks?|switches|routers?|wireless|connectivity|firewalls?",
-      "When a connection fails, I want to know who can still get online and what changed for the people who cannot.",
+      "I would enjoy working on your network because I like tracing a problem from the first report of a lost connection to the point where service breaks down.",
       "trace connectivity problems and verify the fix from the user’s side",
       "connectivity|switches|routers?"
     ],
     [
-      "security engineer|security architect|cybersecurity|infosec|information security|vulnerability",
-      "security|vulnerabilities|patching|remediation|endpoints?",
-      "What interests me most is the follow-up after a security issue is found.",
+      "security engineer|security architect|cybersecurity|infosec|information security|vulnerability|vulnerabilities|patching|endpoint security",
+      "security|vulnerabilities|patching|remediation|endpoints?|phishing|incidents?",
+      "What draws me to your security team is the work that comes after finding a vulnerability. I want to help decide what needs attention first and see the fix through.",
       "help the people responsible for a fix understand the risk and check that the fix worked",
       "remediation|patches|monitoring"
     ],
     [
       "cloud|devops|site reliability|terraform|kubernetes|aws",
       "cloud|deployments?|terraform|kubernetes|aws",
-      "One question I want answered before a deployment is how we would undo it if something went wrong.",
+      "I am drawn to the opportunity to help your team release changes with confidence, especially when a service needs to stay available throughout an update.",
       "test changes and plan a way back before a release",
       "deployments?|testing|rollback"
     ],
     [
       "systems? administrator|windows server|linux|infrastructure|it operations",
       "linux|servers?|infrastructure|windows|maintenance",
-      "One part of systems work I care about is what happens after a change, when people sign back in.",
+      "What interests me about your team is the work of keeping systems dependable through changes that the people using them may never notice.",
       "check that the services people rely on still work after an upgrade",
       "upgrades?|monitoring|maintenance"
     ],
     [
       "automation|powershell|scripting",
       "automation|automated|powershell|scripts?",
-      "What I like about automation is finding a step that people have to repeat every day and giving them that time back.",
+      "The chance to automate routine work on your team appeals to me because even a small improvement can give people time back every day.",
       "identify repetitive tasks that can be automated and exceptions that need a person’s judgment",
       "scripts?|scripting|workflows?"
     ]
@@ -112,5 +119,59 @@
     "of",
     "for",
     "the"
+  ],
+  "sources": [
+    "USAJOBS",
+    "LinkedIn",
+    "Indeed",
+    "ZipRecruiter",
+    "Glassdoor",
+    "Dice",
+    "Greenhouse",
+    "Lever",
+    "Ashby",
+    "SmartRecruiters",
+    "Workday",
+    "iCIMS",
+    "Adzuna",
+    "JSearch",
+    "Handshake",
+    "Monster",
+    "ClearanceJobs",
+    "Wellfound",
+    "SimplyHired"
+  ],
+  "measure": "\\b(?:\\d[\\d,.]*(?:[–-]\\d+)?\\+?|hundreds|thousands|one|two|three|four|five|six|seven|eight|nine|ten)\\s*(?:%|percent\\b|(?:of )?(?:windows |linux |healthcare |end )?(?:users|employees|devices|clients|tickets|hours|minutes|requests|endpoints|servers|sites|classrooms|facilities|businesses)\\b)",
+  "endpoints": "^Manage ((?:approximately |about |over )?[\\d,–+ -]+ endpoints) (?:through|using|with) ([\\w.-]+), including patch deployment, (?:software updates, )?vulnerability remediation(?:, [a-zA-Z, -]+)?$",
+  "rollout": "^Supported endpoint management across (.+? devices) through patch deployment, vulnerability remediation, and system maintenance using (.+)$",
+  "audiences": [
+    [
+      "warfighters?|military personnel|service members",
+      "service members"
+    ],
+    [
+      "clinical staff|clinicians",
+      "clinical staff"
+    ],
+    [
+      "teachers and students|students and teachers|students and faculty|faculty and students",
+      "students and educators"
+    ],
+    [
+      "first responders",
+      "first responders"
+    ],
+    [
+      "veterans",
+      "veterans"
+    ],
+    [
+      "researchers",
+      "researchers"
+    ],
+    [
+      "federal agencies",
+      "federal agencies"
+    ]
   ]
 }
