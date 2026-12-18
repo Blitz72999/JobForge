@@ -2,7 +2,7 @@
 # so deleting or protecting a job also cancels its pending work without a migration.
 import logging
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from threading import Event, Thread
@@ -16,7 +16,7 @@ from sqlalchemy import select
 from . import enrichment, expiration, public_sources
 from . import enrichment_stats as stats
 from .db import Record, Session, add, audit, latest
-from .employer_pages import DAY, Interrupted, PublicPages
+from .employer_pages import DAY, SITES, Interrupted, PublicPages
 from .job_management import corrected, reparse
 from .profile import Input
 from .workflow import mutex, search_lock, settings
@@ -55,6 +55,7 @@ def config_for(db):
     prefs = latest(db, PREF)
     config.update({name: prefs.get(name, True) for name in SWITCHES})
     config["directory"] = public_sources.directory(db, config)
+    config["blocks"] = latest(db, "description_cooldowns")
     return config
 
 
@@ -100,15 +101,30 @@ def status(row, config, now):
         )
     ):
         state = stats.outcome(info["reason"], [])[0]
-    if state in ("waitingSource", "missing", "restricted", "review"):
-        lines = config["directory"].get(enrichment.role(job)[0], [])
-        if state != "review" and set(lines) - set(info.get("boards", [])):
-            return "waiting"
-        return state
+    # Existing backlogs may have seen only Adzuna. A new independent route
+    # can run immediately without reopening the restricted aggregator page.
+    company = enrichment.role(job)[0]
+    new_board = set(config["directory"].get(company, [])) - set(info.get("boards", []))
+    new_site = config["public"] and company in SITES and info.get("source") == stats.PUBLIC
+    if not (new_board or new_site):
+        if state in ("waitingSource", "missing", "restricted"):
+            return state
+        if state == "deferred" and info.get("after", 0) > now:
+            return "deferred"
     if not public_sources.supported(job, config):
         return "unsupported"
-    if state == "deferred" and info.get("after", 0) > now:
-        return "deferred"
+    # Derive deferred status directly from live deadlines. Thousands of jobs
+    # can wait on one host without reserving slots or rewriting their records.
+    if (
+        config.get("blocks")
+        and (info.get("after", 0) <= now or state == "deferred")
+        and info.get("attempts", 0) < 3
+    ):
+        routes = list(public_sources.routes(job, config))
+        if routes and all(config["blocks"].get(host, 0) > now for host, _, _ in routes):
+            return "deferred"
+    if (new_board or new_site) and state in ("deferred", "restricted", "missing", "waitingSource"):
+        return "waiting"
     if info.get("attempts", 0) >= 3:
         return "unavailable"
     return "retry" if info.get("after", 0) > now else "waiting"
@@ -117,9 +133,18 @@ def status(row, config, now):
 ISSUES = {"retry", "deferred", "missing", "restricted", "review", "waitingSource", "unavailable"}
 
 
-def diagnostic(row, state):
+def diagnostic(row, state, config):
     j = row.body
     info = j.get("employerCheck", {})
+    if state == "deferred" and config["blocks"]:
+        deadlines = [
+            (config["blocks"].get(host, 0), host) for host, _, _ in public_sources.routes(j, config)
+        ]
+        if deadlines and min(deadlines)[0] > time.time():
+            until, host = min(deadlines)
+            info = dict(
+                info, source=host, after=until, reason="Source cooling down", state="deferred"
+            )
     reason = (
         info.get("reason")
         or j.get("enrichment", {}).get("reason")
@@ -150,11 +175,27 @@ def issues(db, state, reason, page):
         current = status(row, config, now)
         if current not in ISSUES or (state and current != state):
             continue
-        item = diagnostic(row, current)
+        item = diagnostic(row, current, config)
         if not reason or item["reason"] == reason:
             items.append(item)
     items.sort(key=lambda item: (item["after"] or float("inf"), item["id"]))
     return dict(items=items[(page - 1) * 25 : page * 25], total=len(items))
+
+
+def source_health(db, config, now):
+    # Show actual host cooldowns separately from job-level retry counts.
+    # Older installations may have saved only a deadline without a reason.
+    saved = latest(db, "description_health")
+    hosts = set(saved) | set(config["blocks"]) | {stats.LOCAL, public_sources.PUBLIC_HOST}
+    hosts.update(public_sources.API_HOSTS.values())
+    return [
+        dict(
+            host=host,
+            **saved.get(host, {}),
+            remaining=max(0, int(config["blocks"].get(host, 0) - now)),
+        )
+        for host in sorted(hosts)
+    ]
 
 
 def summary(db):
@@ -169,7 +210,7 @@ def summary(db):
         counts[state] += 1
         partial += state != "complete"
         if state in ISSUES:
-            reasons[diagnostic(row, state)["reason"]] += 1
+            reasons[diagnostic(row, state, config)["reason"]] += 1
         if state not in ("complete", "protected") and (
             row.body.get("localOptions") or row.body.get("employerCheck", {}).get("options")
         ):
@@ -179,6 +220,7 @@ def summary(db):
         partial=partial,
         withOptions=review,
         reasons=dict(reasons.most_common()),
+        health=source_health(db, config, now),
         performance={
             name: latest_stats.get(name, {"checked": 0, "enriched": 0}) for name in stats.SOURCES
         },
@@ -385,6 +427,13 @@ def commit(snapshot, donor, reason, options, trace=(), failure=None, boards=()):
                         else stats.EMPLOYER
                     )
                 )
+                host = public_sources.API_HOSTS.get(winner)
+                if winner == stats.PUBLIC:
+                    host = public_sources.PUBLIC_HOST
+                elif winner == stats.EMPLOYER and enrichment.role(job)[0] in SITES:
+                    host = SITES[enrichment.role(job)[0]][0]
+                if host:
+                    stats.health(db, host, success=time.time())
                 stats.record(db, trace, winner)
                 return True
         state, reason, delay = failure or stats.outcome(reason, options)
@@ -435,14 +484,32 @@ def batch(pages, stop):
         now = time.time()
         todo = []
         peers = Counter()
+        groups = defaultdict(list)
+        candidates = []
         # One employer page cannot establish which of two identical postings
         # in the same city it represents. Offer it for explicit review instead.
         for row in jobs(db):
             state = status(row, config, now)
             if state in ISSUES or state == "waiting":
                 peers[group_key(row.body), enrichment.place(row.body)] += 1
-            if state == "waiting" and len(todo) < capacity:
-                todo.append((row.id, row.stamp, row.body))
+            if state == "waiting":
+                # A blocked aggregator cannot consume the first twelve slots
+                # while a later job has an independent employer route.
+                routes = list(public_sources.routes(row.body, config))
+                ready = [m for host, m, _ in routes if config["blocks"].get(host, 0) <= now]
+                priority = 0 if any(m != stats.PUBLIC for m in ready) else 1 if ready else 2
+                snapshot = (row.id, row.stamp, row.body)
+                group = enrichment.copy_key(row.body)
+                if group:
+                    group = (group, tuple(routes))
+                    groups[group].append(snapshot)
+                    if len(groups[group]) > 1:
+                        continue
+                candidates.append((priority, snapshot, group))
+        copies = {}
+        for _, snapshot, group in sorted(candidates, key=lambda x: x[0])[:capacity]:
+            todo.append(snapshot)
+            copies[snapshot[0]] = groups[group][1:] if group else []
 
     def check(snapshot):
         # Reserve before network I/O so closing and restarting the desktop
@@ -476,11 +543,28 @@ def batch(pages, stop):
                 trace = []
                 failure = None
                 donor, reason, options = public_sources.lookup(pages, job, config, trace)
+                duplicates = copies[snapshot[0]]
                 if donor and peers[group_key(job), enrichment.place(job)] > 1:
-                    donor, reason = (
-                        None,
-                        "Several saved listings could match the same employer posting.",
+                    # A title alone is insufficient. Only reuse an employer-
+                    # confirmed requisition across the whole matching group.
+                    ref = enrichment.reference(job)
+                    verified = (
+                        duplicates
+                        and len(duplicates) + 1 == peers[group_key(job), enrichment.place(job)]
+                        and ref
+                        and ref
+                        in (
+                            enrichment.reference(donor),
+                            enrichment.key(donor.get("requisition", "")),
+                        )
                     )
+                    if not verified:
+                        if not options and donor.get("locations"):
+                            options = [donor]
+                        donor, reason = (
+                            None,
+                            "Several saved listings could match the same employer posting.",
+                        )
             except Interrupted:
                 return None
             except (
@@ -510,15 +594,24 @@ def batch(pages, stop):
                         kept = list(window.body["times"])
                         kept.remove(reserved_at)
                         window.body = {"times": kept}
-            return commit(
-                snapshot,
-                donor,
-                reason,
-                options,
-                trace,
-                failure,
-                config["directory"].get(enrichment.role(job)[0], []),
-            )
+            # Each copy receives its own transactional stale/edit check.
+            # A single network lookup reserves one slot. Source statistics
+            # count each job it checked, including verified copies.
+            updated = 0
+            # A missing or blocked page describes only that URL. Leave its
+            # siblings eligible for independent checks unless verified.
+            targets = [snapshot, *copies[snapshot[0]]] if donor else [snapshot]
+            for target in targets:
+                updated += commit(
+                    target,
+                    donor,
+                    reason,
+                    options,
+                    trace,
+                    failure,
+                    config["directory"].get(enrichment.role(job)[0], []),
+                )
+            return len(targets), updated
         finally:
             active.discard(snapshot[0])
 
@@ -530,18 +623,31 @@ def batch(pages, stop):
         if results:
             with mutex, Session.begin() as db:
                 audit(
-                    db, f"Adzuna employer checks · {len(results)} checked · {sum(results)} enriched"
+                    db,
+                    f"Adzuna employer checks · {sum(n for n, _ in results)} checked · {sum(n for _, n in results)} enriched",
                 )
 
     return cadence(limit)
 
 
-def remember_block(host, until):
+def remember_block(host, until, reason="Source cooldown"):
     # Only fixed public origins reach this callback. Store wall-clock
     # deadlines so restarting JobForge cannot bypass a Retry-After header.
     with mutex, Session.begin() as db:
+        stats.health(db, host, reason=reason, blockedAt=time.time())
         blocks = latest(db, "description_cooldowns")
         add(db, "description_cooldowns", {**blocks, host: until})
+
+
+def startup_compare():
+    # Revisit existing excerpts on startup even if no private refresh is due.
+    # Skip disabled/paused work and use only existing local records.
+    with mutex, Session.begin() as db:
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        if latest(db, PREF).get("paused") or paused.is_set() or search_lock.locked():
+            return False
+        enrichment.enrich(db, automatic=True)
+        return True
 
 
 def start(stop):
@@ -560,6 +666,7 @@ def start(stop):
             for host, until in latest(db, "description_cooldowns").items():
                 if until > time.time():
                     pages.blocked[host] = time.monotonic() + (until - time.time())
+        compared = False
         due = time.monotonic() + 10
         while not stop.wait(1):
             if time.monotonic() < due and not wake.is_set():
@@ -569,6 +676,8 @@ def start(stop):
             # schedules up to 12 jobs every two minutes, without overlapping.
             started = time.monotonic()
             try:
+                if not compared:
+                    compared = startup_compare()
                 due = started + (batch(pages, stop) or 300)
             except Exception:
                 logging.getLogger(__name__).error("Employer checks interrupted. Will retry.")

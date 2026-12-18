@@ -26,7 +26,17 @@ SITES = {
     ),
     "leidos": ("careers.leidos.com", "/sitemap.xml", r"/job/[^/]+/[^/]+/\d+/\d+"),
 }
-AGENT = "JobForge/1.23"
+# Public Workday tenants publish the same job sitemap structure as Sedgwick.
+# Keep hosts and career site names fixed. Never use a listing URL as a fetch target.
+for employer, (host, site) in {
+    "capitalone": ("capitalone.wd12.myworkdayjobs.com", "Capital_One"),
+    "mastercard": ("mastercard.wd1.myworkdayjobs.com", "CorporateCareers"),
+    "walmart": ("walmart.wd5.myworkdayjobs.com", "WalmartExternal"),
+    "boeing": ("boeing.wd1.myworkdayjobs.com", "EXTERNAL_CAREERS"),
+    "rtx": ("globalhr.wd5.myworkdayjobs.com", "REC_RTX_External_Career_Site"),
+}.items():
+    SITES[employer] = (host, f"/{site}/siteMap.xml", rf"/{site}/job/[^/]+/[^/]+")
+AGENT = "JobForge/1.26"
 DAY = 86400
 
 
@@ -90,10 +100,12 @@ class PublicPages:
                 delay_seconds = cooldown(exc.response)
                 self.blocked[host] = time.monotonic() + delay_seconds
                 if self.remember:
-                    self.remember(host, time.time() + delay_seconds)
+                    self.remember(host, time.time() + delay_seconds, f"HTTP {code}")
             raise
         except (httpx.HTTPError, ValueError):
             self.blocked[host] = time.monotonic() + 3600
+            if self.remember:
+                self.remember(host, time.time() + 3600, "Network or response error")
             raise
         finally:
             self.next_request = time.monotonic() + delay
@@ -153,7 +165,7 @@ class PublicPages:
         for path in set(listing):
             if not re.fullmatch(pattern, path):
                 continue
-            slug = path.split("/")[{"leidos": 3, "sedgwick": -1, "mvtransportation": 1}[company]]
+            slug = path.split("/")[{"leidos": 3, "mvtransportation": 1}.get(company, -1)]
             if terms and terms.issubset(tokens(unquote(slug))):
                 candidates.append(path)
         if len(candidates) > 4:

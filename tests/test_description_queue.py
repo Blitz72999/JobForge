@@ -40,6 +40,11 @@ def seed(db, company="Leidos", location="Newark, NJ"):
         ("Leidos", "/job/newark/it-manager/46819/321"),
         ("MV Transportation", "/information-technology-manager/job/R123"),
         ("Sedgwick", "/Sedgwick/job/Newark-NJ/IT-Manager_R432"),
+        ("Capital One", "/Capital_One/job/Newark-NJ/IT-Manager_R432"),
+        ("Mastercard", "/CorporateCareers/job/Newark-NJ/IT-Manager_R432"),
+        ("Walmart", "/WalmartExternal/job/Newark-NJ/IT-Manager_R432"),
+        ("Boeing", "/EXTERNAL_CAREERS/job/Newark-NJ/IT-Manager_R432"),
+        ("RTX", "/REC_RTX_External_Career_Site/job/Newark-NJ/IT-Manager_R432"),
     ],
 )
 def test_public_indexes(monkeypatch, name, path):
@@ -539,3 +544,125 @@ def test_missing_text_and_cooldown_do_not_repeat():
         assert results["counts"] == {"waitingSource": 1, "deferred": 1}
         assert queue.issues(db, "deferred", "", 1)["items"][0]["attempts"] == 0
         assert results["performance"]["Employer websites"]["checked"] == 1
+
+
+def test_backlog_skips_blocked_host_and_reaches_ready_employer(monkeypatch):
+    import time
+
+    monkeypatch.setattr(queue, "BATCH", 1)
+    with Session.begin() as db:
+        for n in range(4):
+            row = seed(db, "Example")
+            row.body = dict(row.body, url=f"https://www.adzuna.com/details/{1100 + n}")
+        seed(db)
+    queue.remember_block("www.adzuna.com", time.time() + 3600, "HTTP 403")
+    result = dict(description=LONG, url="https://careers.leidos.com/job/example")
+    queue.batch(SimpleNamespace(lookup=lambda ad: (result, "", [])), Event())
+    with Session() as db:
+        report = queue.summary(db)
+        assert report["checked"] == 1
+        assert report["counts"] == {"complete": 1, "deferred": 4}
+        health = {r["host"]: r for r in report["health"]}
+        assert health["www.adzuna.com"]["reason"] == "HTTP 403"
+        assert health["careers.leidos.com"]["success"]
+        assert all(
+            r["attempts"] == 0 and r["after"] > time.time()
+            for r in queue.issues(db, "deferred", "", 1)["items"]
+        )
+
+
+def test_independent_board_after_employer_denial(monkeypatch):
+    from server import public_sources as sources
+    from server.db import add
+
+    with Session.begin() as db:
+        seed(db)
+        add(db, sources.DIRECTORY, {"leidos": "Lever leidos"})
+
+    def denied(ad):
+        raise queue.stats.Restricted()
+
+    def response(client, line, job):
+        assert line == "Lever leidos"
+        return [
+            dict(
+                board=line,
+                description=LONG,
+                locations=["Newark, NJ"],
+                url="https://jobs.lever.co/leidos/456",
+            )
+        ]
+
+    monkeypatch.setattr(sources, "inventory", response)
+    queue.batch(SimpleNamespace(lookup=denied), Event())
+    with Session() as db:
+        assert next(queue.jobs(db)).body["fullDescription"]
+        assert queue.summary(db)["performance"]["Lever"]["enriched"] == 1
+
+
+def test_verified_copies_use_one_lookup():
+    from datetime import date
+
+    with Session.begin() as db:
+        for n in range(2):
+            row = seed(db)
+            row.body = dict(
+                row.body,
+                posted=date.today().isoformat(),
+                description="Req ID: A999. " + SHORT,
+                url=f"https://www.adzuna.com/details/{1234 + n}",
+            )
+    calls = []
+
+    def get(job):
+        calls.append(job)
+        return (
+            dict(url="https://careers.leidos.com/job/999", description=LONG, requisition="A999"),
+            "",
+            [],
+        )
+
+    queue.batch(SimpleNamespace(lookup=get), Event())
+    with Session() as db:
+        assert len(calls) == 1
+        assert queue.summary(db)["counts"] == {"complete": 2}
+        assert queue.summary(db)["checked"] == 1
+
+
+def test_discovery_hints_follow_switches():
+    from server import public_sources as sources
+
+    assert (
+        sources.board("https://boards.greenhouse.io/embed/job_app?for=example&token=123")
+        == "Greenhouse example"
+    )
+    assert not sources.board("https://boards.greenhouse.io/embed/job_app?for=../bad&token=123")
+    with Session.begin() as db:
+        assert queue.config_for(db)["directory"]["cloudflare"] == ["Greenhouse cloudflare"]
+        queue.control(db, "discover")
+        assert "cloudflare" not in queue.config_for(db)["directory"]
+
+
+def test_missing_posting_does_not_retire_another_copy():
+    from datetime import date
+
+    with Session.begin() as db:
+        for n in range(2):
+            row = seed(db, "Example")
+            row.body = dict(
+                row.body,
+                posted=date.today().isoformat(),
+                description="Req ID: A999. " + SHORT,
+                url=f"https://www.adzuna.com/details/{1234 + n}",
+            )
+
+    def read(host, path, *args):
+        if path == "/robots.txt":
+            return "User-agent: *\nAllow: /"
+        httpx.Response(
+            404, request=httpx.Request("GET", "https://www.adzuna.com" + path)
+        ).raise_for_status()
+
+    queue.batch(SimpleNamespace(read=read), Event())
+    with Session() as db:
+        assert queue.summary(db)["counts"] == {"missing": 1, "waiting": 1}

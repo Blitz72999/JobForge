@@ -201,3 +201,9 @@ Job Management now shows reasons, paginated job details and source performance. 
 ## Enrichment detail layout in 1.25.1
 
 Document comparison styling now applies only to the editor. Enrichment rows use the dashboard theme and follow the height of their contents. Three browser tests passed for the enrichment dashboard at desktop and phone widths, document history and skill review. Native Windows rendering remains unverified.
+
+## Employer-first enrichment in 1.26.0
+
+The worker now compares stored jobs on startup, prioritizes available employer routes, groups verified duplicates and reports host health. Five candidate Workday indexes and 16 candidate boards expand discovery.
+
+49 fixture tests covered matching, duplicate protection, routing, cooldowns and local comparisons. Three browser tests covered source health, local enrichment and recommendations. Live route availability, native Windows startup and actual completion rates on personal data remain unverified.

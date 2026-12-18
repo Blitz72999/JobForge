@@ -430,6 +430,41 @@ function EmployerChecks({ run, jobs }: { run: Run; jobs: Job[] }) {
           onClose={() => inspect(undefined)}
         />
       )}
+      {/* Deadlines reflect the server's clock at the last poll. A site
+          without a cooldown may still lack a usable posting. */}
+      <details>
+        <summary>Source health</summary>
+        <p className="hint">
+          JobForge compares saved listings first, then checks employer sites and
+          boards before Adzuna public pages. A cooldown pauses only that site.
+          Times update while this panel is open.
+        </p>
+        <div className="sourceHealth">
+          {(data.health || []).map((site: Data) => (
+            <div key={site.host}>
+              <strong>{site.host}</strong>
+              <span className={site.remaining ? "cooling" : ""}>
+                {site.remaining
+                  ? (site.reason || "Cooldown") +
+                    " · " +
+                    Math.ceil(site.remaining / 60) +
+                    " min left"
+                  : site.host === "Local cross-provider matching"
+                    ? data.switches.local
+                      ? "Automatic comparison on"
+                      : "Automatic comparison off"
+                    : "No active cooldown"}
+              </span>
+              <span>
+                Last enrichment ·{" "}
+                {site.success
+                  ? new Date(site.success * 1000).toLocaleString()
+                  : "None recorded"}
+              </span>
+            </div>
+          ))}
+        </div>
+      </details>
       <details>
         <summary>Source performance</summary>
         <p className="hint">
@@ -470,7 +505,7 @@ function EmployerChecks({ run, jobs }: { run: Run; jobs: Job[] }) {
       <fieldset className="enrichmentSources">
         <legend>Automatic sources</legend>
         {Object.entries({
-          local: "Compare saved listings after private searches",
+          local: "Compare saved listings at startup and after private searches",
           boards_enabled: "Check official employer feeds",
           public: "Read permitted public posting pages",
           discover: "Discover and reuse verified employer feeds",

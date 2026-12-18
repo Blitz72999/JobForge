@@ -19,6 +19,8 @@ def record(db, sources, winner="", checks=1, successes=1):
     # official board match count as two methods, with one successful source.
     if not sources or not checks:
         return
+    if winner == LOCAL and successes:
+        health(db, LOCAL, success=time.time())
     row = rows(db, KEY, 1).first()
     totals = dict(row.body) if row else {}
     for source in set(sources):
@@ -33,6 +35,18 @@ def record(db, sources, winner="", checks=1, successes=1):
         row.body = totals
     else:
         add(db, KEY, totals)
+
+
+def health(db, host, **changes):
+    # Keep one small, bounded health record keyed by fixed origins. No job
+    # IDs, query strings or provider credentials are needed for the display.
+    row = rows(db, "description_health", 1).first()
+    data = dict(row.body) if row else {}
+    data[host] = {**data.get(host, {}), **changes}
+    if row:
+        row.body = data
+    else:
+        add(db, "description_health", data)
 
 
 def cooldown(response):

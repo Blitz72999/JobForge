@@ -5,6 +5,7 @@ import re
 from collections import defaultdict
 from urllib.parse import urlsplit
 from urllib.robotparser import RobotFileParser
+from xml.etree.ElementTree import ParseError
 
 import httpx
 from sqlalchemy import select as sql_select
@@ -22,6 +23,33 @@ HOSTS = {
     "jobs.ashbyhq.com": "Ashby",
     "jobs.smartrecruiters.com": "SmartRecruiters",
 }
+# Candidate routes are hints only. A board joins regular refreshes only
+# after a confirmed opening, with discovery and the provider enabled.
+CANDIDATES = {
+    "Greenhouse cloudflare": "Cloudflare",
+    "Greenhouse datadog": "Datadog",
+    "Greenhouse gitlab": "GitLab",
+    "Greenhouse elastic": "Elastic",
+    "Greenhouse mongodb": "MongoDB",
+    "Greenhouse canonical": "Canonical",
+    "Greenhouse stripe": "Stripe",
+    "Greenhouse discord": "Discord",
+    "Greenhouse dropbox": "Dropbox",
+    "Greenhouse spacex": "SpaceX",
+    "Lever plaid": "Plaid",
+    "Lever zoox": "Zoox",
+    "Ashby openai": "OpenAI",
+    "Ashby ramp": "Ramp",
+    "SmartRecruiters Visa": "Visa",
+    "SmartRecruiters PaloAltoNetworks": "Palo Alto Networks",
+}
+API_HOSTS = {
+    "Greenhouse": "boards-api.greenhouse.io",
+    "Lever": "api.lever.co",
+    "Ashby": "api.ashbyhq.com",
+    "SmartRecruiters": "api.smartrecruiters.com",
+}
+PUBLIC_HOST = "www.adzuna.com"
 DIRECTORY = "verified_employer_boards"
 
 
@@ -32,7 +60,19 @@ def board(url):
         link = urlsplit(url)
     except ValueError:
         return ""
-    provider = HOSTS.get(link.netloc)
+    provider = HOSTS.get(link.netloc.lower())
+    # Greenhouse also embeds its job board using a tenant and numeric job ID.
+    # Only extract validated identifiers. Never forward the original query.
+    if provider == "Greenhouse" and link.scheme == "https" and link.path == "/embed/job_app":
+        from urllib.parse import parse_qs
+
+        params = parse_qs(link.query)
+        slug = params.get("for", [""])[0]
+        if re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", slug) and re.fullmatch(
+            r"[0-9]+", params.get("token", [""])[0]
+        ):
+            return "Greenhouse " + slug
+        return ""
     match = re.fullmatch(r"/([a-zA-Z0-9_-]{1,80})/(?:jobs/)?[a-zA-Z0-9_-]+(?:/apply)?/?", link.path)
     if link.scheme != "https" or not provider or not match:
         return ""
@@ -59,9 +99,10 @@ def directory(db, config):
         lines = set(config["boards"].splitlines())
         if config["discover"]:
             lines.update(latest(db, DIRECTORY).values())
+            lines.update(CANDIDATES)
         for line in lines:
             if re.fullmatch(r"(?:Greenhouse|Lever|Ashby|SmartRecruiters) [\w-]{1,80}", line):
-                known[key(BOARD_NAMES.get(line, line.split()[1]))].add(line)
+                known[key(BOARD_NAMES.get(line, CANDIDATES.get(line, line.split()[1])))].add(line)
         if config["discover"]:
             # Dashboard polling should not deserialize every draft and
             # resume to identify the few supported ATS application links.
@@ -168,46 +209,92 @@ def inventory(pages, line, ad):
     return candidates
 
 
-def lookup(pages, ad, config, trace):
-    # Record the method before each lookup so even a failed request has a
-    # source. The caller discards this trace if the job changes mid-check.
+def routes(ad, config):
+    # Each route has a fixed origin, a display name and an optional board ID.
+    # Prefer independent employer data before the aggregator fallback.
     company = enrichment.role(ad)[0]
-    # After a conclusive miss, try only newly discovered boards. Do not
-    # revisit a blocked or removed page when the directory grows.
-    skip = set(ad.get("employerCheck", {}).get("retiredBoards", []))
-    use_pages = config["public"] and not ad.get("employerCheck", {}).get("retiredPage")
-    if use_pages and company in SITES:
-        trace.append(stats.EMPLOYER)
-        donor, reason, options = pages.lookup(ad)
-        if donor or options or not config["directory"].get(company):
-            return donor, reason, options
-    lines = [line for line in config["directory"].get(company, []) if line not in skip]
+    info = ad.get("employerCheck", {})
+    public = config["public"] and not info.get("retiredPage")
+    new_site = config["public"] and company in SITES and info.get("source") == stats.PUBLIC
+    if (public and company in SITES) or new_site:
+        yield SITES[company][0], stats.EMPLOYER, ""
+    for line in config["directory"].get(company, []):
+        if line not in info.get("retiredBoards", []):
+            name = line.split()[0]
+            yield API_HOSTS[name], name, line
+    if public and details(ad):
+        yield PUBLIC_HOST, stats.PUBLIC, ""
+
+
+def lookup(pages, ad, config, trace):
+    # Isolate failures by origin. A paused board must not block another
+    # provider. Preserve temporary errors if no independent source succeeds.
     options = []
-    for line in lines:
-        trace.append(line.split()[0])
-        options.extend(inventory(pages, line, ad))
-    if not options and use_pages and (path := details(ad)):
-        trace.append(stats.PUBLIC)
-        item, line = structured(pages, ad, path)
-        if (
-            config["boards_enabled"]
-            and config["discover"]
-            and line
-            and line not in lines
-            and line.split()[0] not in config["pausedFeeds"]
-        ):
-            trace.append(line.split()[0])
-            options.extend(inventory(pages, line, ad))
-        if item and not options:
-            options.append(item)
+    failures = []
+    reason = ""
+    lines = config["directory"].get(enrichment.role(ad)[0], [])
+
+    def complete(item):
+        return max(180, len(ad["description"]) + 80) <= len(
+            item["description"]
+        ) < 48000 and not item["description"].rstrip().endswith(("...", "…", "…]", "...]"))
+
+    for host, method, line in routes(ad, config):
+        # An equally short board excerpt should not suppress the fallback.
+        if method == stats.PUBLIC and any(complete(item) for item in options):
+            break
+        trace.append(method)
+        try:
+            if method == stats.EMPLOYER:
+                donor, reason, alternatives = pages.lookup(ad)
+                if donor:
+                    return donor, reason, alternatives
+                options.extend(alternatives)
+            elif line:
+                options.extend(inventory(pages, line, ad))
+            else:
+                item, discovered = structured(pages, ad, details(ad))
+                if item:
+                    options.append(item)
+                if (
+                    config["boards_enabled"]
+                    and config["discover"]
+                    and discovered
+                    and discovered not in lines
+                    and discovered.split()[0] not in config["pausedFeeds"]
+                ):
+                    trace.append(discovered.split()[0])
+                    found = inventory(pages, discovered, ad)
+                    if any(complete(option) for option in found):
+                        options = found
+        except (
+            httpx.HTTPError,
+            ValueError,
+            ParseError,
+            KeyError,
+            TypeError,
+            AttributeError,
+            RecursionError,
+            IndexError,
+        ) as exc:
+            # A cooldown prevents a lookup entirely. Keep it out of checked
+            # totals, but retain the source if the whole job has to wait.
+            name = trace[-1]
+            if isinstance(exc, stats.CoolingDown):
+                trace.pop()
+            failures.append((name, exc))
+    if not any(complete(item) for item in options):
+        if failures:
+            priority = {"retry": 0, "deferred": 1, "restricted": 2, "missing": 3}
+            name, error = min(failures, key=lambda pair: priority.get(stats.failure(pair[1])[0], 4))
+            if isinstance(error, stats.CoolingDown):
+                trace.append(name)
+            raise error
+        if reason:
+            return None, reason, []
     # Provider IDs are independent. Require text or an explicit reference,
     # and use the normal ambiguity checks before saving any new feed.
-    usable = [
-        item
-        for item in options
-        if max(180, len(ad["description"]) + 80) <= len(item["description"]) < 48000
-        and not item["description"].endswith(("...", "…"))
-    ]
+    usable = [item for item in options if complete(item)]
     if not usable:
         reason = (
             "No longer description available"

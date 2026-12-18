@@ -344,3 +344,20 @@ def test_title_location_variants_and_review():
         assert review_groups(db)[0]["options"][0]["url"] == donor["url"]
         assert enrichment.enrich(db, [donor])["updated"] == 1
         assert row.body["description"] == LONG
+
+
+def test_startup_reuses_saved_jsearch_without_credits():
+    from server import description_queue as queue
+
+    with Session.begin() as db:
+        seed(db, posting(title="IT Tech Support"), posting("JSearch", title="IT Technical Support"))
+        queue.control(db, "local")
+    assert queue.startup_compare()
+    with Session.begin() as db:
+        assert not next(queue.jobs(db)).body.get("fullDescription")
+        queue.control(db, "local")
+    assert queue.startup_compare()
+    with Session() as db:
+        assert next(queue.jobs(db)).body["description"] == LONG
+        assert not list(rows(db, "usage_JSearch"))
+        assert queue.summary(db)["checked"] == 0

@@ -2041,3 +2041,12 @@ input.jobCheck { width:17px;height:17px;flex:0 0 17px;cursor:pointer;accent-colo
 /* Make the count as well as the status name open its detail list. */
 .employerChecks dl div:has(dt button) { position:relative }
 .employerChecks dt button::after { content:""; position:absolute; inset:0; cursor:pointer }
+
+/* Source health shares the dashboard palette and wraps long hostnames. */
+.sourceHealth { container-type: inline-size; font-size: 13px; color: var(--sub); }
+.sourceHealth > div { display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.sourceHealth strong { color: var(--text); }
+.sourceHealth .cooling { color: #f6bd73; }
+@container (max-width: 680px) {
+  .sourceHealth > div { grid-template-columns: 1fr; gap: 5px; }
+}

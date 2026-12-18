@@ -36,6 +36,9 @@ def role(j):
         (r"\binformation technology\b", "it"),
         (r"\bhelp[ -]desk\b", "helpdesk"),
         (r"\bsysadmin\b", "systems administrator"),
+        (r"\btech(?:nical)? support\b", "technical support"),
+        (r"\binfo(?:rmation)?[ -]?sec(?:urity)?\b", "information security"),
+        (r"\bsite reliability engineer\b", "sre"),
     ):
         title = re.sub(pattern, replacement, title)
     title = re.sub(r"\b(?:remote|hybrid|on[ -]?site)\W*$", "", title)
@@ -68,6 +71,16 @@ def reference(j):
         if any(c.isdigit() for c in value):
             return key(value)
     return ""
+
+
+def copy_key(job):
+    # Only group identical excerpts for one dated, local opening with a
+    # shared employer reference. Adzuna feed IDs alone cannot prove this.
+    city, state = place(job)
+    ref = reference(job)
+    if ref and city and state and job.get("posted") and key(job.get("country") or "US") in US:
+        return (role(job), city, state, ref, job["posted"], job["description"])
+    return None
 
 
 def overlap(short, long):
@@ -167,7 +180,17 @@ def choose(ad, candidates, peers):
     donor = next(iter(matches[rank].values()))
     # The reverse match must also be unique. One board result can otherwise
     # silently overwrite several different openings advertised under one title.
-    competitors = any(other is not ad and confidence(other, donor) >= rank for other in peers)
+    copies = (
+        copy_key(ad)
+        if rank == 4 and reference(ad) in (reference(donor), key(donor.get("requisition", "")))
+        else None
+    )
+    competitors = any(
+        other is not ad
+        and (not copies or copy_key(other) != copies)
+        and confidence(other, donor) >= rank
+        for other in peers
+    )
     if len(matches[rank]) > 1 or (rank == 2 and 1 in matches) or competitors:
         return (
             None,
@@ -239,6 +262,8 @@ def enrich(db, incoming=(), *, automatic=False):
                     fullDescription=True,
                     manualFields=sorted(corrected(ad)),
                     enrichment=dict(source=donor["source"], excerpt=ad["description"]),
+                    employerCheck={},
+                    localOptions=[],
                 )
                 updated += 1
                 continue
