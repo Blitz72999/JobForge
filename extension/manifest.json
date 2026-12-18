@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "JobForge Assistant",
-  "version": "1.1.1",
+  "version": "1.32.0",
   "description": "Import a posting or review autofill suggestions for this page.",
   "browser_specific_settings": {
     "gecko": {
@@ -10,8 +10,7 @@
   },
   "permissions": [
     "activeTab",
-    "storage",
-    "http://localhost:3000/*"
+    "storage"
   ],
   "browser_action": {
     "default_popup": "popup.html",
@@ -24,5 +23,6 @@
     "default_panel": "sidebar.html",
     "default_title": "JobForge Assistant",
     "open_at_install": false
-  }
+  },
+  "content_security_policy": "script-src 'self'; object-src 'none'; connect-src http://localhost:3000"
 }

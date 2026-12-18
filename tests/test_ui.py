@@ -1516,3 +1516,37 @@ def test_federal_application_instructions(url):
         expect(panel.get_by_text("Required documents", exact=True)).to_be_visible()
         expect(panel.get_by_text("Resume and transcript")).to_be_visible()
         browser.close()
+
+
+def test_firefox_desktop_pairing_controls(url):
+    # The preview server forbids pairing. Simulate only desktop state and
+    # key issuance here. The API tests exercise real key rotation separately.
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=shutil.which("chromium"))
+        page = b.new_page()
+        page.set_default_timeout(5000)
+        key = ""
+
+        def desktop(route):
+            state = route.fetch().json()
+            route.fulfill(json={**state, "preview": False, "paired": bool(key)})
+
+        def pair(route):
+            nonlocal key
+            key = "" if "revoke" in route.request.url else "fixture-token"
+            route.fulfill(json=key)
+
+        page.route("**/api/state", desktop)
+        page.route("**/api/pair*", pair)
+        page.add_init_script("navigator.clipboard.writeText=async t=>{window.copied=t}")
+        page.goto(url)
+        page.locator("header").get_by_role("button", name="Settings").click()
+        page.locator("aside").get_by_text("Browser Extension", exact=True).click()
+        page.get_by_text("Generate pairing key", exact=True).click()
+        expect(page.get_by_label("Firefox pairing key")).to_have_attribute("type", "password")
+        page.get_by_text("Copy pairing key", exact=True).click()
+        page.wait_for_function("window.copied==='fixture-token'")
+        page.get_by_text("Revoke", exact=True).click()
+        expect(page.get_by_label("Firefox pairing key")).to_have_count(0)
+        expect(page.get_by_text("Generate pairing key", exact=True)).to_be_visible()
+        b.close()

@@ -72,6 +72,10 @@
     '[itemprop="description"],main',
   ];
   const read = (q) => document.querySelector(q)?.innerText?.trim() || "";
+  // A Workday posting or a job board can be embedded on a company domain.
+  // Use specific visible posting nodes before falling back to a generic main.
+  const embeddedDescription =
+    '[data-automation-id="jobPostingDescription"],#jobDescriptionText,.job__description,.jobs-description,.iCIMS_JobContent,.job-sections,[data-testid="job-description"]';
   const tidy = (s) =>
     s
       .replace(/[_*:-]+/g, " ")
@@ -114,16 +118,23 @@
     const group =
       x.closest(wrapper) ||
       x.closest(
+        '[data-automation-id^="formField-"],.application-question,.iCIMS_Field',
+      ) ||
+      x.closest(
         "fieldset,[role=group],[role=radiogroup],.application-question,.field,.jobs-easy-apply-form-section__grouping",
       );
     const labelNode = x.labels?.[0]?.cloneNode(true);
     labelNode
       ?.querySelectorAll("input,textarea,select")
       .forEach((n) => n.remove());
-    const captionText = group?.querySelector(caption)?.innerText?.trim();
+    const captionText = (
+      group?.querySelector('[data-automation-id="formFieldLabel"]') ||
+      group?.querySelector(caption)
+    )?.innerText?.trim();
+    const root = x.getRootNode();
     const aria = (x.getAttribute("aria-labelledby") || "")
       .split(/\s+/)
-      .map((id) => document.getElementById(id)?.textContent)
+      .map((id) => root.getElementById(id)?.textContent)
       .join(" ")
       .trim();
     const label = (
@@ -211,13 +222,13 @@
       ? x.checked ||
         (x.type === "radio" &&
           x.name &&
-          Array.from(document.getElementsByName(x.name)).some(
+          Array.from(x.ownerDocument.getElementsByName(x.name)).some(
             (n) => n.checked && n.form === x.form,
           ))
       : value.trim().length > 0;
     const help = (x.getAttribute("aria-describedby") || "")
       .split(/\s+/)
-      .map((id) => document.getElementById(id)?.innerText)
+      .map((id) => root.getElementById(id)?.innerText)
       .join(" ");
     function cap(unit, explicit) {
       const nums = [
@@ -254,12 +265,32 @@
   let fields = [],
     snapshot = [],
     scanId;
+  // Scan only accessible, visible documents. Third-party frames need
+  // their own tab and user grant. Never request broad iframe permissions.
+  function controls(root, nodes) {
+    for (const x of root.querySelectorAll("*")) {
+      if (
+        x.matches(
+          "input,textarea,select,[role=combobox],button[type=button][aria-haspopup=listbox]",
+        )
+      )
+        nodes.push(x);
+      if (x.shadowRoot && visible(x)) controls(x.shadowRoot, nodes);
+      if (x.localName === "iframe" && visible(x)) {
+        try {
+          const doc = x.contentDocument;
+          // srcdoc inherits its parent's origin even though its URL has none.
+          if (doc?.defaultView?.origin === location.origin)
+            controls(doc, nodes);
+        } catch {
+          /* An inaccessible frame stays manual. */
+        }
+      }
+    }
+    return nodes;
+  }
   function inspect() {
-    const nodes = Array.from(
-      document.querySelectorAll(
-        "input,textarea,select,[role=combobox],button[type=button][aria-haspopup=listbox]",
-      ),
-    ).filter(
+    const nodes = controls(document, []).filter(
       (x) =>
         visible(x) &&
         !x.disabled &&
@@ -279,7 +310,7 @@
           x.type === "button" &&
           !x.matches("[role=combobox],[aria-haspopup=listbox]")
         ) &&
-        !x.matches("[role=combobox]:has(input)"),
+        !(x.matches("[role=combobox]") && x.querySelector("input")),
     );
     const sections = { roles: [], schools: [] };
     return { nodes, items: nodes.map((x, i) => describe(x, i, sections)) };
@@ -338,9 +369,11 @@
       }
       await new Promise((resolve) => setTimeout(resolve, 80));
       const list =
-        document.getElementById(
-          x.getAttribute("aria-controls") || x.getAttribute("aria-owns"),
-        ) ||
+        x
+          .getRootNode()
+          .getElementById(
+            x.getAttribute("aria-controls") || x.getAttribute("aria-owns"),
+          ) ||
         x
           .closest(
             ".field,[data-automation-id^=formField],.application-question",
@@ -456,6 +489,8 @@
               .find((x) => [x?.["@type"]].flat().includes("JobPosting")) || job;
         } catch {}
       }
+      // Only send ordinary string metadata through the strict desktop API.
+      // Structured postings sometimes expose names and dates as objects.
       const addr = [job.jobLocation].flat()[0]?.address;
       const text = document.createElement("template");
       text.innerHTML = String(job.description || "").replace(
@@ -470,6 +505,7 @@
           : "";
       const details = (
         text.content.textContent ||
+        read(embeddedDescription) ||
         read(description) ||
         read("main") ||
         read("article, [role=main], .job-description, #job-description") ||
@@ -504,7 +540,10 @@
         source,
         url: location.href,
         title:
-          job.title ||
+          (typeof job.title === "string" ? job.title : "") ||
+          read(
+            '[data-automation-id="jobPostingHeader"],.job-details-jobs-unified-top-card__job-title,.jobsearch-JobInfoHeader-title',
+          ) ||
           read(title) ||
           read("h1") ||
           document.querySelector('meta[property="og:title"]')?.content ||
@@ -512,7 +551,12 @@
         salary: pay,
         mode: job.jobLocationType === "TELECOMMUTE" ? "Remote" : "",
         company:
-          job.hiringOrganization?.name ||
+          (typeof job.hiringOrganization === "string"
+            ? job.hiringOrganization
+            : job.hiringOrganization?.name) ||
+          read(
+            '[data-automation-id="companyName"],[data-testid="inlineHeader-companyName"],.job-details-jobs-unified-top-card__company-name,.company-name',
+          ) ||
           read(company) ||
           document.querySelector(
             '[itemprop="hiringOrganization"] [itemprop="name"],meta[property="og:site_name"]',
@@ -533,8 +577,11 @@
         location:
           [addr?.addressLocality, addr?.addressRegion]
             .filter(Boolean)
-            .join(", ") || read(".location, .posting-categories .location"),
-        posted: job.datePosted || "",
+            .join(", ") ||
+          read(
+            '[data-automation-id="locations"],#jobLocationText,.location,.posting-categories .location,.job-details-jobs-unified-top-card__tertiary-description-container',
+          ),
+        posted: String(job.datePosted || "").slice(0, 10),
         deadline: String(job.validThrough || "").slice(0, 10),
         requisition: job.identifier?.value?.toString() || "",
       });

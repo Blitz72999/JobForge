@@ -172,8 +172,16 @@ def main():
         "server/JobForge.cs": ["server/launch.py"],
         "web/index.html": ["web/src/main.tsx"],
         "extension/manifest.json": ["extension/popup.html", "extension/sidebar.html"],
-        "extension/popup.html": ["extension/mapping.js", "extension/popup.js"],
-        "extension/sidebar.html": ["extension/mapping.js", "extension/sidebar.js"],
+        "extension/popup.html": [
+            "extension/bridge.js",
+            "extension/mapping.js",
+            "extension/popup.js",
+        ],
+        "extension/sidebar.html": [
+            "extension/bridge.js",
+            "extension/mapping.js",
+            "extension/sidebar.js",
+        ],
         "extension/popup.js": ["extension/content.js"],
         "extension/sidebar.js": ["extension/content.js"],
     }

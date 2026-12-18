@@ -67,17 +67,34 @@ function suggest(f, p) {
     return exact && [f.value, f.label].some((x) => norm(x) === norm(exact))
       ? exact
       : "";
+  // Prefer component fields over a single location or links string.
+  // A city/state profile does not supply a street address. Only propose
+  // unambiguous URL types and let the user verify name components.
+  const names = (fields.name || "").trim().split(/\s+/);
+  const location = (fields.location || "").trim();
+  const parts = location.match(
+    /^([^,]+),\s*([a-z]{2})(?:\s+(\d{5}(?:-\d{4})?))?$/i,
+  );
+  const links = (fields.links || "").split(/[\s,|]+/).filter(Boolean);
+  const link = (site) => links.find((v) => site.test(v)) || "";
   const map = [
-    [/first ?name|given name/, fields.name.split(" ")[0]],
-    [
-      /last ?name|family name|surname/,
-      fields.name.split(" ").slice(1).join(" "),
-    ],
+    [/first ?name|given name/, names[0]],
+    [/last ?name|family name|surname/, names.length > 1 ? names.at(-1) : ""],
+    [/middle ?name|additional name/, names.slice(1, -1).join(" ")],
     [/full ?name|^name\b/, fields.name],
     [/e ?mail/, fields.email],
-    [/phone|mobile/, fields.phone],
-    [/street|address|location/, fields.location],
-    [/website|portfolio|linkedin|github/, fields.links],
+    [
+      /phone (?:device|type|country|extension)|country (?:phone|code)|address line|street|address [12]/,
+      "",
+    ],
+    [/phone|mobile|\btel\b/, fields.phone],
+    [/postal|zip/, parts?.[3]],
+    [/\bcity\b|address level2/, parts?.[1]],
+    [/\bstate\b|address level1/, parts?.[2]],
+    [/address|location/, fields.location],
+    [/linkedin|linked in/, link(/^(?:https?:\/\/)?(?:www\.)?linkedin\.com\//i)],
+    [/github|git hub/, link(/^(?:https?:\/\/)?(?:www\.)?github\.com\//i)],
+    [/website|portfolio/, links.length === 1 ? links[0] : ""],
     [/employment history|work experience/, fields.experience],
     [/education/, fields.education],
     [/certifications/, fields.certifications],

@@ -44,6 +44,7 @@
         margin: 8px 0;
       }
       button,
+      input[type="search"],
       select,
       textarea {
         border: 1px solid #384960;
@@ -70,6 +71,7 @@
         font-weight: 650;
         width: 100%;
       }
+      input[type="search"],
       select,
       textarea {
         display: block;
@@ -124,6 +126,12 @@
       </details>
       <button id="connect">Connect to local JobForge</button>
       <label
+        >Find a saved job<input
+          id="filter"
+          type="search"
+          placeholder="Job title, employer or job number"
+      /></label>
+      <label
         >Saved application<select id="job">
           <option value="">Choose a job</option>
         </select></label
@@ -138,6 +146,7 @@
         employer site yourself.</small
       >
     </main>
+    <script src="bridge.js"></script>
     <script src="mapping.js"></script>
     <script src="sidebar.js"></script>
   </body>

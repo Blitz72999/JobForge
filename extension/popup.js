@@ -5,27 +5,30 @@ const statusMsg = (t) => ($("status").textContent = t);
 let tab;
 const send = (type, entries) =>
   browser.tabs.sendMessage(tab.id, { type, entries });
-// Send extension requests to the local server with the stored pairing credentials.
-async function api(path, data) {
-  const { token } = await browser.storage.local.get("token");
-  if (!token) throw Error("Pair with JobForge first.");
-  const res = await fetch("http://localhost:3000/api/ext/" + path, {
-    method: data ? "POST" : "GET",
-    headers: {
-      Authorization: "Bearer " + token,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(data),
-  });
-  if (!res.ok)
-    throw Error(
-      res.status === 409
-        ? "Already imported."
-        : res.status === 403
-          ? "Check your key and Advanced assisted setting."
-          : "Review the page and try again.",
-    );
-  return res.json();
+// Validate before replacing the previous key. A successful import-only
+// pairing is distinct from permission to read the profile and autofill.
+async function checkConnection(candidate) {
+  if ($("test").disabled) return;
+  $("save").disabled = $("test").disabled = true;
+  $("connection").textContent = "Checking local JobForge…";
+  try {
+    const info = await api("status", undefined, false, candidate);
+    if (!info?.paired)
+      throw Error("Update the JobForge desktop app to verify this key.");
+    if (candidate) await browser.storage.local.set({ token: candidate });
+    $("key").value = "";
+    $("connection").textContent = !info.autofill
+      ? "Paired · Imports ready. For autofill choose Advanced assisted in Settings and save."
+      : !info.verified
+        ? "Paired · Verify your master resume for autofill."
+        : "Paired · Import and autofill ready";
+    $("pair").open = false;
+  } catch (error) {
+    $("connection").textContent = error.message;
+    $("pair").open = true;
+  } finally {
+    $("save").disabled = $("test").disabled = false;
+  }
 }
 const wrap = (fn) => async () => {
   try {
@@ -35,23 +38,31 @@ const wrap = (fn) => async () => {
   }
 };
 wrap(async () => {
-  [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-  $("pair").open = !(await browser.storage.local.get("token")).token;
+  const { token } = await browser.storage.local.get("token");
+  $("pair").open = !token;
+  if (token) checkConnection();
+  else
+    $("connection").textContent =
+      "Paste the key from JobForge → Browser Extension.";
   try {
+    [tab] = await browser.tabs.query({ active: true, currentWindow: true });
     await browser.tabs.executeScript(tab.id, { file: "content.js" });
   } catch {
     statusMsg("Page access unavailable. Use Review or paste posting.");
     return;
   }
   $("platform").textContent = await send("source");
-  $("pair").open = !(await browser.storage.local.get("token")).token;
 })();
 $("save").onclick = wrap(async () => {
-  await browser.storage.local.set({ token: $("key").value.trim() });
-  $("key").value = "";
-  $("pair").open = false;
-  statusMsg("Key saved locally.");
+  const candidate = $("key").value.trim();
+  if (!candidate) throw Error("Paste your pairing key first.");
+  statusMsg("");
+  await checkConnection(candidate);
 });
+$("test").onclick = wrap(() => checkConnection());
+$("key").onkeydown = (e) => {
+  if (e.key === "Enter") $("save").click();
+};
 function button(text, action) {
   const b = document.createElement("button");
   b.textContent = text;
@@ -61,6 +72,8 @@ function button(text, action) {
 // Ask the active tab for posting details and prepare them for user review.
 async function capture() {
   try {
+    if (!tab)
+      [tab] = await browser.tabs.query({ active: true, currentWindow: true });
     return await send("posting");
   } catch {
     return {
@@ -102,6 +115,8 @@ function review(j) {
     const input = document.createElement("input");
     input.type = "text";
     input.placeholder = field;
+    input.maxLength =
+      field === "title" ? 250 : field === "company" ? 200 : 50000;
     input.value = j[field] || "";
     input.setAttribute("aria-label", field);
     input.oninput = () => (j[field] = input.value);

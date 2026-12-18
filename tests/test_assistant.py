@@ -135,10 +135,14 @@ def test_sidebar(browser):
             if(url.endsWith('/review'))window.batch=JSON.parse(opt.body);
         }})
     }""")
+    panel.add_script_tag(path="extension/bridge.js")
     panel.add_script_tag(path="extension/mapping.js")
     panel.add_script_tag(path="extension/sidebar.js")
     panel.get_by_text("Application detected", exact=False).wait_for()
     panel.locator("#connect").click()
+    panel.locator("#filter").fill("no match")
+    expect(panel.locator("#job")).to_contain_text("No matching jobs")
+    panel.locator("#filter").fill("example support")
     panel.locator("#job").select_option("3")
     panel.locator("#scan").click()
     panel.get_by_text("3 required fields empty", exact=False).wait_for()
@@ -159,4 +163,69 @@ def test_sidebar(browser):
     panel.locator("#scan").click()
     panel.get_by_text("2 distinct steps", exact=False).wait_for()
     panel.close()
+    page.close()
+
+
+def test_pair_on_restricted_page_and_keep_working_key(browser):
+    # A restricted tab cannot run content.js, but the popup must still be
+    # able to validate a key and explain an import-only connection.
+    page = browser.new_page()
+    page.set_default_timeout(4500)
+    page.set_content(Path("extension/popup.html").read_text().split("<script")[0])
+    page.evaluate("""()=>{
+        window.saved={};
+        window.browser={tabs:{query:async()=>[{id:2}],executeScript:async()=>{throw Error()}},
+          storage:{local:{get:async()=>window.saved,set:async v=>Object.assign(window.saved,v)}}};
+        window.fetch=async(url,opts)=>{
+          if(url!=="http://localhost:3000/api/ext/status"||opts.method!=="GET"||
+             opts.redirect!=="error"||opts.credentials!=="omit") throw Error();
+          return {ok:opts.headers.Authorization==='Bearer fixture',status:403,
+            json:async()=>({paired:true,autofill:false,verified:false})}
+        }
+    }""")
+    page.add_script_tag(path="extension/bridge.js")
+    page.add_script_tag(path="extension/popup.js")
+    expect(page.locator("#status")).to_contain_text("Page access unavailable")
+    page.locator("#key").fill(" fixture ")
+    page.locator("#save").click()
+    expect(page.locator("#connection")).to_contain_text("Imports ready")
+    expect(page.locator("#key")).to_have_value("")
+    page.locator("#pair summary").click()
+    page.locator("#key").fill("bad")
+    page.locator("#save").click()
+    expect(page.locator("#connection")).to_contain_text("key rejected")
+    assert page.evaluate("saved.token") == "fixture"
+    page.locator("#test").click()
+    expect(page.locator("#connection")).to_contain_text("Imports ready")
+    page.close()
+
+
+def test_contact_parts_and_embedded_fields(browser):
+    page = fixture(
+        browser,
+        "example",
+        """
+        <label>Middle name<input></label><label>Surname<input></label>
+        <label>City<input></label><label>State<input></label><label>Zip<input></label>
+        <label>Address line 1<input></label>
+        <div id="contact"></div><iframe srcdoc="<label>GitHub<input></label>"></iframe>""",
+    )
+    page.evaluate("""document.querySelector('#contact').attachShadow({mode:'open'}).innerHTML =
+        '<label>LinkedIn<input></label>'""")
+    values = page.evaluate("""async()=>{
+        const fields={name:'Test Middle Person',location:'Example, NY 12345',
+          links:'linkedin.com/in/test | github.com/test'};
+        return Object.fromEntries((await call({type:'scan'})).map(f=>
+            [f.label,suggest(f,{fields, answers:[]})]))
+    }""")
+    assert values == {
+        "Middle name": "Middle",
+        "Surname": "Person",
+        "City": "Example",
+        "State": "NY",
+        "Zip": "12345",
+        "Address line 1": "",
+        "LinkedIn": "linkedin.com/in/test",
+        "GitHub": "github.com/test",
+    }
     page.close()

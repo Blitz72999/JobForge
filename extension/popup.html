@@ -1,6 +1,6 @@
-<!doctype html><meta charset="utf-8" /><style>
-/* Toolbar interface. The buttons and output regions below are connected to the active tab by */
-/* popup.js. */
+<!doctype html>
+<!-- Toolbar controls for popup.js to verify the desktop connection and import the active posting. -->
+<meta charset="utf-8" /><style>
   body {
     width: 335px;
     padding: 12px;
@@ -19,13 +19,26 @@
     margin: 4px 0;
   }
   button {
-    background: #6554da;
+    background: #36d9bb;
+    color: #07151b;
+    font-weight: 600;
     cursor: pointer;
   }
   label {
     display: block;
     margin-bottom: 8px;
     overflow-wrap: anywhere;
+  }
+  #connection {
+    color: #58e0c5;
+    line-height: 1.45;
+  }
+  #test {
+    background: #252b3b;
+    color: #eef2ff;
+  }
+  #status {
+    color: #ffd18b;
   }
   small {
     color: #bbc4d4;
@@ -38,13 +51,18 @@
     margin: 0;
   }
 </style>
-<h2>JobForge</h2>
+<h2>JobForge <small>v1.32.0</small></h2>
+<p id="connection" role="status"></p>
 <p id="platform"></p>
+<button id="test">Test saved connection</button>
 <details id="pair">
   <summary>Local pairing key</summary>
-  <input type="password" id="key" placeholder="Paste key" /><button id="save">
-    Pair
-  </button>
+  <input
+    type="password"
+    id="key"
+    placeholder="Paste key"
+    autocomplete="off"
+  /><button id="save">Pair</button>
 </details>
 <p>
   <button id="quick">Import to JobForge</button>
@@ -59,5 +77,6 @@
 >
 <p id="status" role="status"></p>
 <div id="list"></div>
+<script src="bridge.js"></script>
 <script src="mapping.js"></script>
 <script src="popup.js"></script>

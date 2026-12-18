@@ -88,8 +88,8 @@ On Windows, the screen sends a request to Python on your computer. Python reads 
 ## Review answers and use Firefox
 
 1. [web/src/Editors.tsx](web/src/Editors.tsx) `Answers` sends questions to POST /api/screen. [server/main.py](server/main.py) `screen` uses [server/screening.py](server/screening.py) `draft`. The review route handles user decisions.
-2. [extension/manifest.json](extension/manifest.json) registers the popup and sidebar. [server/main.py](server/main.py) `pair` connects the assistant to the desktop. The assistant uses authenticated /api/ext/ routes.
-3. [extension/popup.js](extension/popup.js) `capture` asks [extension/content.js](extension/content.js) `pageInfo` for the posting. [extension/sidebar.js](extension/sidebar.js) `watch` tracks changes during multi-step forms.
+2. [extension/manifest.json](extension/manifest.json) registers the popup and sidebar. [server/main.py](server/main.py) `pair` connects the assistant to the desktop. The popup calls `checkConnection` with the saved or pasted key. [extension/bridge.js](extension/bridge.js) `api` talks to localhost on port 3000. Desktop `protect` answers the Firefox preflight on /api/ext/ and checks the key on the actual request. `extension_status` reports pairing, autofill mode and verification without profile contents. Only a successful response lets the popup store a replacement key. The sidebar reuses the same connection.
+3. [extension/popup.js](extension/popup.js) `capture` asks [extension/content.js](extension/content.js) `pageInfo` for the posting. [extension/sidebar.js](extension/sidebar.js) `watch` tracks changes during multi-step forms. `showJobs` filters the saved list locally and changing the filter clears prior field selections.
 4. [extension/content.js](extension/content.js) `scan` identifies controls. [extension/mapping.js](extension/mapping.js) `suggest` proposes profile values. Review them before `apply` fills the approved controls. Sensitive decisions and submission stay with you.
 
 ## Handle closed jobs and protect records

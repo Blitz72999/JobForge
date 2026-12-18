@@ -1,13 +1,21 @@
 # Exercise the extension against fixture pages to check field detection, posting capture and
 # the review step before filling.
+import os
 import shutil
 
 from playwright.sync_api import sync_playwright
 
 
+def launch(p):
+    # Run identical posting and form fixtures in either browser engine.
+    if os.getenv("JF_FIREFOX"):
+        return p.firefox.launch()
+    return p.chromium.launch(executable_path=shutil.which("chromium"))
+
+
 def test_form():
     with sync_playwright() as p:
-        b = p.chromium.launch(executable_path=shutil.which("chromium"))
+        b = launch(p)
         page = b.new_page()
         page.set_content(
             """<form onsubmit="window.sent=true;return false"><label>First name<input></label><label>Disability<input></label><label>I agree<input type=checkbox></label><label>Available<select><option>No</option><option>Yes</option></select></label><button>Submit</button></form>"""
@@ -30,7 +38,7 @@ def test_form():
 
 def test_posting_qualifications():
     with sync_playwright() as p:
-        b = p.chromium.launch(executable_path=shutil.which("chromium"))
+        b = launch(p)
         page = b.new_page()
         page.route(
             "**/*",
@@ -49,7 +57,7 @@ def test_posting_qualifications():
 
 def test_generic_selected_text_and_salary():
     with sync_playwright() as p:
-        b = p.chromium.launch(executable_path=shutil.which("chromium"))
+        b = launch(p)
         page = b.new_page()
         page.set_content("""<article>Unrelated text<p>Required Linux administration and network experience</p></article>
         <script type="application/ld+json">{"@graph":[{"@type":["JobPosting"],"title":"IT Specialist","hiringOrganization":{"name":"Fixture"},"baseSalary":{"currency":"USD","value":{"minValue":80000,"maxValue":95000,"unitText":"YEAR"}}}]}</script>""")
@@ -66,14 +74,17 @@ def test_popup_quick_import_and_fallback():
     from pathlib import Path
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=shutil.which("chromium"))
+        browser = launch(p)
         page = browser.new_page()
         page.set_content(Path("extension/popup.html").read_text().split("<script")[0])
         page.evaluate("""()=>{
           window.browser={tabs:{query:async()=>[{id:1}],executeScript:async()=>{},sendMessage:async(_,msg)=>msg.type==="source"?"Company":window.post,create:async({url})=>window.destination=url},storage:{local:{get:async()=>({token:"fixture"})}}}
-          window.fetch=async(url,options)=>{window.captured=JSON.parse(options.body);return {ok:true,json:async()=>({id:24})}}
+          window.fetch=async(url,options)=>{
+            if(url.endsWith("/status"))return {ok:true,json:async()=>({paired:true,autofill:true,verified:true})};
+            window.captured=JSON.parse(options.body);return {ok:true,json:async()=>({id:24})}}
           window.post={title:"IT Specialist",company:"Example",url:"https://example.org/24",description:"Linux skills"}
         }""")
+        page.add_script_tag(path="extension/bridge.js")
         page.add_script_tag(path="extension/popup.js")
         page.locator("#quick").click()
         page.wait_for_function("window.destination==='http://localhost:3000/#job/24'")

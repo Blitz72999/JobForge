@@ -2950,11 +2950,25 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
   if (page === "Browser Extension")
     return (
       <section className="card pane">
-        <h2>Firefox Assistant</h2>
+        <h2>Firefox Assistant · v{version}</h2>
+        <p className={state.paired ? "mint" : "warn"}>
+          {state.paired
+            ? "Pairing key issued. Use Test saved connection in Firefox to verify it."
+            : "No active pairing key. Generate one below."}
+        </p>
+        <p>
+          Job imports work in all modes.{" "}
+          {state.settings.autonomy !== "Advanced assisted"
+            ? "Reviewed autofill requires Advanced assisted in Settings."
+            : !state.profiles[0]?.verified
+              ? "Verify your master resume to enable autofill."
+              : "Reviewed autofill is enabled."}
+        </p>
         <p>
           Load extension/manifest.json from Firefox’s about:debugging → This
           Firefox → Load Temporary Add-on. Pair the popup with a key below.
-          Temporary add-ons must be reloaded after a Firefox restart.
+          After updating JobForge, click Reload beside the add-on. After
+          restarting Firefox, load the temporary add-on again.
         </p>
         <p>
           Verify Firefox autofill records in Master Resume. Enable Advanced
@@ -2972,7 +2986,12 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
           <div className="toolbar">
             <button
               className="btn primary"
-              onClick={() => run(async () => P(await request("pair", {})))}
+              onClick={() =>
+                run(async () => {
+                  L("");
+                  P(await request("pair", {}));
+                })
+              }
             >
               {state.paired ? "Replace" : "Generate"} pairing key
             </button>
@@ -2989,11 +3008,33 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
           </div>
         )}
         {token && (
-          <input
-            readOnly
-            value={token}
-            onClick={(e) => e.currentTarget.select()}
-          />
+          <div className="toolbar">
+            <input
+              type="password"
+              aria-label="Firefox pairing key"
+              readOnly
+              value={token}
+              onClick={(e) => e.currentTarget.select()}
+            />
+            <button
+              className="btn"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(token);
+                  L(
+                    "Key copied. Paste it into the Firefox toolbar popup and choose Pair.",
+                  );
+                } catch {
+                  L("Select the key and press Ctrl+C to copy it.");
+                }
+              }}
+            >
+              Copy pairing key
+            </button>
+            {status !== "Checking Ollama…" && (
+              <small role="status">{status}</small>
+            )}
+          </div>
         )}
       </section>
     );

@@ -30,32 +30,6 @@ function select(parent, items) {
   for (const [id, text] of items) el.add(new Option(text, id));
   return el;
 }
-// Use the paired workspace for profile data and job actions. Keep page messages on the separate
-// tab channel.
-async function api(path, data, blob = false) {
-  const { token } = await browser.storage.local.get("token");
-  if (!token) throw Error("Pair in the JobForge toolbar popup first.");
-  const result = await fetch("http://localhost:3000/api/ext/" + path, {
-    method: data ? "POST" : "GET",
-    headers: {
-      Authorization: "Bearer " + token,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(data),
-    redirect: "error",
-  });
-  if (!result.ok) {
-    const detail = (await result.json().catch(() => ({}))).detail;
-    throw Error(
-      result.status === 403
-        ? "Check pairing and enable Advanced assisted."
-        : typeof detail === "string"
-          ? detail
-          : "Check JobForge and the selected answers.",
-    );
-  }
-  return blob ? result.blob() : result.json();
-}
 const active = async () =>
   (await browser.tabs.query({ active: true, currentWindow: true }))[0];
 const send = (tab, type, data = {}) =>
@@ -137,20 +111,53 @@ $("forget").onclick = action(async () => {
 $("connect").onclick = action(async () => {
   jobs = await api("jobs");
   clearJob();
-  $("job").replaceChildren(new Option("Choose a job", ""));
-  for (const j of jobs)
+  $("filter").value = "";
+  showJobs();
+  statusMsg(
+    !jobs.length
+      ? "No jobs saved. Import the posting using the toolbar first."
+      : !context
+        ? "Click the toolbar icon on the employer tab to grant page access."
+        : "Select the application that matches this tab.",
+  );
+  $("connect").textContent = "Refresh jobs and documents";
+});
+// Filter the saved applications locally. Changing the search must also
+// discard old field choices so a previous job cannot fill a new form.
+function showJobs() {
+  const words = $("filter").value.toLowerCase().trim().split(/\s+/);
+  const results = jobs.filter((j) =>
+    words.every((word) =>
+      (j.title + " " + j.company + " #" + j.id).toLowerCase().includes(word),
+    ),
+  );
+  $("job").replaceChildren(
+    new Option(
+      results.length
+        ? "Choose a job (" + results.length + ")"
+        : "No matching jobs",
+      "",
+    ),
+  );
+  for (const j of results)
     $("job").add(
       new Option(j.title + " · " + j.company + " (#" + j.id + ")", j.id),
     );
-  statusMsg("Select the application that matches this tab.");
-  $("connect").textContent = "Refresh jobs and documents";
-});
+}
+$("filter").oninput = () => {
+  clearJob();
+  showJobs();
+};
 $("job").onchange = async () => {
   reset();
   $("docs").replaceChildren();
   const j = jobs.find((j) => j.id === +$("job").value);
   if (!j || !context) {
     clearJob();
+    if (j)
+      statusMsg(
+        "Click the toolbar icon on the application tab first, then select this job again.",
+      );
     return;
   }
   bound = context.split("|")[0] + "|" + site;
@@ -331,6 +338,14 @@ async function review() {
     row.append(" " + f.label + " — " + text);
     choices.push({ f, box, get: () => text });
   }
+  if (!choices.length && !questions.length) {
+    statusMsg(
+      fields.length
+        ? "No matching empty fields. Check your verified profile, review required fields above and rescan after the next step."
+        : "No accessible fields found. Open the application form, wait for it to load and review again. Embedded third-party forms may need to be opened in their own tab.",
+    );
+    return;
+  }
   const drafts = [];
   if (questions.length) {
     node(root, "h2", "Screening questions");
@@ -440,6 +455,7 @@ async function review() {
         entries,
         scanId: page.scanId,
       });
+      if (version !== generation) return;
       statusMsg(
         "Filled " +
           result.filled +

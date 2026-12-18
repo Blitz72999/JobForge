@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import secrets
 import zipfile
 from contextlib import asynccontextmanager
@@ -118,13 +119,35 @@ async def protect(req: Request, call_next):
         return Response(status_code=403)
     if int(req.headers.get("content-length", 0)) > 5_100_000:
         return Response(status_code=413)
+    # Firefox issues an unauthenticated OPTIONS request before its
+    # bearer-authenticated fetch. Limit preflight to extension origins and
+    # endpoints. The actual request still needs the paired key, never cookies.
+    cors = {}
+    if ext and origin and not PREVIEW:
+        if not re.fullmatch(
+            r"moz-extension://[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", origin, re.I
+        ):
+            return Response(status_code=403)
+        cors = {"Access-Control-Allow-Origin": origin, "Vary": "Origin"}
+        if req.method == "OPTIONS":
+            if req.headers.get("access-control-request-method") not in ("GET", "POST"):
+                return Response(status_code=403)
+            return Response(
+                status_code=204,
+                headers={
+                    **cors,
+                    "Access-Control-Allow-Methods": "GET, POST",
+                    "Access-Control-Allow-Headers": "Authorization, Content-Type",
+                    "Access-Control-Max-Age": "600",
+                },
+            )
     if req.url.path.startswith("/api/"):
         if ext:
             token = req.headers.get("authorization", "").removeprefix("Bearer ")
             with Session() as db:
                 paired = latest(db, "pair").get("hash", "")
             if PREVIEW or not paired or not secrets.compare_digest(digest(token), paired):
-                return Response(status_code=403)
+                return Response(status_code=403, headers=cors)
         elif (
             req.cookies.get("jf_session") != SESSION
             or req.headers.get("x-jobforge") != "1"
@@ -135,6 +158,7 @@ async def protect(req: Request, call_next):
         ):
             return Response(status_code=403)
     res = await call_next(req)
+    res.headers.update(cors)
     if req.url.path in ("/", "/index.html"):
         res.set_cookie("jf_session", SESSION, httponly=True, samesite="strict")
     res.headers.update(
@@ -472,6 +496,17 @@ def search(
         location=location,
         nationwide=nationwide,
         restart=restart,
+    )
+
+
+# The popup can verify a new key without importing a job, disclosing
+# profile fields, or requiring Advanced assisted for an import-only user.
+@app.get("/api/ext/status")
+def extension_status(db=DB):
+    return dict(
+        paired=True,
+        autofill=settings(db)["autonomy"] == "Advanced assisted",
+        verified=bool(latest(db, "profile").get("verified")),
     )
 
 

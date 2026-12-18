@@ -374,3 +374,49 @@ def test_bulk_status_is_atomic_and_preserves_application_records():
             assert job["status"] == "Archived" and job["applied"]
             assert job["submitted"]["drafts"] == job["drafts"] == before["drafts"]
             assert len(job["history"]) == len(before["history"]) + 4
+
+
+def test_firefox_pairing_preflight_and_rotation():
+    # Firefox's OPTIONS carries no key. A successful preflight must never
+    # authenticate the next request or open access to desktop-only routes.
+    origin = "moz-extension://e9b5c430-60ad-4677-b53c-2b67b017d15b"
+    headers = {
+        "Origin": origin,
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "authorization,content-type",
+    }
+    url = "http://localhost:3000"
+    path = "/api/ext/status"
+    with TestClient(app, base_url=url) as c:
+        pre = c.options("/api/ext/open", headers=headers)
+        assert pre.status_code == 204
+        assert pre.headers["access-control-allow-origin"] == origin
+        assert "access-control-allow-credentials" not in pre.headers
+        assert "authorization" in pre.headers["access-control-allow-headers"].lower()
+        for bad in ("https://example.org", origin + ".example.org", "null"):
+            assert c.options(path, headers=dict(headers, Origin=bad)).status_code == 403
+        assert c.options("/api/state", headers=headers).status_code == 403
+        assert c.get(path, headers={"Origin": origin}).status_code == 403
+        c.get("/")
+        c.headers["X-JobForge"] = "1"
+        auth = {"Origin": origin, "Authorization": "Bearer " + c.post("/api/pair").json()}
+        assert c.get(path, headers=auth).json() == {
+            "paired": True,
+            "autofill": False,
+            "verified": False,
+        }
+        replacement = dict(auth, Authorization="Bearer " + c.post("/api/pair").json())
+        stale = c.get(path, headers=auth)
+        assert stale.status_code == 403 and stale.headers["access-control-allow-origin"] == origin
+        assert (
+            c.get(path, headers=dict(replacement, Origin="https://example.org")).status_code == 403
+        )
+    # Restart the desktop lifespan and reconnect without a desktop session cookie.
+    with TestClient(app, base_url=url) as c:
+        assert c.get(path, headers=replacement).is_success
+        c.get("/")
+        c.headers["X-JobForge"] = "1"
+        c.post("/api/settings", json={"autonomy": "Advanced assisted"}).raise_for_status()
+        assert c.get(path, headers=replacement).json()["autofill"]
+        c.post("/api/pair?revoke=true").raise_for_status()
+        assert c.get(path, headers=replacement).status_code == 403
