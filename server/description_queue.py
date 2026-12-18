@@ -25,8 +25,28 @@ paused = Event()
 active = set()
 PREF = "description_queue"
 BATCH = 12
-HOURLY = 120
+HOURLY = 360
+MAX_HOURLY = 1000
 SWITCHES = ("local", "boards_enabled", "public", "discover")
+
+
+class CheckLimit(Input):
+    limit: int = Field(strict=True, ge=1, le=MAX_HOURLY)
+
+
+def set_limit(db, request):
+    # Keep the existing rolling timestamps and all source and pause choices.
+    # An older installation has no limit key and inherits the new default.
+    add(db, PREF, {**latest(db, PREF), "limit": request.limit})
+    return dict(
+        limit=request.limit, message=f"Saved a limit of {request.limit} checks per rolling hour."
+    )
+
+
+def cadence(limit):
+    # Spread full batches across the hour. A small limit should still wake
+    # regularly to notice newly eligible jobs and expiring reservations.
+    return min(300, 3600 * BATCH / limit)
 
 
 def config_for(db):
@@ -88,7 +108,8 @@ def summary(db):
         partial=partial,
         review=review,
         checked=len(recent_checks(db)),
-        limit=HOURLY,
+        limit=latest(db, PREF).get("limit", HOURLY),
+        maximum=MAX_HOURLY,
         feeds=sorted(set(latest(db, public_sources.DIRECTORY).values())),
         switches={k: config[k] for k in SWITCHES},
         paused=latest(db, PREF).get("paused", False),
@@ -295,11 +316,15 @@ def batch(pages, stop):
     if paused.is_set() or search_lock.locked():
         return
     with Session() as db:
-        if latest(db, PREF).get("paused"):
+        prefs = latest(db, PREF)
+        if prefs.get("paused"):
             return
+        limit = prefs.get("limit", HOURLY)
+        capacity = min(BATCH, limit - len(recent_checks(db)))
+        if capacity <= 0:
+            return cadence(limit)
         config = config_for(db)
         now = time.time()
-        capacity = min(BATCH, HOURLY - len(recent_checks(db)))
         todo = []
         peers = Counter()
         # One employer page cannot establish which of two identical postings
@@ -326,7 +351,9 @@ def batch(pages, stop):
                 iter(db.scalars(select(Record).where(Record.kind == "description_window"))), None
             )
             times = recent_checks(db)
-            if len(times) >= HOURLY:
+            # Recheck at reservation time so lowering the limit also stops
+            # unstarted items in a batch already selected by the worker.
+            if len(times) >= prefs.get("limit", HOURLY):
                 return None
             body = {"times": [*times, time.time()]}
             if window:
@@ -374,6 +401,8 @@ def batch(pages, stop):
                     db, f"Adzuna employer checks · {len(results)} checked · {sum(results)} enriched"
                 )
 
+    return cadence(limit)
+
 
 def start(stop):
     with Session() as db:
@@ -392,11 +421,14 @@ def start(stop):
             if time.monotonic() < due and not wake.is_set():
                 continue
             wake.clear()
+            # Count processing time toward the interval. At 360/hour this
+            # schedules up to 12 jobs every two minutes, without overlapping.
+            started = time.monotonic()
             try:
-                batch(pages, stop)
+                due = started + (batch(pages, stop) or 300)
             except Exception:
                 logging.getLogger(__name__).error("Employer checks interrupted. Will retry.")
-            due = time.monotonic() + 300
+                due = time.monotonic() + 300
 
     worker = Thread(target=loop, name="JobForge employer descriptions", daemon=True)
     worker.start()

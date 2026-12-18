@@ -159,6 +159,8 @@ function EmployerChecks({ run, jobs }: { run: Run; jobs: Job[] }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [failed, setFailed] = useState(false);
+  // Keep edits separate from the ten-second queue status refresh.
+  const [draftLimit, editLimit] = useState<string>();
   useEffect(() => {
     let live = true;
     async function refresh() {
@@ -185,6 +187,21 @@ function EmployerChecks({ run, jobs }: { run: Run; jobs: Job[] }) {
     return failed ? <p>Employer check status unavailable. Retrying…</p> : null;
   if (!data.available) return null;
   const { paused, counts } = data;
+  const limit = Number(draftLimit ?? data.limit);
+  async function saveLimit() {
+    setBusy(true);
+    const result = await run(
+      () => request("job-management/descriptions/limit", { limit }),
+      "",
+      false,
+    );
+    if (result) {
+      setData((prev) => ({ ...prev, limit: result.limit }));
+      editLimit(undefined);
+    }
+    setNotice(result?.message || "");
+    setBusy(false);
+  }
   async function control(action: string) {
     setBusy(true);
     const result = await run(
@@ -208,6 +225,43 @@ function EmployerChecks({ run, jobs }: { run: Run; jobs: Job[] }) {
         value={data.checked}
         max={data.limit}
       />
+      <div className="toolbar">
+        <label>
+          Background checks per hour
+          <input
+            type="number"
+            min={1}
+            max={data.maximum}
+            step={1}
+            disabled={busy}
+            value={draftLimit ?? String(data.limit)}
+            onChange={(e) => editLimit(e.target.value)}
+          />
+        </label>
+        <button
+          className="btn"
+          disabled={
+            busy ||
+            !Number.isInteger(limit) ||
+            limit < 1 ||
+            limit > data.maximum ||
+            limit === data.limit
+          }
+          onClick={saveLimit}
+        >
+          Save hourly limit
+        </button>
+      </div>
+      <p className="hint">
+        Enter 1–{data.maximum.toLocaleString()}. Saving keeps checks from the
+        past 60 minutes. Each site’s request limits still apply.
+      </p>
+      {data.checked >= data.limit && (
+        <p>
+          Hourly limit reached. New checks wait until earlier checks leave the
+          rolling hour.
+        </p>
+      )}
       <dl>
         {Object.entries({
           complete: "Full descriptions",

@@ -1374,6 +1374,14 @@ def test_enrichment_dashboard(url):
         panel = page.locator(".employerChecks")
         expect(panel.get_by_text("Adzuna description enrichment")).to_be_visible()
         expect(panel.get_by_role("checkbox")).to_have_count(4)
+        hourly = panel.get_by_label("Background checks per hour")
+        save = panel.get_by_role("button", name="Save hourly limit")
+        expect(hourly).to_have_value("360")
+        for value in ("", "0", "1.5", "1001"):
+            hourly.fill(value)
+            expect(save).to_be_disabled()
+        hourly.fill("600")
+        expect(save).to_be_enabled()
         expect(panel.get_by_role("button", name="Retry failed jobs")).to_be_disabled()
         expect(panel.get_by_role("button", name="Review possible matches")).to_be_visible()
         for width in [1240, 390]:

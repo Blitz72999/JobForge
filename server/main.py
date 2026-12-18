@@ -530,6 +530,16 @@ def apply_descriptions(request: description_queue.Approval):
     return maintain(description_queue.approve, request)
 
 
+# Register the concrete limit path before the generic queue controls.
+@app.post("/api/job-management/descriptions/limit")
+def description_limit(request: description_queue.CheckLimit):
+    if DEMO or PREVIEW:
+        raise HTTPException(409, "Employer checks require the desktop workspace.")
+    result = maintain(description_queue.set_limit, request)
+    description_queue.wake.set()
+    return result
+
+
 @app.post("/api/job-management/descriptions/{action}")
 def description_control(
     action: Literal[

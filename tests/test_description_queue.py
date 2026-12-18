@@ -412,3 +412,41 @@ def test_public_board_details(provider):
 
     items = public_sources.inventory(SimpleNamespace(read=read), provider + " acme", ad)
     assert len(items) == 1 and "Qualifications" in items[0]["description"]
+
+
+def test_configurable_limit_and_rolling_usage():
+    # Simulate an upgrade with earlier reservations. Neither editing the
+    # limit nor changing other controls should grant a fresh hour.
+    import time
+
+    from server.db import add
+
+    with Session.begin() as db:
+        add(db, queue.PREF, {"paused": True, "discover": False})
+        add(db, "description_window", {"times": [time.time() - 3601, time.time(), time.time()]})
+    path = "/api/job-management/descriptions"
+    with TestClient(main.app, base_url="http://localhost:3000") as client:
+        client.get("/")
+        client.headers["X-JobForge"] = "1"
+        assert client.get(path).json()["limit"] == 360
+        assert queue.cadence(360) == 120
+        assert queue.cadence(1000) == 43.2
+        for invalid in (0, -1, 1.5, True, 1001):
+            assert client.post(path + "/limit", json={"limit": invalid}).status_code == 422
+        assert client.post(path + "/limit", json={"limit": 1}).is_success
+        saved = client.get(path).json()
+        assert saved["paused"] and not saved["switches"]["discover"]
+        assert saved["limit"] == 1 and saved["checked"] == 2
+        client.post(path + "/resume", json={}).raise_for_status()
+    with Session.begin() as db:
+        seed(db)
+        assert queue.summary(db)["limit"] == 1
+    calls = []
+    pages = SimpleNamespace(lookup=lambda job: (calls.append(job), "Missing", []))
+    queue.batch(pages, Event())
+    assert not calls
+    with Session.begin() as db:
+        queue.set_limit(db, queue.CheckLimit(limit=3))
+    queue.batch(pages, Event())
+    with Session() as db:
+        assert len(calls) == 1 and queue.summary(db)["checked"] == 3

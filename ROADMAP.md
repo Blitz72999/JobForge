@@ -187,3 +187,7 @@ Removed sort_dir, strengthened local evidence and isolated incomplete Adzuna lis
 ## Recommended job preparation in 1.24.0
 
 Desktop document preparation now evaluates existing and new matches after workspace changes, including manual imports and delayed enrichment. One-time requests and daily counts persist in SQLite. The queue skips deleted drafts during automatic passes. 38 targeted checks passed for the worker, limits, package integrity, stale data, late enrichment, settings, browser layouts, review notifications and shutdown. Native Windows tray delivery, live Ollama output, workload performance on a large personal database and filter interpretation across all employer wording remain unverified.
+
+## Configurable background checks in 1.24.1
+
+The rolling hourly cap defaults to 360 and accepts 1–1,000. A batch of 12 starts every two minutes at the default when capacity allows. 17 targeted tests passed for queue timing, persistence, validation, prior usage, public source fixtures and responsive dashboard controls. Live throughput and native Windows startup remain unverified.
