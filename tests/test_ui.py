@@ -822,6 +822,8 @@ def test_federal_experience_and_missing_evidence(url):
           await post("jobs",{...base,company:"Agency",grade:"GS-13",
             specialized:text+"\\n8.\\nTeamwork- Build trust, cooperate, and collaborate; help others.\\n9. Technical Competence- Apply knowledge."});
           await post("jobs",{...base,company:"Multiple grades",grade:"GS-09–GS-11"});
+          await post("jobs",{...base,company:"Excepted service",grade:"GG-11",schedule:"Job sharing",appointment:"Permanent"});
+          await post("jobs",{...base,company:"Acquisition",grade:"NH-02"});
           await post("jobs",{...base,company:"Lower grade reference only"});
           await post("jobs",{...base,company:"Manual",grade:"GS-13",level:"Expert"});
           await post("jobs",{...base,company:"Private",sector:"Private",description:"Required experience with routers, switches, or firewalls; familiarity with audits."});
@@ -830,11 +832,13 @@ def test_federal_experience_and_missing_evidence(url):
         page.locator(".local").click()
         panel = page.locator(".jobManagement")
         panel.get_by_text("Re-evaluate all jobs", exact=True).click()
-        expect(panel.get_by_role("status")).to_contain_text("5 jobs checked")
+        expect(panel.get_by_role("status")).to_contain_text("7 jobs checked")
         page.get_by_text("Federal Jobs", exact=True).first.click()
         level = page.get_by_role("combobox", name="Experience", exact=True)
         listing = page.locator(".listingMain")
         for value, company in [
+            ("Mid-level", "Excepted service"),
+            ("Entry level / new grad", "Acquisition"),
             ("Junior", "Multiple grades"),
             ("Expert", "Manual"),
             ("N/A", "Lower grade reference only"),

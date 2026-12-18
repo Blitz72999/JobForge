@@ -32,7 +32,7 @@ On Windows, the screen sends a request to Python on your computer. Python reads 
 1. [web/src/Editors.tsx](web/src/Editors.tsx) `Settings` sends preferences to [server/main.py](server/main.py) `configure`. The separate `credentials` and `save_provider` handlers use the system keyring for secrets.
 2. [web/src/LocationPreference.tsx](web/src/LocationPreference.tsx) `save` records a preferred state. [web/src/SearchPortal.tsx](web/src/SearchPortal.tsx) `source` sends the search scope to POST /api/search.
 3. [server/main.py](server/main.py) `search` calls [server/workflow.py](server/workflow.py) `discover`. Automatic runs enter through `schedule` while the server is running. Both reach `_discover`.
-4. [server/feeds.py](server/feeds.py) `fetch` dispatches employer boards and USAJOBS. `usa_search` uses `usa_pages` for federal results. `normalize` translates provider fields into JobForge records.
+4. [server/feeds.py](server/feeds.py) `fetch` dispatches employer boards and USAJOBS. `usa_search` uses `usa_pages` for federal results. `normalize` translates provider fields into JobForge records. `federal_categories` reads USAJOBS schedule and offering codes and names. [server/workflow.py](server/workflow.py) `repair_federal` refreshes structured fields on matching announcements while preserving edits. [web/src/discovery.ts](web/src/discovery.ts) `experienceEstimate` labels GS, GG, IC and NH estimates separately from GS filtering.
 5. To narrow existing results, [web/src/discovery.ts](web/src/discovery.ts) `searchJobs` compares filters locally. Changing these filters costs no search credits.
 
 ## Follow JSearch and Adzuna credits

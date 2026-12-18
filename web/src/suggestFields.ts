@@ -55,6 +55,14 @@ function travel(text: string) {
   return "";
 }
 
+function federalAppointment(text: string) {
+  const match = text.match(
+    /\b(?:(?:appointment type|type of appointment|appointment)\s*[:–-]?\s*(permanent|temporary|seasonal|term|indefinite|internship|multiple appointment types)\b|(permanent|temporary|seasonal|term|indefinite)\s+(?:appointment|position|employment)\b)/i,
+  );
+  const value = match?.[1] || match?.[2];
+  return value ? value[0].toUpperCase() + value.slice(1).toLowerCase() : "N/A";
+}
+
 function appointment(text: string) {
   if (/\btemporary\b/i.test(text)) return "Temporary";
   if (/\bseasonal\b/i.test(text)) return "Seasonal";
@@ -145,7 +153,11 @@ export function suggestFields(raw: Job): Job {
       ? /^(temporary|permanent|seasonal|term|contract|internship)$/i.test(appt)
         ? appt[0].toUpperCase() + appt.slice(1).toLowerCase()
         : appt
-      : appointment([raw.title, raw.employment, text].join("\n")),
+      : raw.source === "USAJOBS"
+        ? // A reference to permanent employees or a temporary assignment in
+          // qualification text does not establish the appointment category.
+          federalAppointment(text)
+        : appointment([raw.title, raw.employment, text].join("\n")),
   );
   const rel = raw.relocation?.trim();
   fill(

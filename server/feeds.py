@@ -63,6 +63,55 @@ def travel_label(*objects):
     return ""
 
 
+# USAJOBS may send an empty Name or an agency note alongside the actual
+# work schedule / offering code. Keep the category separate from free text.
+SCHEDULES = {
+    "1": "Full-time",
+    "2": "Part-time",
+    "3": "Shift work",
+    "4": "Intermittent",
+    "5": "Job sharing",
+    "6": "Multiple schedules",
+}
+OFFERINGS = {"15317": "Permanent", "15318": "Temporary", "15319": "Term"}
+
+
+def federal_categories(descriptor, details, field, codes):
+    alternate = (
+        "PositionScheduleTypeCode" if field == "PositionSchedule" else "PositionOfferingTypeCode"
+    )
+    for obj in (descriptor, details):
+        for key in (field, alternate, field + "Code"):
+            raw = obj.get(key)
+            labels = []
+            for entry in raw if isinstance(raw, list) else [raw]:
+                if isinstance(entry, dict):
+                    code = str(entry.get("Code") or "").strip()
+                    name = str(entry.get("Name") or "").strip()
+                else:
+                    name = code = str(entry or "").strip()
+                label = codes.get(code) or codes.get(name)
+                if (
+                    not label
+                    and name
+                    and not name.isdigit()
+                    and name.lower() not in {"n/a", "unknown", "not listed"}
+                ):
+                    label = next(
+                        (
+                            v
+                            for v in codes.values()
+                            if v.lower().replace("-", " ") == name.lower().replace("-", " ")
+                        ),
+                        name,
+                    )
+                if label and label not in labels:
+                    labels.append(label)
+            if labels:
+                return ", ".join(labels)
+    return ""
+
+
 class IncompleteSearch(Exception):
     def __init__(self, jobs, reason):
         super().__init__(reason)
@@ -278,7 +327,7 @@ def normalize(provider, slug, data):
                         str(val).lower(), str(val)
                     )
 
-                schedule = ", ".join(x.get("Name", "") for x in b.get("PositionSchedule", []))
+                schedule = federal_categories(b, d, "PositionSchedule", SCHEDULES)
                 j.update(
                     title=b["PositionTitle"],
                     company=b["OrganizationName"],
@@ -288,9 +337,7 @@ def normalize(provider, slug, data):
                     sector="Federal",
                     schedule=schedule,
                     employment=schedule,
-                    appointment=", ".join(
-                        x.get("Name", "") for x in b.get("PositionOfferingType", [])
-                    ),
+                    appointment=federal_categories(b, d, "PositionOfferingType", OFFERINGS),
                     travel=travel_label(d, b),
                     relocation=yesno("Relocation") or yesno("RelocationExpensesReimbursed"),
                     telework=yesno("TeleworkEligible") or yesno("TeleworkEligibility"),

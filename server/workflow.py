@@ -19,6 +19,7 @@ from .aggregators import (
 from .db import Session, add, audit, latest, now, rows
 from .expanded import ExpandedSearch
 from .feeds import IncompleteSearch, fetch, smart_details
+from .job_management import corrected, missing
 from .jobs import (
     BOARD_NAMES,
     IT_SERIES,
@@ -159,6 +160,44 @@ def discovered_boards(db):
     return []
 
 
+def repair_federal(row, job):
+    # A repeat search is the first opportunity to recover codes discarded
+    # by older imports. Limit updates to this announcement and preserve
+    # explicit corrections, including values intentionally cleared by hand.
+    old = row.body
+    if old.get("manualEntry") or not (
+        (job.url and job.url == old.get("url"))
+        or (job.requisition and job.requisition == old.get("requisition"))
+    ):
+        return
+    manual = corrected(old)
+    changes = {}
+    for k in ("travel", "country", "series", "grade", "schedule", "employment", "appointment"):
+        value = getattr(job, k)
+        if k in manual or missing(value):
+            continue
+        # A structured field can replace an earlier text guess, including
+        # "part-time" from a qualification about prorating past employment.
+        supplied = k in job._provided
+        if k in ("grade", "schedule", "employment", "appointment") and not supplied:
+            continue
+        if (
+            missing(old.get(k))
+            or k in ("schedule", "appointment", "employment")
+            or (k == "series" and old[k].endswith("00") and value[:2] == old[k][:2])
+        ):
+            changes[k] = value
+    if changes:
+        # Legacy rows use their own protected-field policy. Adding a partial
+        # sourceFields list would silently unlock other structured fields.
+        if "sourceFields" in old:
+            changes["sourceFields"] = sorted(
+                set(old["sourceFields"]) | (set(changes) & job._provided)
+            )
+        if any(old.get(k) != v for k, v in changes.items()):
+            row.body = dict(old, **changes, manualFields=sorted(manual), analysis=None)
+
+
 # Resolve enabled sources and choose a paging strategy per source. Fetch outside the write
 # transaction, then persist jobs and search progress together.
 def _discover(s, keyword, scheduled, sector, series, location, nationwide, restart):
@@ -297,19 +336,7 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
                     if job.source == r.body["source"] == "Adzuna":
                         adzuna_fields.backfill(r, job)
                     if job.source == r.body["source"] == "USAJOBS":
-                        # Repair older imports without replacing reviewed values or application history.
-                        changes = {
-                            k: j[k]
-                            for k in ("travel", "country", "series")
-                            if j[k] and not r.body.get(k)
-                        }
-                        if (
-                            r.body.get("series", "").endswith("00")
-                            and job.series[:2] == r.body["series"][:2]
-                        ):
-                            changes["series"] = job.series
-                        if changes:
-                            r.body = {**r.body, **changes}
+                        repair_federal(r, job)
                     continue
                 # preparation.py evaluates committed jobs after enrichment.
                 # The same limit covers scheduled and manual discovery.

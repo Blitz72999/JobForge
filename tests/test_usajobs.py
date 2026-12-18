@@ -130,3 +130,56 @@ def test_series_menu_queries(monkeypatch):
     calls.clear()
     workflow.discover(s, sector="Federal", series="all")
     assert calls == ["USAJOBS " + k for k in IT_SERIES]
+
+
+def test_code_only_categories_and_legacy_repair(api):
+    # Simulate an older import where only agency notes or incidental text
+    # survived. Refreshing the identical ID must retain application work.
+    ad = item(900, TravelCode=0)
+    desc = ad["MatchedObjectDescriptor"]
+    desc["QualificationSummary"] = "PART-TIME experience counts. Contract administration required."
+    api(lambda p: dict(SearchResultItems=[ad]))
+    s = Settings().model_dump()
+    assert workflow.discover(s, sector="Federal")["count"] == 1
+    with Session.begin() as db:
+        row = rows(db, "job").first()
+        assert not row.body["schedule"] and not row.body["appointment"]
+        row.body = dict(row.body, schedule="PART-TIME", appointment="N/A", notes="keep", saved=True)
+    desc.update(
+        PositionSchedule=[dict(Name="Flex time available", Code="1")],
+        PositionOfferingType=[dict(Name=None, Code=15317)],
+    )
+    assert workflow.discover(s, sector="Federal")["count"] == 0
+    with Session.begin() as db:
+        row = rows(db, "job").first()
+        assert row.body["schedule"] == row.body["employment"] == "Full-time"
+        assert row.body["appointment"] == "Permanent"
+        assert {"schedule", "appointment"} <= set(row.body["sourceFields"])
+        assert row.body["notes"] == "keep" and row.body["saved"]
+        row.body = dict(
+            row.body,
+            manualFields=["appointment", "schedule"],
+            appointment="",
+            schedule="Intermittent",
+        )
+    workflow.discover(s, sector="Federal")
+    with Session() as db:
+        record = rows(db, "job").first().body
+        assert record["appointment"] == "" and record["schedule"] == "Intermittent"
+
+
+def test_alternate_schedule_and_appointment_shapes():
+    raw = item(99, PositionScheduleTypeCode=[2, 4], PositionOfferingTypeCode="15317")
+    raw["MatchedObjectDescriptor"].update(
+        PositionSchedule=None, PositionOfferingType=[None, {"Name": ""}]
+    )
+    job = feeds.normalize("USAJOBS", "2210", [raw])[0]
+    assert job.schedule == "Part-time, Intermittent" and job.appointment == "Permanent"
+    raw = item(12)
+    raw["MatchedObjectDescriptor"].update(
+        PositionSchedule={"Code": "9999"},
+        PositionOfferingType=None,
+        QualificationSummary="Work schedule: Shift work. Appointment type: Term.",
+    )
+    job = feeds.normalize("USAJOBS", "2210", [raw])[0]
+    assert job.schedule == "Shift work" and job.appointment.lower() == "term"

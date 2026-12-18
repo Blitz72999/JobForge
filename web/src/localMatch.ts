@@ -105,12 +105,20 @@ export function normalize(input: Data) {
     /\b(GS[- ]?\d{1,2}(?:\s*(?:-|–|to|\/)\s*(?:GS[- ]?)?\d{1,2})?)\b/i,
   );
   j.series ||= find(/(?:series\s*[:#-]? ?|GS-)(\d{4})\b/i);
-  j.employment ||= find(/\b(full[- ]time|part[- ]time|internship|contract)\b/i);
+  // Match the desktop's federal schedule rule during a browser recheck.
+  j.employment ||=
+    j.source === "USAJOBS"
+      ? j.schedule ||
+        find(
+          /\b(?:work schedule|schedule|this (?:position|job) is(?: a)?)\s*[:–-]?\s*(full[- ]time|part[- ]time|shift work|intermittent|job sharing|multiple schedules)\b/i,
+        )
+      : find(/\b(full[- ]time|part[- ]time|internship|contract)\b/i);
   j.schedule ||= j.employment;
   j.mode ||= find(/\b(hybrid|on-?site|remote)\b/i);
-  j.appointment ||= find(
-    /\b(permanent(?! (?:resident|residency))|temporary|seasonal|term(?=\s+(?:appointment|position|employment)))\b/i,
-  );
+  if (j.source !== "USAJOBS")
+    j.appointment ||= find(
+      /\b(permanent(?! (?:resident|residency))|temporary|seasonal|term(?=\s+(?:appointment|position|employment)))\b/i,
+    );
   j.travel ||= find(
     /travel(?: required)?\s*[:\-]?\s*(?:up to )?(?:\d{1,3}\s*%?\s*(?:-|–|to)\s*)?(\d+\s*%|none|not required|occasional travel)/i,
   );

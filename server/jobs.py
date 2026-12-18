@@ -242,6 +242,21 @@ class Job(Input):
             adzuna_fields.qualifications(self)
             # Adzuna often puts the technology and work arrangement only in the title.
             desc = self.title + "\n" + desc
+        # Federal qualifications often discuss credit for part-time service
+        # or contract administration. Require a schedule or job statement.
+        federal_feed = self.source == "USAJOBS"
+        if federal_feed and not self.schedule:
+            hours = re.search(
+                r"\b(?:work schedule|schedule|this (?:position|job) is(?: a)?)\s*[:–-]?\s*(full[- ]time|part[- ]time|shift work|intermittent|job sharing|multiple schedules)\b",
+                desc,
+                re.I,
+            )
+            if hours:
+                self.schedule = re.sub(
+                    r"^(full|part) time", r"\1-time", hours[1].lower()
+                ).capitalize()
+            if not self.employment:
+                self.employment = self.schedule
         if not self.mode:
             m = re.search(
                 r"\b(hybrid|remote|on[- ]?site)\b(?! (?:access|support|desktop|management|control))",
@@ -257,6 +272,8 @@ class Job(Input):
             "requisition": r"(?:announcement|requisition|job) (?:id|number)[:# ]+([\w-]+)",
             "deadline": r"(?:deadline|closes?)[: ]+([\d/-]+)",
         }.items():
+            if federal_feed and k == "employment":
+                continue
             if not getattr(self, k) and (m := re.search(pattern, desc, re.IGNORECASE)):
                 setattr(self, k, m[m.lastindex or 0])
         if re.fullmatch(r"\d{1,2}/\d{1,2}/\d{4}", self.deadline):
@@ -299,6 +316,8 @@ class Job(Input):
             "relocation": r"relocation(?: expenses)?\s*[:\-]?\s*(not authorized|authorized|yes|no)\b",
             "telework": r"telework(?: eligible)?\s*[:\-]?\s*(not eligible|eligible|yes|no|n/a)\b",
         }.items():
+            if field == "appointment" and federal_feed:
+                pat = r"\b(?:(?:appointment type|type of appointment|appointment)\s*[:–-]?\s*(permanent|temporary|seasonal|term|indefinite|internship|multiple appointment types)\b|(permanent|temporary|seasonal|term|indefinite)\s+(?:appointment|position|employment)\b)"
             if not getattr(self, field) and (m := re.search(pat, text, re.I)):
                 setattr(self, field, m[m.lastindex or 0])
         return self

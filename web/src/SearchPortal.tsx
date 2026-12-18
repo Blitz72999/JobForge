@@ -452,9 +452,13 @@ export function SearchPortal({
                 "Part-time",
                 "Intermittent",
                 "Multiple schedules",
+                "Shift work",
+                "Job sharing",
+                "N/A",
               ])}
               {choice("appointment", "Appointment", [
                 "Permanent",
+                "Multiple appointment types",
                 "Temporary",
                 "Term",
                 "Seasonal",

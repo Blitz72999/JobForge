@@ -54,6 +54,9 @@ export function categories(j: Job) {
     found.push("Cybersecurity");
   return Array.from(new Set(["Information Technology", ...explicit, ...found]));
 }
+const gradeIndex = (low: number) =>
+  low <= 7 ? 0 : low <= 9 ? 1 : low <= 11 ? 2 : low <= 13 ? 3 : 4;
+
 // Interpret experience clues when the listing lacks a structured level.
 export function experienceEstimate(j: Job) {
   const text = [
@@ -128,6 +131,21 @@ export function experienceEstimate(j: Job) {
       j.sourceFields?.includes("grade") ||
       j.manualFields?.includes("grade") ||
       (!j.sourceFields && j.source === "USAJOBS");
+    // GG and IC use numbered grades. NH broadband levels span several
+    // grades, so use the lower end for a conservative estimate. Never use
+    // these estimates for GS filtering or to determine eligibility.
+    const band =
+      posted && j.grade?.trim().match(/^(GG|IC|NH)[ -]?(\d{1,2})\b/i);
+    if (band) {
+      const plan = band[1].toUpperCase();
+      const number = +band[2];
+      const low = plan === "NH" ? [0, 1, 5, 12, 14][number] : number;
+      if (low >= 1 && low <= 15)
+        return {
+          level: levels[gradeIndex(low)],
+          gradeBasis: plan + "-" + number,
+        };
+    }
     const titleGrade = j.title.match(/\bGS[- ]?(?:\d{4}-)?(\d{1,2})\b/i);
     const candidates =
       !posted && titleGrade
@@ -144,8 +162,7 @@ export function experienceEstimate(j: Job) {
       ].some((m) => +m[1] === candidates[0]);
     if (candidates.length && !qualifying) {
       const low = Math.min(...candidates);
-      const index =
-        low <= 7 ? 0 : low <= 9 ? 1 : low <= 11 ? 2 : low <= 13 ? 3 : 4;
+      const index = gradeIndex(low);
       return { level: levels[index], gradeBasis: "GS-" + low };
     }
   }
@@ -332,12 +349,12 @@ export function searchJobs(
         return false;
       if (
         f.schedule &&
-        !tidy(j.schedule || j.employment).includes(tidy(f.schedule))
+        !tidy(j.schedule || j.employment || "N/A").includes(tidy(f.schedule))
       )
         return false;
       if (
         f.appointment &&
-        !tidy(j.appointment || "").includes(tidy(f.appointment))
+        !tidy(j.appointment || "N/A").includes(tidy(f.appointment))
       )
         return false;
       const relocation = /^yes|^authorized/i.test(j.relocation)

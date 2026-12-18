@@ -207,3 +207,9 @@ Document comparison styling now applies only to the editor. Enrichment rows use 
 The worker now compares stored jobs on startup, prioritizes available employer routes, groups verified duplicates and reports host health. Five candidate Workday indexes and 16 candidate boards expand discovery.
 
 49 fixture tests covered matching, duplicate protection, routing, cooldowns and local comparisons. Three browser tests covered source health, local enrichment and recommendations. Live route availability, native Windows startup and actual completion rates on personal data remain unverified.
+
+## USAJOBS field repair in 1.26.1
+
+Refreshes recover structured schedule and appointment categories. Federal experience filters include estimates for numbered GG and IC grades and NH bands. Unrecognized pay systems still require sufficient evidence in the listing.
+
+13 backend and two browser tests passed for USAJOBS parsing, pagination, duplicate updates, protected edits, job management and federal filtering. Live authenticated USAJOBS payloads and native Windows rendering remain unverified. Closed announcements may no longer return the codes needed to repair old imports.
