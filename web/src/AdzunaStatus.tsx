@@ -17,9 +17,17 @@ export function AdzunaStatus({ job }: { job: Job }) {
   return (
     <span
       className={"descriptionStatus " + state}
-      title={job.enrichment?.reason || job.enrichment?.source}
+      title={
+        job.enrichment?.source ||
+        job.employerCheck?.reason ||
+        job.enrichment?.reason
+      }
     >
-      {labels[state]}
+      {state === "partial" && job.employerCheck?.attempts
+        ? job.employerCheck.attempts >= 3
+          ? "Partial · checks exhausted"
+          : "Partial · retry scheduled"
+        : labels[state]}
     </span>
   );
 }

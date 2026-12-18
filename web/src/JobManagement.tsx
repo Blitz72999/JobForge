@@ -1,8 +1,257 @@
 // Settings uses this panel to re-evaluate extracted fields or reset job data. Show the scope of
 // each operation and refresh after it succeeds.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { hosted, request, type Job, type Run, type Data } from "./api";
 import { suggestions } from "./jobReview";
+
+// Load long employer alternatives only when requested. Location choices start
+// empty because one excerpt can be advertised in several different cities.
+function GroupReview({ run }: { run: Run }) {
+  const [groups, setGroups] = useState<Data[]>();
+  const [token, setToken] = useState("");
+  const [ids, setIds] = useState<number[]>([]);
+  const [url, setUrl] = useState("");
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const group = groups?.find((g) => g.token === token);
+  const option = group?.options.find((o: Data) => o.url === url);
+  function change(value: string) {
+    setToken(value);
+    setIds([]);
+    setUrl("");
+    setText("");
+  }
+  async function load() {
+    setBusy(true);
+    const result = await run(
+      () => request("job-management/description-groups"),
+      "",
+      false,
+    );
+    if (result) {
+      setGroups(result);
+      change(result[0]?.token || "");
+    }
+    setBusy(false);
+  }
+  async function apply() {
+    setBusy(true);
+    const saved = await run(
+      () =>
+        request("job-management/description-groups", {
+          token,
+          ids,
+          url,
+          description: option?.description || text,
+        }),
+      "Reviewed descriptions saved and matches refreshed.",
+    );
+    if (saved) {
+      setGroups(undefined);
+      change("");
+    }
+    setBusy(false);
+  }
+  return (
+    <div className="groupReview">
+      <button className="btn" disabled={busy} onClick={load}>
+        {groups ? "Refresh review groups" : "Review matching excerpts"}
+      </button>
+      {groups?.length === 0 && (
+        <p>No duplicate excerpts or employer alternatives to review.</p>
+      )}
+      {group && (
+        <>
+          <label>
+            Posting group
+            <select value={token} onChange={(e) => change(e.target.value)}>
+              {groups?.map((g) => (
+                <option value={g.token} key={g.token}>
+                  {g.company} · {g.title} ({g.jobs.length}) ·{" "}
+                  {g.jobs[0].location}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p>{group.excerpt}</p>
+          <label>
+            Full description source
+            <select
+              value={url}
+              onChange={(e) => {
+                setUrl(e.target.value);
+                setIds([]);
+              }}
+            >
+              <option value="">Paste once for selected locations</option>
+              {group.options.map((o: Data) => (
+                <option key={o.url} value={o.url}>
+                  {o.title} · {o.locations.join(" / ")} · {o.requisition}
+                </option>
+              ))}
+            </select>
+          </label>
+          {option ? (
+            <>
+              <a href={option.url} target="_blank" rel="noreferrer">
+                Check employer posting ↗
+              </a>
+              <p className="employerText">{option.description}</p>
+            </>
+          ) : (
+            <textarea
+              aria-label="Shared full description"
+              placeholder="Paste the complete posting here"
+              value={text}
+              maxLength={48000}
+              onChange={(e) => {
+                setText(e.target.value);
+                setIds([]);
+              }}
+            />
+          )}
+          <p>
+            Verify the employer, duties and location. Select only listings for
+            the same opening. This replaces the selected excerpts and
+            recalculates matches. Saved drafts stay unchanged.
+          </p>
+          <div className="groupChoices">
+            {group.jobs.map((j: Data) => (
+              <label key={j.id}>
+                <input
+                  type="checkbox"
+                  checked={ids.includes(j.id)}
+                  onChange={(e) =>
+                    setIds(
+                      e.target.checked
+                        ? [...ids, j.id]
+                        : ids.filter((id) => id !== j.id),
+                    )
+                  }
+                />
+                {j.location || "Unknown location"} · #{j.id}
+              </label>
+            ))}
+          </div>
+          <button
+            className="btn primary"
+            disabled={
+              busy ||
+              !ids.length ||
+              ids.length > 500 ||
+              (option?.description || text).trim().length <=
+                group.excerpt.length
+            }
+            onClick={apply}
+          >
+            Confirm and update selected ({ids.length})
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+// Poll counts only while this panel is mounted. A full workspace reload on
+// every poll could interrupt unsaved settings elsewhere on the page.
+function EmployerChecks({ run, jobs }: { run: Run; jobs: Job[] }) {
+  const [data, setData] = useState<Data>();
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    async function refresh() {
+      try {
+        const result = await request("job-management/descriptions");
+        if (live) {
+          setData(result);
+          setFailed(false);
+        }
+      } catch {
+        if (live) setFailed(true);
+      }
+    }
+    refresh();
+    const timer = setInterval(() => {
+      if (!document.hidden) refresh();
+    }, 10000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [jobs, busy]);
+  if (!data)
+    return failed ? <p>Employer check status unavailable. Retrying…</p> : null;
+  if (!data.available) return null;
+  const { paused, counts } = data;
+  async function control(action: string) {
+    setBusy(true);
+    const result = await run(
+      () => request("job-management/descriptions/" + action, {}),
+      "",
+      action === "run",
+    );
+    setNotice(result?.message || "");
+    setBusy(false);
+  }
+  return (
+    <div className="employerChecks">
+      <h3>Adzuna description queue</h3>
+      <p>
+        Automatic employer checks are{" "}
+        <strong>{paused ? "paused" : "on"}</strong>. JobForge compares excerpts
+        with public postings from MV Transportation, Sedgwick and Leidos. No
+        search credits are used.
+      </p>
+      <dl>
+        {Object.entries({
+          complete: "Full descriptions",
+          waiting: "Queued",
+          processing: "Checking now",
+          retry: "Retry scheduled",
+          unavailable: "Attempts exhausted",
+          unsupported: "Local sources only",
+          protected: "Protected or expired",
+        }).map(([key, label]) => (
+          <div key={key}>
+            <dt>{label}</dt>
+            <dd>{counts[key] || 0}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="toolbar">
+        <button
+          className="btn primary"
+          disabled={
+            busy ||
+            paused ||
+            !jobs.some((j) => j.source === "Adzuna" && !j.fullDescription)
+          }
+          onClick={() => control("run")}
+        >
+          Enrich all incomplete jobs
+        </button>
+        <button
+          className="btn"
+          disabled={busy}
+          onClick={() => control(paused ? "resume" : "pause")}
+        >
+          {paused ? "Resume" : "Pause"} employer checks
+        </button>
+      </div>
+      <p className="hint">
+        Runs in batches while JobForge is open. Unconfirmed postings keep their
+        excerpt. Retries wait one day, then three days. After three attempts,
+        you can retry manually the next day. Pausing leaves local comparisons
+        on.
+      </p>
+      <GroupReview run={run} />
+      {failed && <p>Counts may be out of date. Retrying…</p>}
+      {notice && <p aria-live="polite">{notice}</p>}
+    </div>
+  );
+}
 
 export function JobManagement({ jobs, run }: { jobs: Job[]; run: Run }) {
   const [preview, setPreview] = useState<Data>();
@@ -79,6 +328,8 @@ export function JobManagement({ jobs, run }: { jobs: Job[]; run: Run }) {
       </p>
       {!hosted && (
         <>
+          <EmployerChecks run={run} jobs={jobs} />
+          <h3>Local comparison only</h3>
           <button
             className="btn"
             disabled={busy || !jobs.some((j) => j.source === "Adzuna")}

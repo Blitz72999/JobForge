@@ -92,7 +92,16 @@ The Windows tray sends one summary after each manual or scheduled refresh that i
 
 You can close the browser tab and leave JobForge running in the tray. If alerts are missing, check **Activity Logs** for new imports and **Windows Settings → System → Notifications** for banner permissions and Do not disturb.
 
-## Local Adzuna enrichment in 1.11.0
+## Adzuna description queue in 1.18.0
+
+Open **Settings → Job Management** in the Windows app. Employer checks start automatically while JobForge is running, including for existing eligible Adzuna jobs. **Pause employer checks** persists across restarts. Scheduled job searches, local comparisons and automatic drafting have separate controls.
+
+- **Enrich all incomplete jobs** runs the local comparison and wakes the employer queue. It honors cooldowns and protected records. The worker checks up to 24 jobs per batch, normally five minutes apart. It reads the public career indexes of MV Transportation, Sedgwick and Leidos and checks matching job pages. Requests use fixed employer hosts, respect robots rules, avoid redirects, cache pages and never follow Adzuna tracking links. These sites receive ordinary page requests from your computer. JobForge sends no resume, API key or search terms.
+- An exact employer and normalized title, a compatible city and state, and corroborating text or a requisition can support an automatic update. Coverage depends on the public index. A missing posting does not establish that a job closed. Unconfirmed results retry after one day, then three days. After three attempts, a manual run can reopen them the following day.
+- **Review matching excerpts** groups identical excerpts by employer and title, including employers with local sources only. Compare a suggested posting or paste the full text once. Check only the locations you verified and confirm. This updates the selected jobs together. Refresh the groups to see new alternatives.
+- Existing drafts stay unchanged. A partial match can reach 100% on limited evidence. Scheduled searches in Semi-autonomous or Advanced assisted mode can prepare drafts before employer checks finish. Review the complete requirements and regenerate drafts as needed. Choose **Settings → Workflow → Autonomy → Assisted** and save to keep drafting on demand. Advanced Firefox assistance also requires Advanced assisted mode.
+
+## Local Adzuna enrichment
 
 On Windows, click the **Settings** gear at the top right and choose **Job Management → Enrich Adzuna jobs**. This checks existing Adzuna excerpts against JSearch, Greenhouse, Lever, Ashby and SmartRecruiters postings already stored on your computer. No API calls, credentials or credits are required for this check. It also runs automatically after manual and scheduled private feed refreshes, including results that would otherwise be discarded as duplicates. The searches themselves use your normal provider budgets.
 

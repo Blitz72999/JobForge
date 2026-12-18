@@ -19,7 +19,17 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 from sqlalchemy import delete, func, select
 
-from . import ai, desktop, enrichment, expanded, expiration, job_management, screening, skill_review
+from . import (
+    ai,
+    description_queue,
+    desktop,
+    enrichment,
+    expanded,
+    expiration,
+    job_management,
+    screening,
+    skill_review,
+)
 from .aggregators import KEYS, SourceError, plan_hint, private_search, query_plan, usage
 from .aggregators import credentials as read_keys
 from .db import ROOT, Record, Session, add, audit, get, latest, migrate, rows
@@ -58,6 +68,7 @@ async def lifespan(app):
             seed(db)
     stop = desktop_stop() or Event()
     worker = None if DEMO or PREVIEW else start_scheduler(stop)
+    descriptions = None if DEMO or PREVIEW else description_queue.start(stop)
     try:
         yield
     finally:
@@ -66,6 +77,8 @@ async def lifespan(app):
         stop.set()
         if worker:
             worker.join()
+        if descriptions:
+            descriptions.join()
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -196,6 +209,8 @@ def state(db=DB):
     jobs = [
         dict(
             j.public(),
+            # Long alternatives belong in the on-demand review panel only.
+            employerCheck={k: v for k, v in j.body.get("employerCheck", {}).items() if k != "options"},
             report=match(j.body, p, s),
             federal=federal(j.body),
             expiry=expiration.availability(j.body, j.stamp, s),
@@ -486,6 +501,33 @@ def maintain(action, *args):
 @app.post("/api/jobs/{id}/description")
 def update_job_description(id: int, request: job_management.FullDescription):
     return maintain(job_management.replace_adzuna_description, id, request)
+
+
+# Return only counts to the settings panel. Wake the background worker after
+# maintain has committed the new preference and released its search lock.
+@app.get("/api/job-management/descriptions")
+def description_status(db=DB):
+    return dict(**description_queue.summary(db), available=not (DEMO or PREVIEW))
+
+
+# Groups are loaded on demand so polling queue counts never transfers long descriptions.
+@app.get("/api/job-management/description-groups")
+def description_groups(db=DB):
+    return description_queue.review_groups(db)
+
+
+@app.post("/api/job-management/description-groups")
+def apply_descriptions(request: description_queue.Approval):
+    return maintain(description_queue.approve,request)
+
+
+@app.post("/api/job-management/descriptions/{action}")
+def description_control(action: Literal["run", "pause", "resume"]):
+    if DEMO or PREVIEW:
+        raise HTTPException(409, "Employer checks require the desktop workspace.")
+    message = maintain(description_queue.control, action)
+    description_queue.wake.set()
+    return dict(message=message)
 
 
 @app.post("/api/job-management/enrich")

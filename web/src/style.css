@@ -1943,3 +1943,19 @@ button.stat label {
   .skillSaveNotice > div { flex: 1 1 180px; }
   .skillSaveNotice button svg { display: none; }
 }
+
+/* Wrap queue counts independently so the same panel fits both settings layouts. */
+.employerChecks { margin: 20px 0; padding: 16px 0; border-block: 1px solid var(--line) }
+.employerChecks dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); gap:10px; margin:16px 0 }
+.employerChecks dl div { padding:12px; border:1px solid var(--line); border-radius:9px }
+.employerChecks dt { font-size:13px; color:var(--muted) }
+.employerChecks dd { margin:4px 0 0; font-size:22px; font-weight:700; color:var(--mint) }
+.adzunaDetails a { color:var(--mint) }
+/* Keep long job text and repeated location choices scrollable within settings. */
+.groupReview label { display:block; margin:12px 0; overflow-wrap:anywhere }
+.groupReview select,.groupReview textarea { display:block; width:100%; max-width:100%; margin-top:6px }
+.groupReview textarea { min-height:130px }
+.groupReview a { color:var(--mint) }
+.groupReview .employerText,.groupChoices { white-space:pre-wrap; max-height:280px; overflow:auto; overflow-wrap:anywhere }
+.groupChoices { margin-bottom:14px }
+.groupChoices input { width:auto; margin-right:9px }

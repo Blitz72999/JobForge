@@ -50,6 +50,13 @@ On Windows, the screen sends a request to Python on your computer. Python reads 
 3. [server/workflow.py](server/workflow.py) `_discover` records source summaries and calls [server/desktop.py](server/desktop.py) `notify_jobs` with private and federal counts when appropriate.
 4. [web/src/JobManagement.tsx](web/src/JobManagement.tsx) `perform` requests a preview or a confirmed action. POST /api/job-management/review leads to [server/job_management.py](server/job_management.py) `review` for stored jobs.
 
+## Retrieve and review employer descriptions
+
+1. [server/main.py](server/main.py) `lifespan` starts [server/description_queue.py](server/description_queue.py) `start` alongside scheduled searches. Its `batch` selects eligible Adzuna excerpts from SQLite and skips paused, protected, expired and cooling-down items.
+2. [server/employer_pages.py](server/employer_pages.py) `PublicPages.lookup` checks the employer's public index and reads candidate pages. `extract` reads JobPosting data or the Leidos description. `select` checks location and evidence using [server/enrichment.py](server/enrichment.py) `choose`.
+3. [server/description_queue.py](server/description_queue.py) `commit` rechecks the record before [server/job_management.py](server/job_management.py) `reparse` rebuilds inferred fields. A failed match keeps the excerpt and records a retry time or an alternative for review.
+4. [web/src/JobManagement.tsx](web/src/JobManagement.tsx) `EmployerChecks` displays counts and controls the queue. `GroupReview` requests matching excerpts from `review_groups`. After confirmation, `approve` updates only the selected jobs. Existing drafts stay unchanged.
+
 ## Understand a match percentage
 
 1. [server/jobs.py](server/jobs.py) `match` compares job skills with [server/skills.py](server/skills.py) `matching_skills` from the saved skills field. Other requirements use broader resume evidence.

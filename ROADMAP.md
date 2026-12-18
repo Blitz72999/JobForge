@@ -155,3 +155,7 @@ Browser tests cover the skill heading and evidence labels, draft additions, the 
 ## Workflow documentation
 
 The offline source index covers tracked files, direct Python calls through project imports, frontend module imports and desktop routes. Follow the numbered workflows for callbacks, dynamic dispatch and browser messages. Recheck native Windows startup, real provider responses and local model behavior on the target machine when those paths change. This documentation update used automated fixtures.
+
+## Employer descriptions in 1.18.0
+
+Public index and description formats checked for MV Transportation, Sedgwick and Leidos. Coverage is limited by current public listings, title changes and location differences. Extend the allowlist only after verifying each employer's public interface. The grouped review also works for repeated excerpts from other employers. Automatic drafting settings and existing drafts are unchanged. The packaged Windows host, live paid providers and long-running retry intervals on a Windows machine remain unverified.

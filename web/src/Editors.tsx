@@ -711,13 +711,30 @@ function AdzunaDescription({
         <AdzunaStatus job={job} />
       </div>
       <p>
-        {job.enrichment?.source
-          ? "Fields and match ratings use the longer listing found locally. Check the original before applying. Existing drafts stay unchanged."
-          : job.fullDescription
-            ? "Fields and match ratings use your pasted posting. Existing drafts stay unchanged."
-            : job.enrichment?.reason ||
-              "Adzuna limits search descriptions to 500 characters. Qualifications may be missing from this match."}
+        {job.enrichment?.url
+          ? "Fields and match ratings use the employer’s posting. Existing drafts stay unchanged."
+          : job.enrichment?.source
+            ? "Fields and match ratings use the longer listing found locally. Check the original before applying. Existing drafts stay unchanged."
+            : job.fullDescription
+              ? "Fields and match ratings use your pasted posting. Existing drafts stay unchanged."
+              : job.enrichment?.reason ||
+                "Adzuna limits search descriptions to 500 characters. Qualifications may be missing from this match."}
       </p>
+      {job.enrichment?.url && (
+        <a href={job.enrichment.url} target="_blank" rel="noreferrer">
+          View employer posting ↗
+        </a>
+      )}
+      {!job.fullDescription && job.employerCheck?.reason && (
+        <p className="hint">
+          {job.employerCheck.reason}{" "}
+          {job.employerCheck.attempts >= 3
+            ? "Automatic attempts exhausted."
+            : "Next check after " +
+              new Date(job.employerCheck.after * 1000).toLocaleDateString() +
+              "."}
+        </p>
+      )}
       {job.enrichment?.excerpt && (
         <details>
           <summary>Original Adzuna excerpt</summary>
