@@ -171,3 +171,7 @@ Shared checkboxes cover job lists and pickers, including the tracker board and i
 ## Expanded JSearch batching in 1.21.0
 
 Expanded searches accept a 1–20 page cap. Raw result counts drive the short-response fallback, independent of IT filtering and deduplication. Fixtures cover 200 jobs in a full response and 2,810 raw listings across 281 calls with 300 credits reserved when every response contains ten jobs. The latter includes the initial 20-credit reservation. These are controlled examples. Native Windows, account-specific response sizes, live throttling and actual billing remain unverified.
+
+## Expanded search recovery in 1.22.0
+
+64 targeted checks passed for provider parsing, retry sizing, delayed retries, outage stops, daily limits, saved pagination, topic rotation and browser settings. A simulated JSearch 504 twice followed by success used 20, 5 and 1 credits. A simulated Adzuna 400 on page 2 at 50 resumed at page 3 at 25 and retained that size after interruption. Actual billing, provider availability, account-specific rejection causes and native Windows behavior remain unverified.

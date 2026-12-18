@@ -212,3 +212,44 @@ def test_small_budget_restart_resets_history_after_success(adzuna):
     assert calls[-1][1]["where"] == "Virginia"
     plan = aggregators.query_plan("Adzuna", s, "IT", "Virginia")
     assert not plan.get("page")
+
+
+def test_smaller_pages_preserve_offset_and_resume(adzuna):
+    s, calls, setup, _ = adzuna
+
+    # Request page two at 50, recover at the identical offset at 25, then
+    # interrupt the run. The next refresh must continue from row 76.
+    def handler(i, params):
+        if i == 2:
+            return httpx.Response(400, text="results_per_page test-secret")
+        if i in (4, 6):
+            return httpx.Response(403)
+        return response(i)
+
+    setup(handler)
+    result = workflow.discover(s, keyword="security", location="New York")
+    assert result["count"] == 2 and len(result["errors"]) == 1
+    report = result["reports"][0]
+    assert (
+        "HTTP 400" in report and "results_per_page" in report and "test-secret" not in str(result)
+    )
+    assert "2 requests reserved for failed calls" in report
+    workflow.discover(s, keyword="security", location="New York")
+    assert [(page, p["results_per_page"]) for page, p in calls] == [
+        (1, 50),
+        (2, 50),
+        (3, 25),
+        (4, 25),
+        (4, 25),
+        (5, 25),
+    ]
+    assert s["AdzunaPageSize"] == 50
+
+
+def test_bad_adzuna_query_is_bounded(adzuna):
+    s, calls, setup, _ = adzuna
+    setup(lambda i, p: httpx.Response(400) if i <= 3 else response(i, 1))
+    result = workflow.discover(s, sector="Private")
+    assert [p["results_per_page"] for _, p in calls[:3]] == [50, 25, 10]
+    assert calls[3][1]["what"] != calls[0][1]["what"]
+    assert len(result["errors"]) == 1 and result["count"] > 0

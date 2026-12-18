@@ -102,6 +102,11 @@ class ExpandedSearch:
         with Session() as db:
             self.left = budget(db, s, name)["remaining"]
         self.calls = 0
+        self.failed = 0
+        self.outages = 0
+        self.recovered = 0
+        self.recovery_example = ""
+        self.size_cap = s["AdzunaPageSize"]
         self.page_cap = s["JSearchBatchPages"] if name == "JSearch" else 1
         self.returned = 0
         self.largest = 0
@@ -150,37 +155,112 @@ class ExpandedSearch:
         self.consume(1, self.left)
         return list(self.jobs.values())
 
-    # Work through the queue within an allocation, charging reserved units and collecting
-    # unique jobs for the caller to ingest.
-    def consume(self, index, allocation):
-        queue = self.groups[index]
-        while queue and allocation > 0 and self.left > 0 and not self.stopped:
-            scope = queue.popleft()
+    def fetch(self, scope, index, allocation):
+        # Retry from the last committed or newly accepted position. Every attempt
+        # goes through reserve(), even if the previous one returned no listings.
+        base = {**scope, **scope.get("pending", {})}
+        if "pending" in scope and not scope["pending"].get("empty"):
+            base.pop("empty", None)
+        for key in ("pending", "recent", "reserved"):
+            base.pop(key, None)
+        label = (
+            f"{scope['term']} · {scope['place'] or 'US'} · {'today' if index != 2 else 'history'}"
+        )
+        adzuna = self.name == "Adzuna"
+        original = base.get("page_size", self.settings["AdzunaPageSize"])
+        offset = (base.get("page", 1) - 1) * original
+        size = min(original, self.size_cap)
+        attempts = []
+        while True:
+            step = base.copy()
             pages = min(self.page_cap, allocation, self.left)
-            step = {**scope, **scope.get("pending", {})}
-            if "pending" in scope and not scope["pending"].get("empty"):
-                step.pop("empty", None)
-            for key in ("pending", "recent", "reserved"):
-                step.pop(key, None)
+            if adzuna:
+                # Choose a boundary that represents the exact same row. A page 2
+                # at 50 rows resumes at page 3 at 25 rows, never page 2 at 25.
+                while offset % size:
+                    size -= 1
+                step.update(page_size=size, page=offset // size + 1)
             if self.last_call is not None:
-                time.sleep(max(0, self.interval - (time.monotonic() - self.last_call)))
+                delay = 2 ** (len(attempts) - 1) if attempts else 0
+                # Backoff starts after a failed response, even for a slow 504.
+                time.sleep(max(delay, self.interval - (time.monotonic() - self.last_call)))
             if date.today() != self.day:
                 self.stopped = True
                 self.errors.append("Day changed. Refresh to use the new daily budget.")
-                return
+                return step, [], False
             self.last_call = time.monotonic()
+            error = None
             try:
                 batch, _, more = private_search(
                     self.name, {**self.settings, self.name + "Pages": pages}, "", "", plan=step
                 )
             except (SourceError, IncompleteSearch) as exc:
-                batch = getattr(exc, "jobs", [])
-                more = False
-                self.errors.append(
-                    f"{scope['term']} · {scope['place'] or 'US'} · {'today' if index != 2 else 'history'} · {exc}"
-                )
-                # A broken cursor affects only this query. Provider errors stop the run.
-                self.stopped = not step.get("pending", {}).get("paused")
+                error = exc
+                batch, more = getattr(exc, "jobs", []), False
+
+            reserved = step.get("reserved", 0)
+            if reserved:
+                self.calls += 1
+                self.left -= reserved
+                self.spent[index] += reserved
+                allocation -= reserved
+            if reserved < pages:
+                self.stopped = True
+            amount = (
+                f"{size} results/page"
+                if adzuna
+                else f"{reserved} page{'s' if reserved != 1 else ''}"
+            )
+            if error is None:
+                self.outages = 0
+                if adzuna and attempts:
+                    self.size_cap = min(self.size_cap, size)
+                if attempts:
+                    self.recovered += 1
+                    self.recovery_example = f"{label} · " + " → ".join([*attempts, amount + " OK"])
+                return step, batch, more
+
+            self.failed += reserved
+            attempts.append(f"{amount} · {error}" if reserved else str(error))
+            transient = getattr(error, "transient", False)
+            code = getattr(error, "code", None)
+            shrink = adzuna and code == 400 and size > 1
+            if transient and not adzuna:
+                # Keep subsequent topics small as well during this refresh.
+                self.page_cap = max(1, reserved // 4)
+            if (
+                (transient or shrink)
+                and len(attempts) < 3
+                and allocation
+                and self.left
+                and not self.stopped
+            ):
+                if shrink:
+                    size = next(n for n in (50, 25, 10, 5, 1) if n < size)
+                continue
+
+            # Query rejection and expired cursors are local. Credentials, usage
+            # limits and unknown provider errors must never fan out across topics.
+            self.errors.append(label + " · " + " → ".join(attempts))
+            if transient or code in (400, 422):
+                self.outages += 1
+                if self.outages >= 2:
+                    self.stopped = True
+                    self.errors.append(
+                        "Provider paused after two consecutive searches failed. Retry later."
+                    )
+            elif not step.get("pending", {}).get("paused"):
+                self.stopped = True
+            return step, batch, more
+
+    # Debit all attempts against this stage before rotating to the next topic.
+    def consume(self, index, allocation):
+        queue = self.groups[index]
+        while queue and allocation > 0 and self.left > 0 and not self.stopped:
+            scope = queue.popleft()
+            before = self.left
+            step, batch, more = self.fetch(scope, index, allocation)
+            allocation -= before - self.left
             if self.name == "JSearch" and "returned" in step:
                 count = step["returned"]
                 self.returned += count
@@ -214,14 +294,6 @@ class ExpandedSearch:
                     scope["pending"]["day"] = scope["day"]
             if more:
                 queue.append(scope)
-            reserved = step.get("reserved", 0)
-            if reserved:
-                self.calls += 1
-                self.left -= reserved
-                self.spent[index] += reserved
-                allocation -= reserved
-            if reserved < pages:
-                self.stopped = True
 
     # Explain how the allowance was divided. A request, a reserved credit and an imported
     # posting are different counts.
@@ -234,6 +306,11 @@ class ExpandedSearch:
             if not any(self.groups)
             else "daily budget used"
         )
+        # Report outcomes separately without refunding any uncertain charges.
+        unit = "requests" if self.name == "Adzuna" else "credits"
+        status += f" · {sum(self.spent) - self.failed} {unit} reserved for successful calls · {self.failed} {unit} reserved for failed calls"
+        if self.recovered:
+            status += f" · recovered {self.recovered} · last recovery {self.recovery_example}"
         if self.name == "Adzuna":
             return f"{self.calls} requests · local past day {local} · US past day {us} · history {history} · {status}"
         fallback = " · switched to single pages after a short batch" if self.fallback else ""

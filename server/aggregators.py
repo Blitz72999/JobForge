@@ -26,7 +26,12 @@ lock = Lock()
 
 
 class SourceError(Exception):
-    pass
+    # Expanded searches use structured metadata for retry decisions. Only the
+    # sanitized message is ever passed to the activity log or browser.
+    def __init__(self, message, *, code=None, transient=False):
+        super().__init__(message)
+        self.code = code
+        self.transient = transient or code in (408, 500, 502, 503, 504)
 
 
 # Look up the keys only when needed. The UI can show whether a provider is configured without
@@ -200,6 +205,10 @@ def private_search(name, s, keyword, location, *, test=False, plan=None):
     jobs = []
     seen = set()
     plan = plan if plan is not None else query_plan(name, s, keyword, location, restart=True)
+    # A numbered page is meaningful only with its original size. A standard
+    # refresh can inherit progress saved by Expanded Adzuna after a fallback.
+    if name == "Adzuna" and "page_size" in plan:
+        s = {**s, "AdzunaPageSize": plan["page_size"]}
     cursor = plan.get("cursor", "")
     # Detect cycles across scheduled runs without keeping old provider tokens.
     fingerprints = list(plan.get("fingerprints", []))
@@ -223,7 +232,7 @@ def private_search(name, s, keyword, location, *, test=False, plan=None):
                 metrics=plan,
             )
         except SourceError as exc:
-            if cursor and str(exc).startswith(("HTTP 400 ", "HTTP 410 ", "HTTP 422 ")):
+            if cursor and exc.code in (400, 410, 422):
                 plan["pending"] = {"paused": True}
                 raise IncompleteSearch(
                     jobs, "Saved cursor rejected. Search paused. Restart to request fresh results."
@@ -258,6 +267,8 @@ def private_search(name, s, keyword, location, *, test=False, plan=None):
             fingerprints=fingerprints[-64:],
             done=not more,
         )
+        if name == "Adzuna":
+            plan["pending"]["page_size"] = s["AdzunaPageSize"]
         if not more:
             break
     return jobs, units if single else step, more
@@ -400,7 +411,11 @@ def private_page(
             follow_redirects=False,
         )
     except httpx.TimeoutException:
-        raise SourceError("Request timed out. Retry later or narrow the search.") from None
+        raise SourceError(
+            "Request timed out. Retry later or narrow the search.", transient=True
+        ) from None
+    except (httpx.ReadError, httpx.WriteError, httpx.RemoteProtocolError):
+        raise SourceError("Connection interrupted.", transient=True) from None
     except httpx.HTTPError:
         raise SourceError("Connection failed. Check network, proxy and TLS settings.") from None
     code = res.status_code
@@ -419,10 +434,27 @@ def private_page(
             else "Unexpected provider response.",
         )
         if name == "Adzuna" and code in (400, 422):
-            hint += " Try a smaller Adzuna page size in Job Source Settings."
+            # Match known parameter names only. Error bodies can echo the
+            # authenticated URL, so never copy arbitrary provider text.
+            fields = [
+                key
+                for key in (
+                    "results_per_page",
+                    "max_days_old",
+                    "sort_by",
+                    "sort_dir",
+                    "where",
+                    "what",
+                )
+                if key in res.text[:2048].lower()
+            ]
+            if fields:
+                hint = "Check Adzuna parameters " + ", ".join(fields) + "."
+            if not s.get("AdzunaExpanded"):
+                hint += " Try a smaller Adzuna page size in Job Source Settings."
         if name == "JSearch" and code in (401, 403):
             hint += " Use an OpenWeb Ninja key, not a RapidAPI key."
-        raise SourceError(f"HTTP {code} · {hint}")
+        raise SourceError(f"HTTP {code} · {hint}", code=code)
     try:
         data = res.json()
     except ValueError:

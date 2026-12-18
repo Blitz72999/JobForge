@@ -267,6 +267,14 @@ Manual and scheduled refreshes share the same position for matching provider, ke
 **Over 1 week old** appears after seven full calendar days from the posted date. Missing dates stay untagged. **Review extracted fields** suggests IT specialty, experience level, appointment, relocation, telework and travel from the listing. Unclear matches use N/A where available. Check the original listing before relying on defaults. You can correct suggestions without changing the source posting.
 
 
+### Expanded search recovery in 1.22.0
+
+Expanded JSearch and Expanded Adzuna automatically retry temporary server errors and timeouts up to twice per batch, within the current allocation. Retries wait at least one second and then two seconds. JSearch can step down from 20 pages to 5 to 1. On HTTP 400, Adzuna tries smaller pages, typically 50, 25 and 10 results. A saved Adzuna position keeps its effective page size. If sizes change, JobForge aligns the next request to the same row offset. Live listings may shift while a search runs.
+
+An isolated failed query yields to the next queued search. Two consecutive exhausted server or query failures pause that provider for this refresh. Credential, access and rate-limit errors stop that provider immediately. Standard searches and connection tests keep their existing request limits.
+
+Activity Logs separates reservations for successful and failed calls and shows the latest recovery. Both count toward JobForge’s limits because failed calls may be billable. Check your provider dashboard for actual charges.
+
 ### Getting more JSearch results in 1.21.0
 
 In **Job Source Settings**, enable JSearch and choose **Pro** only if your provider subscription covers the displayed budget. Under **Expanded JSearch**, set **JSearch pages per request** to **20 pages · up to 200 jobs** and save. Use **Private Jobs → Refresh feeds** to collect listings. Leave the keyword blank for multiple topics. **Test JSearch** checks just one page and imports nothing.
@@ -291,7 +299,7 @@ To enable this Windows feature, open **Job Source Settings → JSearch**, check 
 
 With 300 credits available and a home state, a single refresh targets 50 credits for local listings posted today, 100 for US listings posted today and 150 for older and current listings in the all-dates search. Each request covers up to 20 pages. Unused allocations transfer to searches that still have results. Without a home state, the app uses your default location or the whole US. Explicit locations limit all queries to the chosen area. **United States now** skips the local stage. The smaller per-refresh page control and history reserve apply only when Expanded JSearch is off.
 
-Leave **Search jobs** blank to use the default keywords and up to 12 additional IT topics. Each line is a separate search. The starting topic rotates daily. Coverage depends on the budget and results. A typed keyword overrides the list. Cursors are independent for each term, area and date filter. Later runs continue active searches. Today's search resets each local day. **Restart search** revisits the beginning and still respects usage caps. An expired or cycling cursor pauses that search. Provider failures stop the remaining JSearch requests and preserve earlier batches.
+Leave **Search jobs** blank to use the default keywords and up to 12 additional IT topics. Each line is a separate search. The starting topic rotates daily. Coverage depends on the budget and results. A typed keyword overrides the list. Cursors are independent for each term, area and date filter. Later runs continue active searches. Today's search resets each local day. **Restart search** revisits the beginning and still respects usage caps. An expired or cycling cursor pauses that search. Earlier batches are preserved if later calls fail. See the recovery rules above.
 
 **Overview** and **Private Jobs** show local credit reservations. JobForge estimates a sustainable daily budget from the daily limit, the rolling 31-day limit and when earlier reservations will expire. It deducts credits already reserved today. The projection uses the current daily budget for 31 days. At 300 per day that is 9,300 credits. One manual or scheduled refresh can spend the entire available budget. Disable scheduled API searches if you prefer manual control.
 

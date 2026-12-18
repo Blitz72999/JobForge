@@ -261,3 +261,48 @@ def test_expanded_batch_cap_and_nested_cursor(search):
     assert [p.get("cursor") for p in calls] == [None, "continue", None, "continue"]
     assert "largest response 50" in result["reports"][0]
     assert workflow.discover(s, keyword="network", nationwide=True)["count"] == 0
+
+
+def test_timeout_recovery_and_backoff(search, monkeypatch):
+    s, calls, setup = search
+    delays = []
+    monkeypatch.setattr(expanded.time, "sleep", delays.append)
+    setup(lambda i, p: httpx.Response(504, text="fixture-secret") if i <= 2 else response(i))
+    result = workflow.discover(s, keyword="security engineer", location="New York")
+    assert [p["num_pages"] for p in calls] == [20, 5, 1, 1]
+    assert delays[:2] == [1, 2]
+    assert not result["errors"] and result["count"] == 2
+    report = result["reports"][0]
+    assert "HTTP 504" in report and "fixture-secret" not in report
+    assert (
+        "2 credits reserved for successful calls" in report
+        and "25 credits reserved for failed calls" in report
+    )
+    with Session() as db:
+        assert expanded.budget(db, s)["today"] == 27
+
+
+def test_outage_moves_on_then_stops(search):
+    s, calls, setup = search
+    setup(lambda i, p: httpx.Response(503))
+    result = workflow.discover(s, sector="Private")
+    assert len(calls) == 6 and calls[0]["query"] != calls[3]["query"]
+    assert "Provider paused" in str(result["errors"])
+    assert "29 credits reserved for failed calls" in result["reports"][0]
+
+
+def test_rejected_topic_does_not_block_other_topics(search):
+    s, calls, setup = search
+    setup(lambda i, p: httpx.Response(422) if i == 1 else response(i))
+    result = workflow.discover(s, sector="Private")
+    assert len(result["errors"]) == 1 and result["count"] > 0
+    assert calls[0]["query"] != calls[1]["query"]
+
+
+def test_retry_respects_last_credit(search):
+    s, calls, setup = search
+    s["JSearchDaily"] = 3
+    setup(lambda i, p: httpx.Response(504))
+    result = workflow.discover(s, keyword="engineer", nationwide=True)
+    assert sum(p["num_pages"] for p in calls) == 3
+    assert "3 credits reserved for failed calls" in result["reports"][0]
