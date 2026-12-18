@@ -1,10 +1,12 @@
 # Check how matching local records improve short postings. Verify that the update reuses stored
 # text without calling another provider.
+from threading import Event
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from server import aggregators, enrichment, main, workflow
+from server import aggregators, enrichment, main, preparation, workflow
 from server.db import Session, rows
 from server.jobs import Job, Settings, ingest
 
@@ -240,13 +242,20 @@ def test_new_adzuna_uses_saved_board_before_scheduled_drafts(monkeypatch, excerp
         "private_search",
         lambda *a, **kw: ([posting(posted=str(today), description=excerpt)], 1, False),
     )
-    monkeypatch.setattr(workflow, "match", lambda *a: dict(score=99, recommendation="Apply"))
+    with Session.begin() as db:
+        workflow.add(db, "settings", s)
+    monkeypatch.setattr(preparation, "match", lambda *a: dict(score=99, recommendation="Apply"))
     generated = []
-    monkeypatch.setattr(
-        workflow, "generate", lambda db, r, opt: generated.append(r.body["description"])
-    )
+
+    def compose(p, j, s, opt):
+        if j["source"] == "Adzuna":
+            generated.append(j["description"])
+        return dict(kind=opt.kind, approved=False, text="Fixture")
+
+    monkeypatch.setattr(preparation, "compose", compose)
     result = workflow.discover(s, scheduled=True, sector="Private")
     assert not result["errors"] and result["count"] == 1
+    preparation.batch(Event())
     # Nearby dates alone cannot turn a generic excerpt into draft evidence.
     assert generated == ([LONG, LONG] if excerpt == INTRO else [])
 
@@ -292,9 +301,14 @@ def test_partial_adzuna_skips_scheduled_drafts(monkeypatch, mode):
         workflow.add(db, "profile", {"verified": True, "skills": "Linux"})
     settings = Settings(boards="", Adzuna=True, scheduleApis=True, autonomy=mode).model_dump()
     monkeypatch.setattr(workflow, "private_search", lambda *a, **kw: ([posting()], 1, False))
-    monkeypatch.setattr(workflow, "match", lambda *a: dict(score=100, recommendation="Apply"))
-    monkeypatch.setattr(workflow, "generate", lambda *a: pytest.fail("Unexpected scheduled draft"))
+    with Session.begin() as db:
+        workflow.add(db, "settings", settings)
+    monkeypatch.setattr(preparation, "match", lambda *a: dict(score=100, recommendation="Apply"))
+    monkeypatch.setattr(
+        preparation, "compose", lambda *a: pytest.fail("Unexpected scheduled draft")
+    )
     result = workflow.discover(settings, scheduled=True, sector="Private")
+    preparation.batch(Event())
     assert result["count"] == 1 and not result["errors"]
     with Session() as db:
         job = rows(db, "job").first().body

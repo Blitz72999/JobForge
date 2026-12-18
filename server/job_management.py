@@ -229,6 +229,8 @@ def removable(db, records):
                 for k in (
                     "saved",
                     "drafts",
+                    # A pending user-requested package is intentional work.
+                    "prepareRequested",
                     "answers",
                     "applied",
                     "submitted",

@@ -36,7 +36,7 @@ A moving bar and JobForge logo indicate that the workspace is opening. The bar s
 
 ## Clearance filtering and skill review in 1.14.0
 
-**Hide jobs requiring active clearance** appears next to **US only** on Overview, Recommended Jobs, Private Jobs and Federal Jobs. It starts enabled and remembers your choice in this browser. It also applies to the quick search. It leaves imports, notifications, automatic drafting and Application Tracker unchanged. Jobs offering a path to obtain clearance or listing it only as a preference should stay visible. Wording varies, especially in excerpts. Toggle the filter off to double-check and verify the original posting.
+**Hide jobs requiring active clearance** appears next to **US only** on Overview, Recommended Jobs, Private Jobs and Federal Jobs. It starts enabled and remembers your choice in this browser. It also applies to the quick search. It leaves imports, new-job alerts and Application Tracker unchanged. Save the filters on Recommended Jobs to apply them to automatic preparation. Jobs offering a path to obtain clearance or listing it only as a preference should stay visible. Wording varies, especially in excerpts. Toggle the filter off to double-check and verify the original posting.
 
 **Confirm eligibility** has no direct effect on your score. A separate qualification in the scored evidence can still affect the result. Verify the hiring path, citizenship and security requirements yourself.
 
@@ -61,7 +61,7 @@ JobForge recalculates reports when you load your jobs. Common headings and admin
 
 Use the **Settings** gear at the top right. The **System** group appears at the top of the sidebar while you’re in Settings or one of its subpages. On a small screen, use the menu button to open the sidebar. You can still reach Settings from the profile or storage indicator.
 
-In **Recommended Jobs**, change **Minimum match (%)** to a whole number from 0 to 100 and select **Save threshold**. The saved value also controls Top matches and supplies the initial federal shortlist minimum. In the Windows app it affects automatic drafting in the two assisted modes that prepare documents on a schedule. It does not change which jobs the feeds import.
+In **Recommended Jobs**, change **Minimum match (%)** to a whole number from 0 to 100 and select **Save threshold**. The saved value also controls Top matches and supplies the initial federal shortlist minimum. In the Windows app it affects automatic drafting in Semi-autonomous and Advanced assisted modes. It does not change which jobs the feeds import.
 
 In **Document History**, check individual documents or use **Select this page**. Selections carry across pages and clear when you change filters. Choose **Delete selected**, review the list and confirm. If a selected version has changed, the whole deletion is canceled. The trash icon still removes one document. Removing the current draft also removes it from the studio and application package. Previous versions stay read-only. You can prepare missing documents again from the job. Submitted snapshots, other versions and exported files stay intact. Removal cannot be undone.
 
@@ -113,7 +113,7 @@ Open **Settings → Job Management** in the Windows app. Employer checks start a
 - Supported links on saved listings or public posting pages can identify Greenhouse, Lever, Ashby and SmartRecruiters boards. An employer and job match with supporting evidence verifies a board for future private refreshes. Existing provider pauses still apply. Disabling discovery stops automatic inclusion of learned feeds without changing your configured list. New board searches use their normal IT filters.
 - Coverage depends on accessible sources. Blocked pages, incompatible links, unavailable feeds, ambiguous openings and missing location evidence may leave descriptions partial. The SmartRecruiters background lookup checks the first 100 listings. A verified board's normal feed refresh uses standard pagination.
 - **Review possible matches** groups identical excerpts and uncertain alternatives. Verify the employer and duties, then confirm only the locations that represent the same opening. You can paste a full description once for several postings.
-- Existing drafts stay unchanged. A partial match can reach 100% on limited evidence. Scheduled searches skip automatic drafting for Adzuna excerpts and uncertain matches. A job enriched with a full description during the import can qualify. If the description arrives later, use Generate package on demand. Review the complete requirements and regenerate drafts as needed. Choose **Settings → Workflow → Autonomy → Assisted** and save to keep drafting on demand. Advanced Firefox assistance also requires Advanced assisted mode.
+- Existing drafts stay unchanged. A partial match can reach 100% on limited evidence. Incomplete Adzuna jobs stay out of automatic drafting. When the full description arrives, the background queue rechecks the new match score. Review the complete requirements and regenerate drafts as needed. Choose **Settings → Workflow → Autonomy → Assisted** and save to keep drafting on demand. Advanced Firefox assistance also requires Advanced assisted mode.
 
 ## Local Adzuna enrichment
 
@@ -126,6 +126,17 @@ JobForge compares the employer and job title, checks location, and looks for sup
 - **Needs review** means the match was uncertain or the longer text could not be processed. The description stays unchanged. You can still paste the full posting yourself.
 
 An automatic match refreshes inferred fields and the match rating against your profile. It keeps the Adzuna link and ID, structured source fields, corrections, bookmarks, notes, drafts and application history. Manually entered jobs, user-edited descriptions, completed applications and archived postings are skipped. Previously discarded text cannot be recovered unless the listing appears again. There is no need to reset the database.
+
+## Recommended job preparation in 1.24.0
+
+On Windows open **Recommended Jobs → Document preparation**. Save the minimum match separately. Select a tailoring mode and daily job limit (default 10), check **Automatically prepare recommended jobs** and click **Save preparation settings**. Enabling from Manual or Assisted switches to Semi-autonomous. Existing Semi-autonomous and Advanced assisted installations start enabled on upgrade, including for older eligible jobs. Uncheck and save to stop unattended preparation.
+
+- JobForge checks saved jobs on startup and after imports, profile updates, enrichment or other workspace changes. A verified resume, sufficient match score and an open, pre-application status are required. Incomplete Adzuna postings, submitted applications, expired listings and Skip recommendations are excluded.
+- Automatic runs prioritize the highest scores and use the saved US and active-clearance exclusions (both initially on) and the preference to hide possibly expired listings. The location and clearance checks are estimates. Search text, bookmarks and temporary stage filters only narrow manual batches.
+- **Prepare all eligible jobs** requests missing documents across all pages of the current filtered results after confirmation. This works even with automation off. Manual requests run first and bypass the automatic limit. They persist across restarts. Changing automation settings does not cancel explicit manual requests.
+- One job counts once even when it needs both documents. The limit resets at local midnight. Pending and processing show current work. Completed and failed counts cover today’s background runs. Failed jobs can be retried manually. The worker revisits eligible automatic failures the next day.
+- The worker saves missing documents from the same verified profile, leaves existing drafts unchanged and moves completed packages to **Ready for review**. The in-app bell and enabled Windows alerts report completion. Removing a current draft prevents automatic recreation for that job. Use explicit preparation to replace missing documents.
+- Leave JobForge running in the tray. No extra paid searches are required. The worker uses the configured local model or template fallback. Always review both documents and submit applications yourself.
 
 ## Recommended Jobs and Adzuna in 1.10.3
 
@@ -201,7 +212,7 @@ Review tools, quantities, scope and responsibility yourself. Automated checks ca
 
 Once installed, local drafting works offline with saved jobs. JobForge sends selected resume excerpts and posting details to Ollama on 127.0.0.1 port 11434. No OpenAI API key or inference fees are required. Refreshing online job sources still uses the internet and any applicable provider quotas. The hosted browser edition uses the built-in model and templates.
 
-Every mode supports user-initiated package generation. Manual and Assisted keep drafting on demand. Semi-autonomous checks configured boards at the chosen interval and drafts for newly discovered jobs meeting the threshold. Advanced assisted also enables user-initiated Firefox suggestions. The scheduler checks for due work every 30 seconds, including on startup. All modes compute deterministic estimates. Inspect activity logs and refresh the workspace to see background changes.
+Every mode supports user-initiated package generation. Manual and Assisted keep drafting on demand. Semi-autonomous can automatically prepare eligible matches independently of the board refresh interval. Advanced assisted also enables user-initiated Firefox suggestions. The scheduler checks for due work every 30 seconds, including on startup. All modes compute deterministic estimates. Inspect activity logs and refresh the workspace to see background changes.
 
 ## Firefox
 

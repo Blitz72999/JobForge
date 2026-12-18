@@ -19,7 +19,7 @@ function reviewKey(j: Job) {
     j.stamp,
     "review",
     j.history?.length,
-    j.history?.at(-1)?.stamp,
+    j.reviewPackageAt || j.history?.at(-1)?.stamp,
   ]);
 }
 function dueKey(j: Job) {

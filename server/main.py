@@ -27,6 +27,7 @@ from . import (
     expanded,
     expiration,
     job_management,
+    preparation,
     screening,
     skill_review,
 )
@@ -68,6 +69,7 @@ async def lifespan(app):
             seed(db)
     stop = desktop_stop() or Event()
     worker = None if DEMO or PREVIEW else start_scheduler(stop)
+    drafting = None if DEMO or PREVIEW else preparation.start(stop)
     descriptions = None if DEMO or PREVIEW else description_queue.start(stop)
     try:
         yield
@@ -79,6 +81,8 @@ async def lifespan(app):
             worker.join()
         if descriptions:
             descriptions.join()
+        if drafting:
+            drafting.join()
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -654,6 +658,21 @@ def correct(id: int, job: Job, db=DB):
 
 # Build a package for one job. Both documents should tie back to the same verified profile,
 # even if the editor has unsaved changes.
+# Manual batches are durable, independent of the automatic daily limit.
+@app.get("/api/preparation")
+def preparation_status(db=DB):
+    return preparation.status(db)
+
+
+@app.post("/api/preparation")
+def prepare_recommendations(selection: preparation.Selection):
+    if DEMO or PREVIEW:
+        raise HTTPException(409, "Background preparation requires the desktop app.")
+    result = maintain(preparation.enqueue, selection)
+    preparation.wake.set()
+    return result
+
+
 @app.post("/api/jobs/{id}/prepare")
 def prepare(
     id: int,
@@ -806,7 +825,8 @@ def delete_version(db, item):
         if not is_current:
             raise conflict
         del drafts[item.kind]
-        row.body = dict(row.body, drafts=drafts)
+        # Deleting a draft must not cause the worker to recreate it.
+        row.body = dict(row.body, drafts=drafts, holdAutomaticDrafts=True, prepareRequested=False)
         query = select(Record).where(
             Record.kind == "revision",
             Record.body["job"].as_integer() == item.job,

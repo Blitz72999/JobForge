@@ -1,8 +1,10 @@
 # Separate scheduled discovery from profile-dependent preparation. Exercise the local inference
 # boundary without using a live application.
+from threading import Event
+
 import httpx
 
-from server import ai, workflow
+from server import ai, preparation, workflow
 from server.db import Session, add, migrate, rows
 from server.jobs import Job, Settings
 from server.profile import Profile
@@ -64,6 +66,7 @@ def test_scheduled_prepare(monkeypatch):
     )
     assert workflow.discover(s, scheduled=True)["count"] == 1
     assert workflow.discover(s, scheduled=True)["count"] == 0
+    preparation.batch(Event())
     with Session() as db:
         j = rows(db, "job", 1).first().body
         assert j["status"] == "Ready for review" and not j["applied"] and len(j["drafts"]) == 2

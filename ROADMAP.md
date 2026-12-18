@@ -183,3 +183,7 @@ Expanded searches accept a 1–20 page cap. Raw result counts drive the short-re
 ## Adzuna enrichment and recommendations in 1.23.0
 
 Removed sort_dir, strengthened local evidence and isolated incomplete Adzuna listings from recommendations. Added board discovery, structured public detail lookup, durable hourly limits and source controls. 79 targeted tests passed, covering supported feed fixtures, sorting, budgets, scheduling, protected jobs, retries, expiry, review, recommendations and responsive dashboard controls. No live provider calls or native Windows testing. Actual public coverage, provider permissions, response formats and enrichment rate remain unverified. SmartRecruiters background inventory is limited to its first 100 jobs. No completeness score, model-based extraction or extension changes in this release.
+
+## Recommended job preparation in 1.24.0
+
+Desktop document preparation now evaluates existing and new matches after workspace changes, including manual imports and delayed enrichment. One-time requests and daily counts persist in SQLite. The queue skips deleted drafts during automatic passes. 38 targeted checks passed for the worker, limits, package integrity, stale data, late enrichment, settings, browser layouts, review notifications and shutdown. Native Windows tray delivery, live Ollama output, workload performance on a large personal database and filter interpretation across all employer wording remain unverified.

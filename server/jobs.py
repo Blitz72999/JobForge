@@ -120,6 +120,13 @@ class Settings(Input):
     minimum: int = Field(50000, ge=0)
     levels: str = "Junior, Mid-level"
     employment: str = "Full-time"
+    # Autonomy remains the master switch. These settings also apply after
+    # editing a profile or enriching a posting outside scheduled discovery.
+    autoPrepare: bool = True
+    prepareLimit: int = Field(10, ge=1, le=1000)
+    prepareMode: Literal["Conservative", "Balanced", "Aggressive"] = "Balanced"
+    prepareUS: bool = True
+    prepareHideClearance: bool = True
     threshold: int = Field(75, ge=0, le=100)
     weights: dict[str, int] = WEIGHTS
     autonomy: Literal["Manual", "Assisted", "Semi-autonomous", "Advanced assisted"] = "Assisted"

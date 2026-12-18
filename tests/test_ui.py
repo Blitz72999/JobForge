@@ -1380,3 +1380,30 @@ def test_enrichment_dashboard(url):
             page.set_viewport_size({"width": width, "height": 840})
             assert panel.evaluate("el=>el.scrollWidth <= el.clientWidth + 1")
         browser.close()
+
+
+def test_recommended_preparation_controls(url):
+    # A preview server may save preferences but cannot start a desktop worker.
+    # Verify mobile fit, automation opt-in and persistence independently.
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=shutil.which("chromium"))
+        page = b.new_page()
+        page.goto(url)
+        page.get_by_text("Recommended Jobs", exact=True).first.click()
+        panel = page.locator(".prepPanel")
+        toggle = panel.get_by_label("Automatically prepare recommended jobs")
+        expect(toggle).not_to_be_checked()
+        toggle.check()
+        expect(panel.get_by_text("Saving turns on", exact=False)).to_be_visible()
+        panel.get_by_label("Daily job limit").fill("4")
+        panel.get_by_label("Tailoring mode").select_option("Aggressive")
+        panel.get_by_text("Save preparation settings").click()
+        expect(panel.get_by_text("Automatic · 0 of 4", exact=False)).to_be_visible()
+        page.reload()
+        page.get_by_text("Recommended Jobs", exact=True).first.click()
+        expect(toggle).to_be_checked()
+        expect(panel.get_by_label("Tailoring mode")).to_have_value("Aggressive")
+        for width in [1260, 390]:
+            page.set_viewport_size(dict(width=width, height=820))
+            assert panel.evaluate("el=>el.scrollWidth<=el.clientWidth+1")
+        b.close()

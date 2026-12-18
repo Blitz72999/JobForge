@@ -69,7 +69,7 @@ On Windows, the screen sends a request to Python on your computer. Python reads 
 
 ## Tailor a resume and cover letter
 
-1. For scheduled searches, [server/workflow.py](server/workflow.py) `prepare_if_recommended` skips incomplete Adzuna descriptions before evaluating the match. Manual preparation follows the steps below.
+1. [web/src/Preparation.tsx](web/src/Preparation.tsx) saves automatic limits, mode and filters and sends one-time job IDs to [server/main.py](server/main.py) `prepare_recommendations`. [server/preparation.py](server/preparation.py) `start` monitors workspace changes and local midnight. `candidates` prioritizes explicit requests and ranks automatic matches. `prepare` composes missing documents outside the database transaction and rechecks the profile, settings, posting and budget before saving. `finish` updates daily counters and review status. The in-app bell and [server/desktop.py](server/desktop.py) `notify_ready` report completion.
 2. [web/src/JobTools.tsx](web/src/JobTools.tsx) `JobSelect` identifies the posting. `prepare` requests POST /api/jobs/{id}/prepare. [server/main.py](server/main.py) `prepare` checks the verified profile and prepares the requested package.
 3. For a single document, [web/src/Editors.tsx](web/src/Editors.tsx) `Studio` uses the generate route. [server/main.py](server/main.py) `draft` calls [server/workflow.py](server/workflow.py) `generate`.
 4. Both paths use [server/materials.py](server/materials.py) `compose`. Its `ordered` helper uses [server/ai.py](server/ai.py) `rank` and [server/semantic.py](server/semantic.py) `encode` to prioritize relevant resume passages. Model2Vec compares text.

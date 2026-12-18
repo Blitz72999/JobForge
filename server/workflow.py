@@ -16,7 +16,7 @@ from .aggregators import (
     recent_first,
     save_progress,
 )
-from .db import Session, add, audit, get, latest, now, rows
+from .db import Session, add, audit, latest, now, rows
 from .expanded import ExpandedSearch
 from .feeds import IncompleteSearch, fetch, smart_details
 from .jobs import (
@@ -30,7 +30,7 @@ from .jobs import (
     it_role,
     match,
 )
-from .materials import Options, compose
+from .materials import compose
 
 mutex = RLock()
 
@@ -150,31 +150,6 @@ def discover(
         search_lock.release()
 
 
-# Only prepare documents for open postings above the saved cutoff. Which jobs enter the
-# database is decided earlier.
-def prepare_if_recommended(db, r, s):
-    j = r.body
-    # An excerpt can score 100% on very little evidence. Only use an Adzuna
-    # posting for scheduled drafts once enrichment has supplied the full text.
-    # The explicit Prepare and Generate actions remain available on demand.
-    if j.get("source") == "Adzuna" and not j.get("fullDescription"):
-        return
-    if expiration.availability(j, r.stamp, s)["label"].startswith("Expired"):
-        return
-    m = match(j, profile(db), s)
-    if m["score"] is not None and m["score"] >= s["threshold"] and m["recommendation"] != "Skip":
-        for kind in ("Federal resume" if federal(j) else "Resume", "Cover letter"):
-            generate(
-                db,
-                r,
-                Options(
-                    kind=kind,
-                    tone="Formal federal" if federal(j) else "Professional",
-                ),
-            )
-        change(db, r, status="Ready for review")
-
-
 def discovered_boards(db):
     # Use one gate for both scheduled and manual searches. Discovery never
     # enables paid providers or edits the user's configured board list.
@@ -192,7 +167,6 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
     errors = []
     reports = []
     duplicate_postings = []
-    pending_adzuna = []
     lines = [line.strip() for line in s["boards"].splitlines() if line.strip()]
     # Verified employer boards participate in the usual import, IT filtering,
     # provider pause and duplicate checks. Keep metered sources independent.
@@ -337,18 +311,11 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
                         if changes:
                             r.body = {**r.body, **changes}
                     continue
+                # preparation.py evaluates committed jobs after enrichment.
+                # The same limit covers scheduled and manual discovery.
                 new += 1
                 if federal(j):
                     new_federal += 1
-                if (
-                    scheduled
-                    and s["autonomy"] in ("Semi-autonomous", "Advanced assisted")
-                    and latest(db, "profile")
-                ):
-                    if job.source == "Adzuna":
-                        pending_adzuna.append(r.id)
-                    else:
-                        prepare_if_recommended(db, r, s)
         name = line.split()[0] + " " + BOARD_NAMES[line] if line in BOARD_NAMES else line
         added = new - before
         if expired:
@@ -360,10 +327,6 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
         db.connection().exec_driver_sql("BEGIN IMMEDIATE")
         if any(not name.startswith("USAJOBS ") for name, _ in sources):
             enrichment.enrich(db, duplicate_postings, automatic=True)
-            for job_id in pending_adzuna:
-                r = get(db, "job", job_id)
-                if r.body["status"] == "Discovered" and not r.body["drafts"]:
-                    prepare_if_recommended(db, r, s)
         expiration.cleanup(db, {**s, **latest(db, "settings")}, automatic=True)
         for report in reports:
             audit(db, report)

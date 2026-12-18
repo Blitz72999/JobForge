@@ -150,3 +150,20 @@ def install():
 
 if __name__ == "__main__":
     install()
+
+
+def notify_ready(preferences, federal):
+    # The in-app bell follows the Ready for review transition independently.
+    # Keep job details off the Windows lock screen and honor muted sectors.
+    icon = _tray_icon
+    if (
+        icon is None
+        or not preferences["jobNotifications"]
+        or not preferences["notifyFederal" if federal else "notifyPrivate"]
+    ):
+        return
+    try:
+        if icon.visible:
+            icon.notify("Resume and cover letter ready for review.", "JobForge")
+    except Exception:
+        logging.getLogger(__name__).warning("Windows document notification unavailable")

@@ -3,6 +3,7 @@
 import { JobBatch, JobCheck, StatusActions } from "./JobBatch";
 import { useNotices } from "./useNotices";
 import { needsClearance } from "./clearance";
+import { Preparation } from "./Preparation";
 import { MatchInsights } from "./MatchInsights";
 import { listingVisible } from "./expiration";
 import {
@@ -343,6 +344,7 @@ function App() {
         "Federal Jobs",
         "Recommended Jobs",
         "Application Tracker",
+        "Application Queue",
       ].includes(page)
     )
       return;
@@ -890,13 +892,32 @@ function App() {
                       <strong>{settings.threshold}% minimum match</strong> ·
                       Based on your master resume and available posting details.
                       This minimum also applies to Top matches
-                      {!hosted && " and scheduled drafting"}.
+                      {!hosted && " and document preparation"}.
                       {profile &&
                         !filtered.length &&
                         (query || stage || saved
                           ? " Clear the search, stage or Saved filter to see more jobs."
                           : " Check your US only filter or lower the minimum above.")}
                     </p>
+                  )}
+                  {page === "Recommended Jobs" && !hosted && !state.demo && (
+                    <Preparation
+                      key={[
+                        settings.autonomy,
+                        settings.autoPrepare,
+                        settings.prepareMode,
+                        settings.prepareLimit,
+                        settings.prepareUS,
+                        settings.prepareHideClearance,
+                      ].join("-")}
+                      settings={settings}
+                      jobs={filtered}
+                      run={run}
+                      verified={!!profile?.verified}
+                      preview={state.preview}
+                      usOnly={usOnly}
+                      hideClearance={hideClearance}
+                    />
                   )}
                   <JobList
                     key={page}
