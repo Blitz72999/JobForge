@@ -2162,7 +2162,7 @@ function SearchProvider({
       </div>
       <p>
         {name === "JSearch"
-          ? "Use a direct OpenWeb Ninja key. RapidAPI keys use a different service. Google for Jobs may include LinkedIn, Indeed, Glassdoor and ZipRecruiter. Coverage varies."
+          ? "Test JSearch checks only one page (up to 10 jobs). Use a direct OpenWeb Ninja key. RapidAPI keys use a different service. Google for Jobs may include LinkedIn, Indeed, Glassdoor and ZipRecruiter. Coverage varies."
           : "Search Adzuna’s US listings using your app ID and app key. Check full requirements on the original listing."}
       </p>
       <label className="check">
@@ -2197,12 +2197,45 @@ function SearchProvider({
         </label>
         <p>
           {name === "JSearch"
-            ? "Search multiple IT specialties in batches of up to 20 pages."
+            ? "Search multiple IT specialties and automatically follow available pages."
             : "Rotate IT specialties one page per request. A full £8 plan refresh takes at least three minutes."}{" "}
           A refresh can use the entire daily budget, including scheduled runs.
         </p>
         {v[name + "Expanded"] && (
           <>
+            {name === "JSearch" && (
+              <>
+                <label>
+                  JSearch pages per request
+                  <select
+                    value={v.JSearchBatchPages}
+                    onChange={(e) =>
+                      set({ ...v, JSearchBatchPages: Number(e.target.value) })
+                    }
+                  >
+                    {Array.from({ length: 20 }, (_, i) => i + 1)
+                      .reverse()
+                      .map((n) => (
+                        <option value={n} key={n}>
+                          {n} {n === 1 ? "page" : "pages"} · up to {n * 10} jobs
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <p className="hint">
+                  Each page costs one credit. If a large request returns just 10
+                  jobs, JobForge switches to single pages for the rest of that
+                  refresh. Choose 1 page to use one credit at a time from the
+                  start.
+                </p>
+                <p>
+                  At your daily limit, up to{" "}
+                  {Number(v.JSearchDaily * 10).toLocaleString("en-US")} listings
+                  could be returned before filtering, duplicates and rolling
+                  limits. Save settings, then use Private Jobs → Refresh feeds.
+                </p>
+              </>
+            )}
             <p>
               JobForge targets half the available budget for{" "}
               {name === "JSearch"

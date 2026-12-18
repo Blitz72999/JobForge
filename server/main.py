@@ -359,6 +359,8 @@ def test_provider(name: Literal["JSearch", "Adzuna"], db=DB):
     try:
         jobs, _, _ = private_search(name, settings(db), "", "", test=True)
         message = f"Connected. {len(jobs)} readable postings before IT and duplicate checks."
+        if name == "JSearch":
+            message += " Test only checks one page (up to 10). Use Private Jobs → Refresh feeds to import multiple pages."
     except SourceError as exc:
         message = str(exc)
     audit(db, name + " · Test · " + message)

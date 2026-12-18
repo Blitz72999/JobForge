@@ -82,8 +82,9 @@ def areas(s, location, nationwide):
 def hint(s, keyword, location, nationwide, name="JSearch"):
     count = len(terms(s, keyword, name))
     places = " and ".join(place or "United States" for place in areas(s, location, nationwide))
+    pages = s["JSearchBatchPages"]
     size = (
-        "up to 20 pages per request"
+        f"up to {pages} {'page' if pages == 1 else 'pages'} per request · up to {10 * pages} postings"
         if name == "JSearch"
         else f"{s['AdzunaPageSize']} results requested per page"
     )
@@ -101,6 +102,10 @@ class ExpandedSearch:
         with Session() as db:
             self.left = budget(db, s, name)["remaining"]
         self.calls = 0
+        self.page_cap = s["JSearchBatchPages"] if name == "JSearch" else 1
+        self.returned = 0
+        self.largest = 0
+        self.fallback = False
         self.spent = [0, 0, 0]
         self.jobs = {}
         self.errors = []
@@ -151,7 +156,7 @@ class ExpandedSearch:
         queue = self.groups[index]
         while queue and allocation > 0 and self.left > 0 and not self.stopped:
             scope = queue.popleft()
-            pages = min(20, allocation, self.left) if self.name == "JSearch" else 1
+            pages = min(self.page_cap, allocation, self.left)
             step = {**scope, **scope.get("pending", {})}
             if "pending" in scope and not scope["pending"].get("empty"):
                 step.pop("empty", None)
@@ -176,6 +181,17 @@ class ExpandedSearch:
                 )
                 # A broken cursor affects only this query. Provider errors stop the run.
                 self.stopped = not step.get("pending", {}).get("paused")
+            if self.name == "JSearch" and "returned" in step:
+                count = step["returned"]
+                self.returned += count
+                self.largest = max(self.largest, count)
+                # A multi-page call can deliver only one page. Keep the
+                # original reservation, but spend one credit at a time on
+                # the remaining cursors and topics instead of reserving
+                # another 20 for each small reply. Never retry a spent page.
+                if step["reserved"] > 1 and (count == 10 or (more and 0 < count < 10)):
+                    self.page_cap = 1
+                    self.fallback = True
             for job in batch:
                 self.jobs.setdefault(job.requisition or job.url, job)
             if more and not batch and step.get("empty"):
@@ -220,7 +236,9 @@ class ExpandedSearch:
         )
         if self.name == "Adzuna":
             return f"{self.calls} requests · local past day {local} · US past day {us} · history {history} · {status}"
+        fallback = " · switched to single pages after a short batch" if self.fallback else ""
         return (
             f"{self.calls} requests · {sum(self.spent)} credits reserved · "
+            f"{self.returned} returned before filtering · largest response {self.largest}{fallback} · "
             f"local today {local} · US today {us} · history {history} · {status}"
         )

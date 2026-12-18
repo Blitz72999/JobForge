@@ -80,6 +80,8 @@ class Settings(Input):
     apiLocation: str = Field("", max_length=150)
     singleApiRequest: bool = True
     JSearchExpanded: bool = False
+    # Expanded runs have a daily budget and a separate cap per HTTP call.
+    JSearchBatchPages: int = Field(20, ge=1, le=20)
     JSearchTopics: str = Field(IT_TOPICS, max_length=2000)
     AdzunaTopics: str = Field(IT_TOPICS, max_length=2000)
     AdzunaExpanded: bool = False

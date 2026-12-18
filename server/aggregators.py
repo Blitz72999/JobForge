@@ -220,6 +220,7 @@ def private_search(name, s, keyword, location, *, test=False, plan=None):
                 cursor,
                 units,
                 today="day" in plan,
+                metrics=plan,
             )
         except SourceError as exc:
             if cursor and str(exc).startswith(("HTTP 400 ", "HTTP 410 ", "HTTP 422 ")):
@@ -355,7 +356,9 @@ def batch_report(plan, name="JSearch"):
 
 # Translate a request into JSearch headers or Adzuna parameters. Limit error details so an
 # authenticated URL cannot leak into the activity log.
-def private_page(name, s, keyword, location, values, page, cursor, units, *, today=False):
+def private_page(
+    name, s, keyword, location, values, page, cursor, units, *, today=False, metrics=None
+):
     term = keyword
     city = location
     headers = {"Accept": "application/json"}
@@ -442,6 +445,10 @@ def private_page(name, s, keyword, location, values, page, cursor, units, *, tod
         records = data
     if not isinstance(records, list):
         raise SourceError(f"HTTP {code} · Unexpected response format. Missing listings array.")
+    # Count raw provider rows before conversion and deduplication. Keep these
+    # diagnostics outside pending so no response payload enters saved cursors.
+    if name == "JSearch" and metrics is not None:
+        metrics["returned"] = len(records)
     jobs = []
     unsafe = 0
     for row in records:
@@ -472,7 +479,15 @@ def private_page(name, s, keyword, location, values, page, cursor, units, *, tod
     info = data if isinstance(data, dict) else {}
     if name == "JSearch":
         # Only pass opaque tokens to the same fixed API host. Empty pages may still advance.
-        for part in (info, info.get("data"), info.get("pagination"), info.get("meta")):
+        # The documented continuation is data.cursor. An echoed top-level
+        # cursor must not override a nested continuation or an explicit end.
+        nested = info.get("data")
+        if isinstance(nested, dict) and ("cursor" in nested or "next_cursor" in nested):
+            token = nested.get("next_cursor") or nested.get("cursor")
+            if isinstance(token, str) and token.strip():
+                return jobs, token, True
+            return jobs, "", False
+        for part in (info, info.get("pagination"), info.get("meta")):
             if isinstance(part, dict):
                 token = part.get("next_cursor") or part.get("cursor")
                 if isinstance(token, str) and token.strip():

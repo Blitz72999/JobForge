@@ -391,11 +391,20 @@ def test_expanded_budget_settings(url):
         expect(page.get_by_label("Expanded JSearch")).not_to_be_checked()
         page.get_by_role("button", name="Pro 300 daily").click()
         expect(page.get_by_label("Expanded JSearch")).to_be_checked()
+        pages = page.get_by_role("combobox", name="JSearch pages per request", exact=True)
+        expect(pages).to_have_value("20")
+        pages.select_option("5")
         assert "cybersecurity" in page.get_by_label("Additional IT searches").input_value()
         expect(page.get_by_label("JSearch pages per refresh")).to_have_count(0)
         page.get_by_text("Save settings", exact=True).last.click()
         page.get_by_text("Settings saved", exact=True).wait_for()
         page.get_by_text("Overview", exact=True).first.click()
+        assert (
+            page.evaluate(
+                """async()=> (await (await fetch('/api/state',{headers:{'X-JobForge':'1'}})).json()).settings.JSearchBatchPages"""
+            )
+            == 5
+        )
         panel = page.locator(".creditPanel")
         for value in ["300", "10,000", "9,300"]:
             expect(panel.get_by_text(value, exact=True)).to_be_visible()

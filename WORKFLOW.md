@@ -39,8 +39,8 @@ On Windows, the screen sends a request to Python on your computer. Python reads 
 
 1. [web/src/Editors.tsx](web/src/Editors.tsx) `JSearchLimits` and `AdzunaLimits` set local budgets. [web/src/SearchCredits.tsx](web/src/SearchCredits.tsx) displays usage. The provider controls the actual subscription.
 2. [server/workflow.py](server/workflow.py) `_discover` chooses the search strategy. [server/aggregators.py](server/aggregators.py) `query_plan` finds the saved position for standard searches. `private_search` continues pages or `recent_first` checks fresh results alongside history.
-3. For expanded searches, [server/expanded.py](server/expanded.py) `ExpandedSearch.run` distributes the budget. `consume` advances a search within its allocation.
-4. [server/aggregators.py](server/aggregators.py) `reserve` accounts for usage, `private_page` requests provider data and `convert` translates each posting. `save_progress` or the expanded plan's save method records where to resume.
+3. For expanded searches, [server/expanded.py](server/expanded.py) `ExpandedSearch.run` distributes the budget. `consume` advances a search within its allocation. The JSearch batch cap limits requested pages per call. A one-page response to a larger request can switch the rest of the run to single pages.
+4. [server/aggregators.py](server/aggregators.py) `reserve` accounts for usage, `private_page` requests provider data and `convert` translates each posting. The raw response count is recorded before conversion for the Expanded JSearch summary. `save_progress` or the expanded plan's save method records where to resume.
 5. Page contents can shift as new jobs arrive. A recent pass can revisit a posting. The import step checks for duplicates before creating another job.
 
 ## Import, enrich and re-evaluate jobs

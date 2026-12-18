@@ -267,6 +267,14 @@ Manual and scheduled refreshes share the same position for matching provider, ke
 **Over 1 week old** appears after seven full calendar days from the posted date. Missing dates stay untagged. **Review extracted fields** suggests IT specialty, experience level, appointment, relocation, telework and travel from the listing. Unclear matches use N/A where available. Check the original listing before relying on defaults. You can correct suggestions without changing the source posting.
 
 
+### Getting more JSearch results in 1.21.0
+
+In **Job Source Settings**, enable JSearch and choose **Pro** only if your provider subscription covers the displayed budget. Under **Expanded JSearch**, set **JSearch pages per request** to **20 pages · up to 200 jobs** and save. Use **Private Jobs → Refresh feeds** to collect listings. Leave the keyword blank for multiple topics. **Test JSearch** checks just one page and imports nothing.
+
+[OpenWeb Ninja’s search documentation](https://www.openwebninja.com/api/jsearch/docs) describes up to 10 jobs per page and 1–20 pages per HTTP request. Each page consumes a credit. Pro raises the allowance. The provider controls how many jobs it returns. A refresh can spend the entire remaining daily allowance. Repeated listings, missing links, IT filtering and prior imports reduce the number of new jobs.
+
+Activity Logs reports the total returned before filtering, largest response, HTTP requests, reserved credits and new jobs. If a multi-page response contains 10 results, or fewer positive results with another cursor, Expanded JSearch switches to one page per call for the remaining budget that run. The first reservation stays counted. No cursor means that search has ended. Other active topics and scopes can still use the remaining allowance. If your largest response consistently stays at 10, set the control to **1 page** to avoid a large first reservation. This can take longer due to more network calls.
+
 ### JSearch daily discovery in 1.3.0
 
 Under **Job Source Settings → JSearch**, choose **Prioritize today’s JSearch postings** to check the provider’s **today** filter before continuing an independent all-dates search. The provider defines the time window. This is not a guaranteed rolling 24-hour search. A completed daily search resets on the next local calendar day. Refreshes on the same day resume an unfinished batch or continue history. **Restart search** starts both searches over for the selected area and can spend additional credits.

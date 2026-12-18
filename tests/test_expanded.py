@@ -60,6 +60,8 @@ def test_full_day(search):
     assert not result["errors"] and result["count"] == 3000
     assert len(result["reports"]) == 1 and "private-marker" not in str(result)
     assert all(1 <= p["num_pages"] <= 20 for p in calls)
+    assert "largest response 200" in result["reports"][0]
+    assert "switched" not in result["reports"][0]
 
     def total(recent, local=None):
         return sum(
@@ -105,7 +107,11 @@ def test_scoped_refresh_and_reallocation(search):
     s, calls, setup = search
     setup(lambda i, p: response(i, str(i) if "date_posted" in p else None))
     result = workflow.discover(s, keyword="cloud", location="Austin, TX")
-    assert "local today 280" in result["reports"][0]
+    # The sparse response triggers single-page continuation. One history
+    # credit finishes that scope, leaving the other 299 for local postings.
+    assert "local today 299" in result["reports"][0]
+    assert "history 1" in result["reports"][0]
+    assert calls[0]["num_pages"] == 20 and all(p["num_pages"] == 1 for p in calls[1:])
     assert all(p["query"] == "cloud in Austin, TX" for p in calls)
     assert sum(p["num_pages"] for p in calls) == 300
 
@@ -131,7 +137,9 @@ def test_provider_error_preserves_jobs_and_cursors(search):
     )
     result = workflow.discover(s, keyword="network", nationwide=True)
     assert len(calls) == 2 and "429" in result["errors"][0] and result["count"] == 1
-    assert "40 credits reserved" in result["reports"][0]
+    # Keep the first reservation, then charge the failed single-page attempt.
+    assert [p["num_pages"] for p in calls] == [20, 1]
+    assert "21 credits reserved" in result["reports"][0]
     workflow.discover(s, keyword="network", nationwide=True)
     assert calls[2]["cursor"] == "progress"
     assert all("Virginia" not in p["query"] for p in calls)
@@ -216,3 +224,40 @@ def test_custom_credit_limits_and_existing_reservations():
         assert budget["remaining"] == 0 and budget["periodRemaining"] == 192
         for value in [-1, 1.25, 2**53]:
             assert c.post("/api/settings", json={"JSearchPeriod": value}).status_code == 422
+
+
+def test_pro_ten_results_per_call_continues_under_budget(search):
+    # Model a provider returning 10 despite a 20-page request. Follow each
+    # distinct cursor with one reserved unit and never recycle a spent page.
+    s, calls, setup = search
+    setup(lambda i, p: response(i, f"token-{i}", 10))
+    result = workflow.discover(s, keyword="network", nationwide=True)
+    assert not result["errors"]
+    assert len(calls) == 281 and result["count"] == 2810
+    assert calls[0]["num_pages"] == 20
+    assert calls[1]["cursor"] == "token-1"
+    assert all(p["num_pages"] == 1 for p in calls[1:])
+    assert sum(p["num_pages"] for p in calls) == 300
+    assert "2810 returned before filtering" in result["reports"][0]
+    assert "largest response 10" in result["reports"][0]
+    assert "switched to single pages" in result["reports"][0]
+    assert "token-" not in str(result)
+
+
+def test_expanded_batch_cap_and_nested_cursor(search):
+    s, calls, setup = search
+    s.update(JSearchBatchPages=5, JSearchDaily=20)
+
+    def respond(i, params):
+        data = response(i, "continue" if i % 2 else None, params["num_pages"] * 10).json()
+        # Top-level metadata can echo an earlier cursor. Respect the actual
+        # nested page token including the null end-of-results marker.
+        return httpx.Response(200, json={**data, "cursor": "old"})
+
+    setup(respond)
+    result = workflow.discover(s, keyword="network", nationwide=True)
+    assert not result["errors"] and result["count"] == 200
+    assert [p["num_pages"] for p in calls] == [5] * 4
+    assert [p.get("cursor") for p in calls] == [None, "continue", None, "continue"]
+    assert "largest response 50" in result["reports"][0]
+    assert workflow.discover(s, keyword="network", nationwide=True)["count"] == 0

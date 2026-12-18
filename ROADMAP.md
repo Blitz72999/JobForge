@@ -167,3 +167,7 @@ Scheduled preparation skips incomplete Adzuna postings in both automatic modes. 
 ## Bulk status changes and unread notifications in 1.20.0
 
 Shared checkboxes cover job lists and pickers, including the tracker board and incomplete Adzuna selection. Status updates preserve the same job history and submission rules as individual changes. The browser remembers viewed review events and cleared follow-ups on this device. Targeted tests cover stale batches, application snapshots, queue cleanup, read persistence and another review after a status change. Cross-browser read synchronization is outside this implementation. Native Windows was not exercised.
+
+## Expanded JSearch batching in 1.21.0
+
+Expanded searches accept a 1–20 page cap. Raw result counts drive the short-response fallback, independent of IT filtering and deduplication. Fixtures cover 200 jobs in a full response and 2,810 raw listings across 281 calls with 300 credits reserved when every response contains ten jobs. The latter includes the initial 20-credit reservation. These are controlled examples. Native Windows, account-specific response sizes, live throttling and actual billing remain unverified.
