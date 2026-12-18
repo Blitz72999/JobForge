@@ -106,6 +106,9 @@ class ExpandedSearch:
         self.outages = 0
         self.recovered = 0
         self.recovery_example = ""
+        self.diagnostic = []
+        self.omit = set()
+        self.skip_local = self.skip_recent = False
         self.size_cap = s["AdzunaPageSize"]
         self.page_cap = s["JSearchBatchPages"] if name == "JSearch" else 1
         self.returned = 0
@@ -170,6 +173,11 @@ class ExpandedSearch:
         original = base.get("page_size", self.settings["AdzunaPageSize"])
         offset = (base.get("page", 1) - 1) * original
         size = min(original, self.size_cap)
+        # Only one diagnostic sequence per refresh. Intermediate pages are
+        # disposable until their location and date match this exact scope.
+        stages = []
+        previous = None
+        reductions = 0
         attempts = []
         while True:
             step = base.copy()
@@ -180,8 +188,16 @@ class ExpandedSearch:
                 while offset % size:
                     size -= 1
                 step.update(page_size=size, page=offset // size + 1)
+            omitted = self.omit.union(stages[1:])
+            if stages:
+                # Never compare a broader probe to a saved fingerprint or
+                # advance a continuation using a different sort order.
+                if omitted.intersection({"results_per_page", "where", "max_days_old"}):
+                    step.pop("fingerprints", None)
+                if stages[0] == "keyword":
+                    step["page"] = 1
             if self.last_call is not None:
-                delay = 2 ** (len(attempts) - 1) if attempts else 0
+                delay = 2 ** (len(attempts) - 1) if attempts and not stages else 0
                 # Backoff starts after a failed response, even for a slow 504.
                 time.sleep(max(delay, self.interval - (time.monotonic() - self.last_call)))
             if date.today() != self.day:
@@ -192,7 +208,11 @@ class ExpandedSearch:
             error = None
             try:
                 batch, _, more = private_search(
-                    self.name, {**self.settings, self.name + "Pages": pages}, "", "", plan=step
+                    self.name,
+                    {**self.settings, self.name + "Pages": pages, "_adzunaOmit": omitted},
+                    "",
+                    "",
+                    plan=step,
                 )
             except (SourceError, IncompleteSearch) as exc:
                 error = exc
@@ -211,32 +231,90 @@ class ExpandedSearch:
                 if adzuna
                 else f"{reserved} page{'s' if reserved != 1 else ''}"
             )
+            code = getattr(error, "code", None)
+            invalid = adzuna and code in (400, 422)
+            if error is not None:
+                self.failed += reserved
+            if stages:
+                # The current stage is the last field added. The remaining
+                # fields stay out of the request until this stage succeeds.
+                stage = stages[0]
+                detail = f"{stage} {size}" if stage == "results_per_page" else stage
+                self.diagnostic.append(f"{detail} · {error or 'OK'}")
+                if error is None:
+                    previous = step, batch, more
+                    stages.pop(0)
+                    if not stages:
+                        self.outages = 0
+                        self.size_cap = min(self.size_cap, size)
+                        return previous
+                    if not allocation or not self.left:
+                        self.errors.append(
+                            label + " · Diagnostic allocation exhausted. Position unchanged."
+                        )
+                        return base, [], False
+                    continue
+                if invalid and stage in ("sort_by", "sort_dir"):
+                    # The preceding response already honored both scope filters.
+                    # Reuse it directly without a duplicate paid request.
+                    self.omit.update(stages)
+                    self.size_cap = min(self.size_cap, size)
+                    self.diagnostic.append("Using last working sort options")
+                    self.outages = 0
+                    return previous
+                if invalid and stage in ("where", "max_days_old"):
+                    # Fall back through the user's own US/history queues. Never
+                    # store nationwide results under a city or old jobs as new.
+                    self.size_cap = min(self.size_cap, size)
+                    if stage == "where":
+                        self.skip_local = True
+                        self.diagnostic.append("Location unavailable. Skipping local searches")
+                    else:
+                        self.skip_recent = True
+                        self.diagnostic.append("Date filter unavailable. Using all-dates searches")
+                    self.errors.append(label + f" · {stage} rejected · {error}")
+                    return base, [], False
+                if (
+                    invalid
+                    and stage == "results_per_page"
+                    and size > 1
+                    and reductions < 2
+                    and allocation
+                    and self.left
+                ):
+                    reductions += 1
+                    size = next(n for n in (50, 25, 10, 5, 1) if n < size)
+                    continue
+                self.errors.append(label + f" · Diagnostic failed at {stage} · {error}")
+                self.stopped = True
+                return base, [], False
+
             if error is None:
                 self.outages = 0
-                if adzuna and attempts:
-                    self.size_cap = min(self.size_cap, size)
                 if attempts:
                     self.recovered += 1
                     self.recovery_example = f"{label} · " + " → ".join([*attempts, amount + " OK"])
                 return step, batch, more
 
-            self.failed += reserved
             attempts.append(f"{amount} · {error}" if reserved else str(error))
             transient = getattr(error, "transient", False)
-            code = getattr(error, "code", None)
-            shrink = adzuna and code == 400 and size > 1
+            if invalid and not self.diagnostic and allocation and self.left and not self.stopped:
+                self.diagnostic.append(f"{label} · {error}")
+                stages.append("keyword")
+                stages.append("results_per_page")
+                if scope["place"]:
+                    stages.append("where")
+                if index != 2:
+                    stages.extend(
+                        field
+                        for field in ("max_days_old", "sort_by", "sort_dir")
+                        if field not in base.get("omit_sort", ())
+                    )
+                continue
             if transient and not adzuna:
                 # Keep subsequent topics small as well during this refresh.
                 self.page_cap = max(1, reserved // 4)
-            if (
-                (transient or shrink)
-                and len(attempts) < 3
-                and allocation
-                and self.left
-                and not self.stopped
-            ):
-                if shrink:
-                    size = next(n for n in (50, 25, 10, 5, 1) if n < size)
+            if transient and len(attempts) < 3 and allocation and self.left and not self.stopped:
                 continue
 
             # Query rejection and expired cursors are local. Credentials, usage
@@ -258,6 +336,8 @@ class ExpandedSearch:
         queue = self.groups[index]
         while queue and allocation > 0 and self.left > 0 and not self.stopped:
             scope = queue.popleft()
+            if (self.skip_local and scope["place"]) or (self.skip_recent and index != 2):
+                continue
             before = self.left
             step, batch, more = self.fetch(scope, index, allocation)
             allocation -= before - self.left
@@ -309,6 +389,8 @@ class ExpandedSearch:
         # Report outcomes separately without refunding any uncertain charges.
         unit = "requests" if self.name == "Adzuna" else "credits"
         status += f" · {sum(self.spent) - self.failed} {unit} reserved for successful calls · {self.failed} {unit} reserved for failed calls"
+        if self.diagnostic:
+            status += " · Adzuna diagnostic · " + " → ".join(self.diagnostic)
         if self.recovered:
             status += f" · recovered {self.recovered} · last recovery {self.recovery_example}"
         if self.name == "Adzuna":

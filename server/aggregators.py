@@ -4,6 +4,7 @@
 
 import hashlib
 import json
+import re
 from datetime import UTC, date, datetime, timedelta
 from threading import Lock
 from urllib.parse import unquote_plus, urlsplit
@@ -209,6 +210,11 @@ def private_search(name, s, keyword, location, *, test=False, plan=None):
     # refresh can inherit progress saved by Expanded Adzuna after a fallback.
     if name == "Adzuna" and "page_size" in plan:
         s = {**s, "AdzunaPageSize": plan["page_size"]}
+        # Keep the same order for the rest of this day's numbered pages,
+        # including a refresh that changes back to standard mode.
+        if "day" in plan:
+            saved = set(plan.get("omit_sort", [])) & {"sort_by", "sort_dir"}
+            s["_adzunaOmit"] = saved.union(s.get("_adzunaOmit", ()))
     cursor = plan.get("cursor", "")
     # Detect cycles across scheduled runs without keeping old provider tokens.
     fingerprints = list(plan.get("fingerprints", []))
@@ -269,6 +275,10 @@ def private_search(name, s, keyword, location, *, test=False, plan=None):
         )
         if name == "Adzuna":
             plan["pending"]["page_size"] = s["AdzunaPageSize"]
+            if "day" in plan and s.get("_adzunaOmit"):
+                plan["pending"]["omit_sort"] = sorted(
+                    {"sort_by", "sort_dir"}.intersection(s["_adzunaOmit"])
+                )
         if not more:
             break
     return jobs, units if single else step, more
@@ -365,6 +375,46 @@ def batch_report(plan, name="JSearch"):
     return message
 
 
+def adzuna_reason(res, values):
+    # Provider errors can repeat the full URL or identifiers. Extract only
+    # diagnostic vocabulary from structured fields, never raw HTML or URLs.
+    try:
+        body = res.json()
+    except ValueError:
+        body = {}
+    if not isinstance(body, dict):
+        return ""
+    words = set(
+        """
+        invalid missing unknown unsupported unrecognised unrecognized incorrect
+        value parameter parameters input request bad error validation failed
+        api key id app_key app_id authentication authorization access denied
+        unauthorized forbidden credentials expired disabled inactive application
+        account subscription plan required quota exceeded limit rate reached
+        location country language page results_per_page where what max_days_old
+        sort_by sort_dir date distance up down must be between and or is not
+        a valid integer positive greater than less maximum minimum allowed
+        available for this search field supplied no found invalidparameter
+        invalidrequest invalidcredentials badrequest
+    """.split()
+    )
+    reasons = []
+    for field in ("exception", "error", "message", "error_description", "display"):
+        message = body.get(field)
+        if isinstance(message, dict):
+            message = message.get("message")
+        if not isinstance(message, str):
+            continue
+        for secret in values:
+            if secret:
+                message = message.replace(secret, " ")
+        tokens = re.findall(r"[a-z0-9_]+", re.sub(r"https?://\S+", "", message.lower()))
+        safe = " ".join(token for token in tokens[:32] if token in words)
+        if safe and safe not in reasons:
+            reasons.append(safe)
+    return " / ".join(reasons)[:180]
+
+
 # Translate a request into JSearch headers or Adzuna parameters. Limit error details so an
 # authenticated URL cannot leak into the activity log.
 def private_page(
@@ -402,6 +452,10 @@ def private_page(
             params.update(max_days_old=1, sort_by="date", sort_dir="down")
         if city:
             params["where"] = city
+        # ExpandedSearch alone can omit optional fields during a diagnosis.
+        # Credentials, endpoint and keyword remain fixed for every probe.
+        for field in s.get("_adzunaOmit", ()):
+            params.pop(field, None)
     try:
         res = httpx.get(
             url,
@@ -434,24 +488,10 @@ def private_page(
             else "Unexpected provider response.",
         )
         if name == "Adzuna" and code in (400, 422):
-            # Match known parameter names only. Error bodies can echo the
-            # authenticated URL, so never copy arbitrary provider text.
-            fields = [
-                key
-                for key in (
-                    "results_per_page",
-                    "max_days_old",
-                    "sort_by",
-                    "sort_dir",
-                    "where",
-                    "what",
-                )
-                if key in res.text[:2048].lower()
-            ]
-            if fields:
-                hint = "Check Adzuna parameters " + ", ".join(fields) + "."
-            if not s.get("AdzunaExpanded"):
-                hint += " Try a smaller Adzuna page size in Job Source Settings."
+            reason = adzuna_reason(res, values)
+            hint = "Adzuna rejected the request."
+            if reason:
+                hint += " Provider detail · " + reason
         if name == "JSearch" and code in (401, 403):
             hint += " Use an OpenWeb Ninja key, not a RapidAPI key."
         raise SourceError(f"HTTP {code} · {hint}", code=code)

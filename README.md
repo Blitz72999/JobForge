@@ -267,9 +267,15 @@ Manual and scheduled refreshes share the same position for matching provider, ke
 **Over 1 week old** appears after seven full calendar days from the posted date. Missing dates stay untagged. **Review extracted fields** suggests IT specialty, experience level, appointment, relocation, telework and travel from the listing. Unclear matches use N/A where available. Check the original listing before relying on defaults. You can correct suggestions without changing the source posting.
 
 
+### Adzuna diagnostics in 1.22.1
+
+With Expanded Adzuna enabled, use **Private Jobs → Refresh feeds**. On the first HTTP 400 or 422 per refresh, JobForge tries the keyword alone, then adds page size, location if selected, the past-day filter and each sort field in turn where applicable. Find **Adzuna diagnostic** in Activity Logs. Each step shows the newly added parameter and outcome. Provider details are limited to recognized words from structured error fields. An error during a step is evidence to investigate, not proof of its cause.
+
+The sequence uses up to eight additional requests within the current allocation, including up to two smaller page sizes. A failed keyword-only probe stops the provider. If sorting fails, JobForge uses the last successful filtered response and keeps that order for the saved daily continuation. Rejected location or past-day filters skip affected searches and leave any independently enabled nationwide or all-dates searches available. Probe results outside the selected scope never advance that search. Normal expanded searching can still spend the remaining day's budget.
+
 ### Expanded search recovery in 1.22.0
 
-Expanded JSearch and Expanded Adzuna automatically retry temporary server errors and timeouts up to twice per batch, within the current allocation. Retries wait at least one second and then two seconds. JSearch can step down from 20 pages to 5 to 1. On HTTP 400, Adzuna tries smaller pages, typically 50, 25 and 10 results. A saved Adzuna position keeps its effective page size. If sizes change, JobForge aligns the next request to the same row offset. Live listings may shift while a search runs.
+Expanded JSearch and Expanded Adzuna automatically retry temporary server errors and timeouts up to twice per batch, within the current allocation. Retries wait at least one second and then two seconds. JSearch can step down from 20 pages to 5 to 1. From 1.22.1, Adzuna tries smaller pages when the page-size diagnostic fails. A saved Adzuna position keeps its effective page size. If sizes change, JobForge aligns the next request to the same row offset. Live listings may shift while a search runs.
 
 An isolated failed query yields to the next queued search. Two consecutive exhausted server or query failures pause that provider for this refresh. Credential, access and rate-limit errors stop that provider immediately. Standard searches and connection tests keep their existing request limits.
 

@@ -217,12 +217,12 @@ def test_small_budget_restart_resets_history_after_success(adzuna):
 def test_smaller_pages_preserve_offset_and_resume(adzuna):
     s, calls, setup, _ = adzuna
 
-    # Request page two at 50, recover at the identical offset at 25, then
-    # interrupt the run. The next refresh must continue from row 76.
+    # The keyword-only probe uses page one. Only the final scoped reply can
+    # advance the original position at row 51, now page three at 25 rows.
     def handler(i, params):
-        if i == 2:
-            return httpx.Response(400, text="results_per_page test-secret")
-        if i in (4, 6):
+        if i > 1 and params.get("results_per_page") == 50:
+            return httpx.Response(400, json={"message": "Invalid results_per_page test-secret"})
+        if i in (10, 12):
             return httpx.Response(403)
         return response(i)
 
@@ -230,15 +230,15 @@ def test_smaller_pages_preserve_offset_and_resume(adzuna):
     result = workflow.discover(s, keyword="security", location="New York")
     assert result["count"] == 2 and len(result["errors"]) == 1
     report = result["reports"][0]
-    assert (
-        "HTTP 400" in report and "results_per_page" in report and "test-secret" not in str(result)
-    )
-    assert "2 requests reserved for failed calls" in report
+    assert "invalid results_per_page" in report and "test-secret" not in str(result)
+    assert "3 requests reserved for failed calls" in report
     workflow.discover(s, keyword="security", location="New York")
-    assert [(page, p["results_per_page"]) for page, p in calls] == [
+    assert [(page, p.get("results_per_page")) for page, p in calls] == [
         (1, 50),
         (2, 50),
-        (3, 25),
+        (1, None),
+        (2, 50),
+        *[(3, 25)] * 5,
         (4, 25),
         (4, 25),
         (5, 25),
@@ -248,8 +248,80 @@ def test_smaller_pages_preserve_offset_and_resume(adzuna):
 
 def test_bad_adzuna_query_is_bounded(adzuna):
     s, calls, setup, _ = adzuna
-    setup(lambda i, p: httpx.Response(400) if i <= 3 else response(i, 1))
+    setup(lambda i, p: httpx.Response(400, text="where test-secret"))
+    result = workflow.discover(s, sector="Private", nationwide=True)
+    assert len(calls) == 2 and set(calls[1][1]) == {"app_id", "app_key", "what"}
+    assert "where" not in str(result) and "test-secret" not in str(result)
+    assert "Diagnostic failed at keyword" in str(result["errors"])
+
+
+@pytest.mark.parametrize("field", ["sort_by", "sort_dir"])
+def test_sort_fallback_keeps_last_good_page(adzuna, field):
+    s, calls, setup, _ = adzuna
+
+    def handler(i, p):
+        if field in p:
+            return httpx.Response(
+                400,
+                json={
+                    "exception": "InvalidParameter",
+                    "display": "Invalid " + field + " https://example.org?app_key=test-secret",
+                },
+            )
+        return response(i, 1)
+
+    setup(handler)
+    result = workflow.discover(s, keyword="security", location="New York")
+    assert not result["errors"] and result["count"] == 2
+    assert "Using last working sort" in str(result) and "test-secret" not in str(result)
+    fields = ["results_per_page", "where", "max_days_old", "sort_by", "sort_dir"]
+    for n in range(fields.index(field) + 2):
+        assert set(calls[n + 1][1]) == {"app_key", "app_id", "what", *fields[:n]}
+    assert "max_days_old" not in calls[-1][1] and "where" in calls[-1][1]
+
+
+@pytest.mark.parametrize("field", ["where", "max_days_old"])
+def test_probe_never_imports_broader_results(adzuna, field):
+    s, calls, setup, _ = adzuna
+    setup(lambda i, p: httpx.Response(400) if field in p else response(i, 1))
+    result = workflow.discover(s, keyword="security", location="Boston")
+    assert result["count"] == (0 if field == "where" else 1)
+    assert field + " rejected" in str(result["errors"])
+    if field == "max_days_old":
+        assert calls[-1][1]["where"] == "Boston" and field not in calls[-1][1]
+
+
+def test_diagnostic_obeys_budget(adzuna):
+    s, calls, setup, _ = adzuna
+    s["AdzunaDaily"] = 4
+    setup(lambda i, p: httpx.Response(400) if i == 1 else response(i, 1))
+    result = workflow.discover(s, keyword="security", nationwide=True)
+    assert len(calls) == 3 and result["count"] == 1
+    assert "allocation exhausted" in str(result["errors"])
+
+
+def test_sort_resume_uses_saved_order(adzuna):
+    s, calls, setup, _ = adzuna
+
+    def handler(i, p):
+        if "sort_dir" in p:
+            return httpx.Response(400)
+        return httpx.Response(429) if i in (7, 9) else response(i)
+
+    setup(handler)
+    # Nationwide omits location. After a quota interruption resume page two
+    # without probing again or silently changing the sort order.
+    for _ in range(2):
+        workflow.discover(s, keyword="IT", nationwide=True)
+    assert len(calls) == 9 and calls[7][0] == 2
+    assert all("where" not in p for _, p in calls)
+    assert calls[7][1]["sort_by"] == "date" and "sort_dir" not in calls[7][1]
+
+
+def test_quota_error_during_probe_stops_immediately(adzuna):
+    s, calls, setup, _ = adzuna
+    setup(lambda i, p: httpx.Response(400 if i == 1 else 429))
     result = workflow.discover(s, sector="Private")
-    assert [p["results_per_page"] for _, p in calls[:3]] == [50, 25, 10]
-    assert calls[3][1]["what"] != calls[0][1]["what"]
-    assert len(result["errors"]) == 1 and result["count"] > 0
+    assert len(calls) == 2 and "429" in str(result["errors"])
+    with Session() as db:
+        assert expanded.budget(db, s, "Adzuna")["today"] == 2

@@ -175,3 +175,7 @@ Expanded searches accept a 1–20 page cap. Raw result counts drive the short-re
 ## Expanded search recovery in 1.22.0
 
 64 targeted checks passed for provider parsing, retry sizing, delayed retries, outage stops, daily limits, saved pagination, topic rotation and browser settings. A simulated JSearch 504 twice followed by success used 20, 5 and 1 credits. A simulated Adzuna 400 on page 2 at 50 resumed at page 3 at 25 and retained that size after interruption. Actual billing, provider availability, account-specific rejection causes and native Windows behavior remain unverified.
+
+## Adzuna diagnostics in 1.22.1
+
+71 targeted checks passed, including staged parameter rejection, probe isolation, daily and rate limits, continuation after partial recovery, credential protection and provider settings. Live Adzuna behavior, actual billing, the cause of the reported HTTP 400 and Windows startup remain unverified.
