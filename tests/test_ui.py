@@ -1409,6 +1409,14 @@ def test_enrichment_dashboard(url, tmp_path):
         detail = panel.get_by_role("region", name="Enrichment details")
         expect(detail).to_contain_text("Next check after")
         expect(detail).to_contain_text("Leidos")
+        # A document preview style previously made every job white and 54vh tall.
+        row_ui = detail.get_by_role("article")
+        expect(row_ui).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+        assert row_ui.bounding_box()["height"] < 160
+        page.set_viewport_size({"width": 390, "height": 844})
+        assert row_ui.evaluate("el => el.scrollWidth <= el.clientWidth")
+        assert row_ui.bounding_box()["height"] < 320
+        page.set_viewport_size({"width": 1240, "height": 840})
         panel.get_by_role("button", name=re.compile("HTTP 503")).click()
         expect(detail).to_contain_text("IT Engineer")
         panel.get_by_text("Source performance", exact=True).click()

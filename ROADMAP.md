@@ -197,3 +197,7 @@ The rolling hourly cap defaults to 360 and accepts 1–1,000. A batch of 12 star
 Job Management now shows reasons, paginated job details and source performance. The worker honors site cooldowns, retries temporary failures and separates restricted or missing pages from uncertain matches. Earlier checks may lack HTTP details. The default remains 360 checks per hour.
 
 41 targeted queue, enrichment and browser tests passed with fixtures. Live source behavior and native Windows startup remain unverified.
+
+## Enrichment detail layout in 1.25.1
+
+Document comparison styling now applies only to the editor. Enrichment rows use the dashboard theme and follow the height of their contents. Three browser tests passed for the enrichment dashboard at desktop and phone widths, document history and skill review. Native Windows rendering remains unverified.
