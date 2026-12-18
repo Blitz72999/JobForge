@@ -30,11 +30,10 @@ Each paragraph must cite its supporting fact IDs in the separate evidence array.
 Preserve exact numbers, units, scope, tense, and employers. Never invent outcomes, seniority, tools, dates, eligibility, years of experience, clearances or credentials.
 Avoid buzzwords, keyword lists, repetitive sentence openings, flattery and unsupported claims about the employer.
 Use complete sentences. No headings, bullets, placeholders, contact details, addresses, greetings or signatures."""
-LETTER = """Write the body of a cover letter in first person. Open with "I am applying for the [title] position at [company]." Substitute the exact title and company, then give a concrete example.
-The applicant has never worked at the target company. Refer to the target company by name only once. Connect relevant experiences into a coherent story.
-Use a second example from another role only if supported. Stop each example at the documented result. Never guess what others did with saved time or infer benefits to past employers.
-Explain how you would apply that experience to a specific duty in the posting. Avoid stock phrases like "directly aligns", "not only", and "I am excited about the opportunity".
-Close with a specific invitation to discuss the work. Leave out the salutation and sign-off."""
+LETTER = """Write a first-person letter that sounds like the applicant talking to a future colleague. Lead with a specific task, problem or result from a cited job or project. Name the past employer only when the cited fact identifies it. Do not open with an application announcement.
+Build around one example. Explain what the person actually did in plain everyday language, choosing a few details instead of copying a list of duties. A second example should help explain the first. Vary sentence length.
+Mention the exact title and company once in a sentence about the role. Connect a specific duty in the posting to how the applicant would approach it. Never imply past employment at the target. Do not invent a story, emotions, conversations, values, or outcomes. Do not infer benefits from time saved.
+Use a short close tied to the work. Skip generic invitations to discuss priorities, flattery, buzzwords and phrases such as "directly aligns" or "excited about the opportunity". No salutation or sign-off."""
 SUMMARY = """Write one concise resume summary paragraph of 35 to 75 words without first-person pronouns.
 Emphasize the strongest relevant work and concrete results. Never present the target role or employer as previous employment."""
 
@@ -183,8 +182,19 @@ def _write(s, j, opt, facts):
                 + (
                     ". Use two short paragraphs, 70 to 110 words."
                     if opt.tone == "Concise"
-                    else ". Use three or four paragraphs, 140 to 220 words."
+                    else ". Use three short paragraphs, around 110 to 170 words. Stop earlier if the facts are limited."
                 )
+            )
+            # Give the model an audible distinction between the tone choices.
+            instructions += (
+                " "
+                + {
+                    "Conversational": "Use natural contractions and a relaxed, friendly voice.",
+                    "Professional": "Be warm and direct. Natural contractions are fine.",
+                    "Technical": "Describe a technical choice and its purpose when supported.",
+                    "Formal federal": "Use plain, respectful language without contractions. Do not repeat the announcement number.",
+                    "Concise": "Keep one example and a brief invitation.",
+                }[opt.tone]
             )
         requirements = "\n".join(
             j.get(k, "") for k in ["required", "specialized", "skills", "description"]

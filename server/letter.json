@@ -8,13 +8,109 @@
     "Conversational": "Hello {company} team,"
   },
   "topics": [
-    ["account provisioning|access management|identity management|user permissions|active directory|entra id|onboarding","giving new employees the right access on day one while limiting permissions to what each role requires","where automation could speed up access requests and where a manual review matters most"],
-    ["incident response|security operations|siem|soc analyst|splunk","helping analysts distinguish urgent threats from routine alerts","how your team prioritizes alerts and hands off investigations"],
-    ["help desk|desktop support|service desk|end user|it support|technical support","helping employees get back to work quickly and preventing repeat issues","which recurring support requests could be resolved at the source"],
-    ["network engineer|network admin|routing|switching|wireless|firewall","keeping people connected when network conditions change","how your team isolates connectivity problems and verifies that service has recovered"],
-    ["security engineer|security architect|cybersecurity|information security|vulnerability","making security controls practical for the people who use them","how your team prioritizes security improvements and measures their impact"],
-    ["cloud|devops|site reliability|terraform|kubernetes|aws","making deployments predictable and recovery straightforward","how your team tests changes and handles rollbacks"],
-    ["system[s]? admin|windows server|linux|infrastructure|it operations","keeping essential systems available through upgrades and routine maintenance","how your team plans maintenance and checks service health after a change"],
-    ["automation|powershell|scripting","turning repetitive tasks into reliable, repeatable processes","which manual tasks would benefit most from automation"]
+    [
+      "cybersecurity|infosec|information security|phishing|security awareness",
+      "phishing|security awareness",
+      "The real test of that training comes later, when an email looks almost right and someone has to decide whether to click.",
+      "make sure people know where to send a suspicious message and what to do while they wait for an answer",
+      "incidents?|tickets?|reporting suspicious"
+    ],
+    [
+      "incident response|security operations|siem|soc analyst|splunk|cybersecurity|infosec",
+      "incidents?|alerts?|triage|investigations?",
+      "When an incident changes hands, a clear record of what happened can save the next person from starting over.",
+      "keep the details of an incident clear from the first report through the final handoff",
+      "tickets?|documentation|remediation"
+    ],
+    [
+      "account provisioning|access management|identity management|user permissions|active directory|entra id|onboarding",
+      "accounts?|permissions|onboarding|active directory|access",
+      "A new employee should be able to sign in on the first day with just the access the job calls for.",
+      "simplify routine access requests while keeping the right approvals in place",
+      "permissions|accounts?|onboarding"
+    ],
+    [
+      "help desk|desktop support|service desk|end user|it support|technical support",
+      "tickets?|support|troubleshooting|help desk|users",
+      "When someone asks for help, the first thing I want to know is what they were trying to get done.",
+      "get people back to work and leave clear notes for anyone who sees the same problem again",
+      "tickets?|documentation|training"
+    ],
+    [
+      "network engineer|network administrator|routing|switching|wireless|firewall",
+      "networks?|switches|routers?|wireless|connectivity|firewalls?",
+      "When a connection fails, I want to know who can still get online and what changed for the people who cannot.",
+      "trace connectivity problems and verify the fix from the user’s side",
+      "connectivity|switches|routers?"
+    ],
+    [
+      "security engineer|security architect|cybersecurity|infosec|information security|vulnerability",
+      "security|vulnerabilities|patching|remediation|endpoints?",
+      "What interests me most is the follow-up after a security issue is found.",
+      "help the people responsible for a fix understand the risk and check that the fix worked",
+      "remediation|patches|monitoring"
+    ],
+    [
+      "cloud|devops|site reliability|terraform|kubernetes|aws",
+      "cloud|deployments?|terraform|kubernetes|aws",
+      "One question I want answered before a deployment is how we would undo it if something went wrong.",
+      "test changes and plan a way back before a release",
+      "deployments?|testing|rollback"
+    ],
+    [
+      "systems? administrator|windows server|linux|infrastructure|it operations",
+      "linux|servers?|infrastructure|windows|maintenance",
+      "One part of systems work I care about is what happens after a change, when people sign back in.",
+      "check that the services people rely on still work after an upgrade",
+      "upgrades?|monitoring|maintenance"
+    ],
+    [
+      "automation|powershell|scripting",
+      "automation|automated|powershell|scripts?",
+      "What I like about automation is finding a step that people have to repeat every day and giving them that time back.",
+      "identify repetitive tasks that can be automated and exceptions that need a person’s judgment",
+      "scripts?|scripting|workflows?"
+    ]
+  ],
+  "titleWords": [
+    "specialist",
+    "cybersecurity",
+    "security",
+    "information",
+    "technology",
+    "analyst",
+    "engineer",
+    "technician",
+    "administrator",
+    "assistant",
+    "support",
+    "management",
+    "manager",
+    "computer",
+    "supervisory",
+    "systems",
+    "system",
+    "network",
+    "operations",
+    "customer",
+    "service",
+    "director",
+    "software",
+    "developer",
+    "data",
+    "lead",
+    "senior",
+    "junior",
+    "technical",
+    "project",
+    "program",
+    "user",
+    "end",
+    "desk",
+    "help",
+    "and",
+    "of",
+    "for",
+    "the"
   ]
 }

@@ -207,6 +207,12 @@ Both editions include the MIT-licensed Model2Vec potion-base-2M model. It ranks 
 2. Check **System → AI Model Settings**. The first successful setup selects Qwen 2.5 7B with a 4,096-token context for an RTX 4060 Ti with 8 GB of VRAM. If you already selected a model the launcher keeps it. Choose 3B for lower memory use. To recover a removed model use **Detect models** and the corresponding download button. After setup, selecting built-in writing and saving keeps automatic setup off. To skip the launcher step entirely set the Windows environment variable `JOBFORGE_OLLAMA` to `0` before launching. This leaves any saved model selection intact.
 3. Verify your master resume, open a saved job and generate a fresh draft. Ollama writes the cover letter body and, in Balanced or Aggressive mode, the resume summary. Conservative mode preserves the original summary. Check the method shown on the draft and review every claim against the supporting excerpts. The automated checks can miss errors. If the model is unavailable or a draft fails validation twice, JobForge labels the template fallback.
 
+### Cover letter voice
+
+Generate a new letter in Resume Studio to use the updated writing style. Existing drafts stay unchanged. Check the method line above the draft. **Ollama** means a local model wrote the body. **Local template** means JobForge selected resume examples and combined them with prepared wording. The browser uses the local template. On Windows it also works when no model is selected, the model is unavailable or its draft does not pass the checks.
+
+Letters can lead with a work example and connect it to a specific task. Review employer names, statements of interest and proposed next steps before approving. Use **Conversational** for a relaxed voice or **Formal federal** to keep the announcement reference.
+
 ### Review experience bullet suggestions
 
 Choose **Resume Studio** and generate a fresh private or federal resume with Ollama selected. Balanced considers up to four of the highest-ranked bullets. Aggressive considers up to twelve in small batches and asks for stronger openings. Conservative keeps original experience wording and order. For best results, use one bullet per line starting with a dash, • or * followed by a space under Experience. Duplicate lines, sensitive lines, and unusually short or long bullets can be skipped.

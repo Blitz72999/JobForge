@@ -218,6 +218,7 @@ def test_browser_workspace(tmp_path):
             click("Review cover letter")
             assert "Linux" in draft.input_value() and "Fixture Inc" in draft.input_value()
             assert "I managed Linux systems for a team of forty." in draft.input_value()
+            assert "I am applying" not in draft.input_value()
             assert "Kubernetes" not in draft.input_value() and "•" not in draft.input_value()
             click("Approve")
             page.get_by_text("Cover letter · Approved").wait_for()

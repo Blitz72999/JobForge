@@ -98,3 +98,39 @@ def test_letter_needs_evidence():
     )
     assert draft["checks"] and not draft["evidence"]
     assert "DNS" in draft["text"] and "Azure" not in draft["text"]
+
+
+def test_letter_connects_work_to_role_and_keeps_original_evidence():
+    # Synthetic role headings prevent an unrelated employer or contact line
+    # from being silently attached to a good example.
+    candidate = dict(
+        p,
+        experience="""Security intern | Example School
+- Administered ExampleTool phishing awareness campaigns, supporting enrollment, reporting, and education.
+- Used DeskTool to manage tickets, track incidents, document issues and coordinate fixes.
+
+Analyst | Another Employer
+- Developed security policy for user reporting.""",
+    )
+    target = Job(
+        title="IT CYBERSECURITY SPECIALIST (INFOSEC)",
+        company="Example Agency",
+        description="Phishing awareness, incident reporting and security policy.",
+    ).model_dump()
+    draft = compose(candidate, target, dict(s, model=""), Options(kind="Cover letter"))
+    text = draft["text"]
+    assert "At Example School, I worked on phishing awareness" in text
+    assert "I also used DeskTool to manage tickets and track incidents." in text
+    assert "IT Cybersecurity Specialist (INFOSEC)" in text
+    assert "Another Employer" not in text and "I am applying" not in text
+    assert draft["method"].startswith("Local template")
+    assert len(draft["evidence"]) == 2 and all(
+        x in candidate["experience"] for x in draft["evidence"]
+    )
+
+
+def test_ambiguous_employer_is_omitted():
+    from server.letter import employer
+
+    fact = "Maintained Linux servers across three sites."
+    assert not employer({"experience": f"Admin | A\n- {fact}\nAdmin | B\n- {fact}"}, fact)

@@ -395,7 +395,10 @@ export async function compose(j: Job, p: Data, opt: Data) {
     checks,
     text: paragraphs.join("\n\n"),
     profileId: p.id,
-    method: "On-device AI · Model2Vec",
+    method:
+      opt.kind === "Cover letter"
+        ? "Local template · Model2Vec evidence ranking"
+        : "On-device AI · Model2Vec",
     evidence: facts.slice(0, 6),
     unsupported: j.report!.skillGaps,
     approved: false,

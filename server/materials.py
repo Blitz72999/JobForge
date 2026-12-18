@@ -154,6 +154,9 @@ def compose(p, j, s, opt):
     writing = bool(s.get("model")) and (opt.kind == "Cover letter" or opt.mode != "Conservative")
     facts, score, method = ordered(p, j, dict(s, model="") if writing else s)
     result = write(s, p, j, opt, score) if writing else None
+    # Distinguish locally ranked template prose from Ollama-written prose.
+    if opt.kind == "Cover letter" and not writing:
+        method = "Local template · Model2Vec evidence ranking"
     if writing:
         method = (
             "Ollama · " + s["model"]

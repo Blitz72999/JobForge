@@ -83,6 +83,8 @@ def test_write_and_retry(chat):
     ]
     result = compose(candidate, role, settings, Options(kind="Cover letter"))
     assert result["generated"] and not result["approved"] and len(chat) == 2
+    instructions = chat[0]["messages"][0]["content"]
+    assert "Lead with a specific task" in instructions and "I am applying" not in instructions
     assert "20 classrooms" in result["text"] and "Kubernetes" not in result["text"]
     assert "Example School" in result["evidence"][0]
     assert "fixture@example.net" not in str(chat) and "555-555" not in str(chat)

@@ -213,3 +213,7 @@ The worker now compares stored jobs on startup, prioritizes available employer r
 Refreshes recover structured schedule and appointment categories. Federal experience filters include estimates for numbered GG and IC grades and NH bands. Unrecognized pay systems still require sufficient evidence in the listing.
 
 13 backend and two browser tests passed for USAJOBS parsing, pagination, duplicate updates, protected edits, job management and federal filtering. Live authenticated USAJOBS payloads and native Windows rendering remain unverified. Closed announcements may no longer return the codes needed to repair old imports.
+
+## Cover letter voice in 1.27.0
+
+Ollama instructions and both templates favor a relevant example over a fixed introduction. The method label distinguishes template writing from local model prose. 39 targeted tests passed for writing, factual checks, fallback, document generation and the browser workspace. Ollama responses were simulated. Native Windows rendering and live model writing remain unverified.

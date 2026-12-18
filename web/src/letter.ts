@@ -30,10 +30,44 @@ function sentence(raw: string) {
       "."
     );
   }
+  // Match the desktop editor. Shorten a task list only when the grammar
+  // is clear and the omitted portion has no measured result.
+  const training = line.match(
+    /^Administered ([\w.-]+) ([\w -]+) (?:initiatives|campaigns), supporting (?:user )?enrollment, (?:campaign management, )?reporting(?:, and [\w -]+)?$/i,
+  );
+  if (training)
+    return `I worked on ${training[2]} campaigns in ${training[1]}, helping with enrollment and reporting.`;
+  const tasks = line.match(
+    /^Used (.+?) to (manage|track|document|monitor|review|resolve) ([^,]+), (track|document|monitor|review|resolve|manage) ([^,]+), (.+)$/i,
+  );
+  if (
+    tasks &&
+    !/\d|saving|reducing|improving|resulting|cutting|increasing/i.test(tasks[6])
+  )
+    return `I used ${tasks[1]} to ${tasks[2]} ${tasks[3]} and ${tasks[4]} ${tasks[5]}.`;
   if (actions.has(verb))
     line = "I " + verb + " " + line.slice(verb.length).trim();
   else if (!/^(?:I |I’ve |I've |My |We |Our )/.test(line)) return "";
   return line + (/[!?]$/.test(line) ? "" : ".");
+}
+
+// Only use a unique, explicitly attributed bullet for employer context.
+function employer(p: Data, fact: string) {
+  let current = "";
+  const found: string[] = [];
+  for (const raw of (p.experience || "").split("\n")) {
+    const line = raw.trim();
+    if (!line) current = "";
+    else if (line.includes("|")) {
+      const parts = line.split("|").map((part: string) => part.trim());
+      current =
+        [2, 3].includes(parts.length) && !/@|:\/\/|\d{4}|^\d/.test(parts[1])
+          ? parts[1]
+          : "";
+    } else if (line.replace(/^[•* -]+/, "") === fact)
+      found.push(/^[•*-]/.test(line) ? current : "");
+  }
+  return found.length === 1 ? found[0] : "";
 }
 
 export function letter(
@@ -47,25 +81,22 @@ export function letter(
   const federal = tone === "Formal federal",
     brief = tone === "Concise",
     casual = tone === "Conversational";
-  const target = j.title + " position at " + j.company;
-  let intro = "I am applying for the " + target + ".";
-  if (casual) intro = "I’m interested in the " + target + ".";
-  else if (brief) intro = "Please consider me for the " + target + ".";
-  else if (federal)
-    intro =
-      "I am applying for the " + j.title + " position with " + j.company + ".";
-  else if (tone === "Technical")
-    intro = "I’m writing about the " + target + ".";
+  const title =
+    j.title === j.title.toUpperCase()
+      ? j.title.replace(/[A-Z]+/g, (w: string) =>
+          copy.titleWords.includes(w.toLowerCase())
+            ? w[0] + w.slice(1).toLowerCase()
+            : w,
+        )
+      : j.title;
+  const target = title + " role at " + j.company;
   const context = [j.required, j.specialized, j.skills, j.title, j.description]
     .join(" ")
     .toLowerCase();
-  const topic = [[j.required, j.specialized].join(" "), j.title, context]
-    .map((part) =>
-      copy.topics.find(([expr]) =>
-        new RegExp("\\b(?:" + expr + ")\\b", "i").test(part),
-      ),
-    )
-    .find(Boolean);
+  // A topic needs both a target signal and a supporting resume action.
+  const matches = (expr: string, text: string) =>
+    new RegExp("\\b(?:" + expr + ")\\b", "i").test(text);
+  const topics = copy.topics.filter(([expr]) => matches(expr, context));
   const words = new Set(terms(context));
   for (const word of "the and for with from this that have are work years experience required skills support team job role".split(
     " ",
@@ -81,71 +112,84 @@ export function letter(
     const overlap = [...new Set(terms(fact))].filter((x) =>
       words.has(x),
     ).length;
-    if (!hits && !overlap) continue;
+    const relevant = topics.some((t) => matches(t[1], fact));
+    if (!hits && !overlap && !relevant) continue;
     candidates.set(text, {
       weight:
         4 * Number(text.startsWith("By automating ")) +
         3 * hits +
+        2 * Number(relevant) +
         Math.min(overlap, 3) +
-        Number(/\d/.test(fact)),
+        Number(/\d/.test(fact)) -
+        2 * Number(text.split(",").length >= 3 && !/\d/.test(text)),
       fact,
     });
   }
-  const selected = [...candidates]
-    .sort((a, b) => b[1].weight - a[1].weight)
-    .slice(0, brief ? 1 : 2);
-  const chosen = selected.map(([text]) => text);
-  if (
-    chosen.length === 2 &&
-    chosen[0].startsWith("I ") &&
-    chosen[1].startsWith("I ") &&
-    actions.has(chosen[1].split(" ")[1])
-  )
-    chosen[1] = "I also " + chosen[1].slice(2);
-  let body = chosen.join(" ");
-  const tools = focus.slice(0, 2).join(" and ");
-  if (
-    tools &&
-    (!body || !focus.some((s) => body.toLowerCase().includes(s.toLowerCase())))
-  )
-    body = ("My background includes " + tools + ". " + body).trim();
-  if (topic && !brief) {
-    if (
-      chosen.length === 2 &&
-      !federal &&
-      tone !== "Technical" &&
-      body.startsWith(chosen[0])
-    ) {
-      intro += " " + chosen[0];
-      body = chosen[1].replace(/^I also /, "I ");
-    }
-    let bridge = "At " + j.company + ", I’d focus on ";
-    if (federal) bridge = "In this position, I would focus on ";
-    if (tone === "Technical") bridge = "My technical priority would be ";
-    body = (body + " " + bridge + topic[1] + ".").trim();
-  }
-  let closing = "Thank you for considering my application.";
-  if (!brief) {
-    if (topic)
-      closing =
-        (federal
-          ? "I would welcome a conversation about "
-          : "I’d be glad to discuss ") +
-        topic[2] +
-        ". " +
-        closing;
-    else if (tools)
-      closing =
-        "I’d welcome the chance to discuss how your team uses " +
-        tools +
-        ". " +
-        closing;
-    if (casual)
-      closing = closing.replace(
-        "Thank you for considering my application.",
-        "Thanks for your time.",
+  const ranked = [...candidates].sort((a, b) => b[1].weight - a[1].weight);
+  const selected = ranked.slice(0, brief ? 1 : 2);
+  const topic = topics.find((t) =>
+    selected.some(([, v]) => matches(t[1], v.fact)),
+  );
+  if (topic && selected.length === 2 && !matches(topic[1], selected[0][1].fact))
+    selected.reverse();
+  // Keep the follow-up with the original employer when verified facts
+  // support a related task. Reorder evidence along with the prose.
+  if (topic && selected.length === 2) {
+    const org = employer(p, selected[0][1].fact);
+    const follow =
+      org &&
+      ranked.find(
+        ([text, v]) =>
+          text !== selected[0][0] &&
+          matches(topic[4], v.fact) &&
+          employer(p, v.fact) === org,
       );
+    if (follow) selected[1] = follow;
   }
+  let previous = "";
+  const chosen = selected.map(([text, v], i) => {
+    const name = employer(p, v.fact);
+    if (text.startsWith("I ")) {
+      if (name && name !== previous)
+        text =
+          "At " +
+          (/^(U\.S\. |United States )/.test(name) ? "the " : "") +
+          name +
+          ", " +
+          text;
+      else if (i && actions.has(text.split(" ")[1]))
+        text = "I also " + text.slice(2);
+    }
+    previous = name;
+    return text;
+  });
+  let intro =
+    chosen[0] ||
+    (focus.length
+      ? "My background includes " + focus.slice(0, 2).join(" and ") + "."
+      : "");
+  let link = "I’m interested in the " + target + ".";
+  if (topic && !brief) {
+    if (tone !== "Technical") intro += " " + topic[2];
+    link =
+      "In the " +
+      target +
+      ", " +
+      (federal ? "I would" : "I’d") +
+      " " +
+      topic[3] +
+      ".";
+  } else if (federal)
+    link = chosen.length
+      ? "I would welcome the opportunity to bring that experience to " +
+        j.company +
+        "."
+      : "I am interested in the position at " + j.company + ".";
+  if (federal) intro = intro.replace("can’t", "cannot");
+  const body = [chosen[1], link].filter(Boolean).join(" ");
+  const closing = casual
+    ? "Thanks for your time."
+    : "Thank you for your consideration.";
   const greetings: Record<string, string> = copy.greetings;
   return {
     paragraphs: [
