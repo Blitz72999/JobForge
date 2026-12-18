@@ -1471,3 +1471,31 @@ def test_recommended_preparation_controls(url):
             page.set_viewport_size(dict(width=width, height=820))
             assert panel.evaluate("el=>el.scrollWidth<=el.clientWidth+1")
         b.close()
+
+
+def test_federal_application_instructions(url):
+    # Only explicit delivery instructions should produce an email badge.
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=shutil.which("chromium"))
+        page = browser.new_page()
+        page.set_default_timeout(4500)
+        page.goto(url)
+        page.evaluate("""async ()=>{
+          for (const [company,howToApply] of [
+            ["Email agency","Email your resume to the following email address, hiring@example.org. Include REF44 in the subject line."],
+            ["Online agency","Apply online. Do not email resumes. For questions about your application email help@example.org."],
+            ["Direct agency","Do not apply through USAJOBS. Apply directly at the agency portal."]]){
+            const r=await fetch("/api/jobs",{method:"POST",headers:{"Content-Type":"application/json","X-JobForge":"1"},body:JSON.stringify({title:"IT Specialist",source:"USAJOBS",sector:"Federal",location:"Boston, MA",country:"US",series:"2210",company,howToApply,description:"Duties\\nMaintain systems",documents:"Resume and transcript"})});
+            if(!r.ok) throw Error(await r.text());
+          }}""")
+        page.reload()
+        page.get_by_text("Federal Jobs", exact=True).first.click()
+        listing = page.locator(".listingMain")
+        expect(listing.filter(has_text="Email application")).to_have_count(1)
+        expect(listing.filter(has_text="Direct application")).to_have_count(1)
+        listing.filter(has_text="Email application").click()
+        panel = page.locator(".federalApply")
+        expect(panel.get_by_text("hiring@example.org", exact=False)).to_be_visible()
+        expect(panel.get_by_text("Required documents", exact=True)).to_be_visible()
+        expect(panel.get_by_text("Resume and transcript")).to_be_visible()
+        browser.close()

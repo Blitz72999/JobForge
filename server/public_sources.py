@@ -106,16 +106,22 @@ def directory(db, config):
         if config["discover"]:
             # Dashboard polling should not deserialize every draft and
             # resume to identify the few supported ATS application links.
-            fields = ("company", "source", "url")
+            fields = ("company", "source", "url", "boardHints")
             query = sql_select(*(Record.body[k].as_string() for k in fields)).where(
                 Record.kind == "job", Record.body["manualEntry"].as_boolean().is_not(True)
             )
-            for company, source, url in db.execute(query):
+            for company, source, url, hints in db.execute(query):
                 if not source or source.split(" · ")[0] not in enrichment.SOURCES | {"Adzuna"}:
                     continue
-                line = board(url or "")
-                if line and company:
-                    known[enrichment.role(dict(company=company, title=""))[0]].add(line)
+                # Only validated provider names and tenant IDs are stored
+                # from secondary JSearch links. Never follow their raw URLs.
+                if company:
+                    name = enrichment.role(dict(company=company, title=""))[0]
+                    for line in [board(url or ""), *(hints or "").splitlines()]:
+                        if re.fullmatch(
+                            r"(?:Greenhouse|Lever|Ashby|SmartRecruiters) [a-zA-Z0-9_-]{1,80}", line
+                        ):
+                            known[name].add(line)
             for company, line in latest(db, DIRECTORY).items():
                 known[company].add(line)
     return {
@@ -168,12 +174,32 @@ def inventory(pages, line, ad):
     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", slug):
         return []
     endpoint = {
-        "Greenhouse": ("boards-api.greenhouse.io", f"/v1/boards/{slug}/jobs?content=true"),
+        "Greenhouse": ("boards-api.greenhouse.io", f"/v1/boards/{slug}/jobs"),
         "Lever": ("api.lever.co", f"/v0/postings/{slug}?mode=json"),
         "Ashby": ("api.ashbyhq.com", f"/posting-api/job-board/{slug}?includeCompensation=true"),
         "SmartRecruiters": ("api.smartrecruiters.com", f"/v1/companies/{slug}/postings?limit=100"),
     }[provider]
     data = json.loads(pages.read(*endpoint))
+    if provider == "Greenhouse":
+        # Full boards routinely exceed the public reader's size budget.
+        # Cache the compact index and fetch only matching, numeric job IDs.
+        matches = []
+        for entry in data["jobs"]:
+            identifier = str(entry.get("id", ""))
+            if not re.fullmatch(r"[0-9]{1,20}", identifier) or not isinstance(
+                entry.get("title"), str
+            ):
+                continue
+            if enrichment.role(
+                dict(company=ad["company"], title=entry["title"])
+            ) != enrichment.role(ad):
+                continue
+            detail = json.loads(pages.read(endpoint[0], f"{endpoint[1]}/{identifier}"))
+            if str(detail.get("id")) == identifier:
+                matches.append({**entry, **detail})
+            if len(matches) >= 4:
+                break
+        data = matches
     if provider == "Ashby":
         data = [r for r in data["jobs"] if r.get("isListed", True)]
     candidates = []

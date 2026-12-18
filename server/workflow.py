@@ -19,7 +19,7 @@ from .aggregators import (
 from .db import Session, add, audit, latest, now, rows
 from .expanded import ExpandedSearch
 from .feeds import IncompleteSearch, fetch, smart_details
-from .job_management import corrected, missing
+from .job_management import corrected, missing, reparse
 from .jobs import (
     BOARD_NAMES,
     IT_SERIES,
@@ -172,6 +172,56 @@ def repair_federal(row, job):
         return
     manual = corrected(old)
     changes = {}
+    # Upgrade saved summaries on the next matching refresh. Missing sections
+    # in a later response must not erase an earlier, more complete posting.
+    for k in ("howToApply", "documents", "assessment", "education", "specialized"):
+        if k in job._provided and k not in manual:
+            changes[k] = getattr(job, k)
+    if (
+        "description" not in manual
+        and job.description
+        and job.description != old.get("description")
+    ):
+        headings = (
+            "Summary",
+            "Duties",
+            "Requirements",
+            "Qualifications",
+            "Education",
+            "How you will be evaluated",
+        )
+
+        def blocks(text):
+            return {
+                part.split("\n", 1)[0]: part
+                for part in text.split("\n\n")
+                if part.split("\n", 1)[0] in headings
+            }
+
+        sections = blocks(old.get("description", ""))
+        # Older versions concatenated summary and qualifications without
+        # headers. Preserve the summary if this response omits it.
+        if not sections and old.get("description"):
+            summary = old["description"].removesuffix(old.get("specialized") or "").strip()
+            if summary:
+                sections["Summary"] = "Summary\n" + summary
+        sections.update(blocks(job.description))
+        description = "\n\n".join(sections[h] for h in headings if h in sections)[:50000]
+        if description and description != old.get("description"):
+            # Refresh inferred skills while retaining structured fields and user edits.
+            refreshed = reparse(old, description)
+            for field in (
+                "description",
+                "skills",
+                "required",
+                "experience",
+                "preferred",
+                "clearance",
+                "citizenship",
+                "substitution",
+            ):
+                if field in refreshed:
+                    changes[field] = refreshed[field]
     for k in ("travel", "country", "series", "grade", "schedule", "employment", "appointment"):
         value = getattr(job, k)
         if k in manual or missing(value):
@@ -331,6 +381,15 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
                     r.body = dict(r.body, listingBoard=line, boardSeen=date.today().isoformat())
                 if not created:
                     expiration.refresh_dates(r, job)
+                    # A duplicate JSearch result can supply new board routes
+                    # for older excerpts without replacing the saved job.
+                    if (
+                        job._board_hints
+                        and r.body.get("source", "").split(" · ")[0] == "JSearch"
+                        and r.body.get("company") == job.company
+                        and not r.body.get("manualEntry")
+                    ):
+                        r.body = dict(r.body, boardHints=job._board_hints)
                     if job.source.split(" · ")[0] in enrichment.SOURCES:
                         duplicate_postings.append(j)
                     if job.source == r.body["source"] == "Adzuna":

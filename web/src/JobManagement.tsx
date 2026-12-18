@@ -345,6 +345,18 @@ function EmployerChecks({ run, jobs }: { run: Run; jobs: Job[] }) {
                   : "No background checks are due."}
         </p>
       )}
+      {!!data.onlyPublic && !paused && (
+        <p className="hint">
+          {data.onlyPublic} waiting jobs have only an Adzuna page available.
+          {data.health?.some(
+            (site: Data) =>
+              site.host === "www.adzuna.com" &&
+              site.remaining &&
+              site.reason === "HTTP 403",
+          ) &&
+            " Adzuna denied public page access (HTTP 403). Increasing the hourly limit won’t restore access. Feed searches and saved job comparisons can still supply employer matches."}
+        </p>
+      )}
       <progress
         aria-label="Hourly employer checks"
         value={data.checked}

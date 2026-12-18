@@ -338,20 +338,21 @@ def test_redirect_identifies_board_without_opening_target():
                 request=httpx.Request("GET", "https://www.adzuna.com" + path),
                 headers={"location": "https://job-boards.greenhouse.io/acme/jobs/123?secret=value"},
             ).raise_for_status()
-        assert host == "boards-api.greenhouse.io" and path == "/v1/boards/acme/jobs?content=true"
+        assert host == "boards-api.greenhouse.io"
+        if path == "/v1/boards/acme/jobs":
+            return json.dumps(
+                {"jobs": [{"id": 456, "title": "Accountant"}, {"id": 123, "title": "IT Manager"}]}
+            )
+        assert path == "/v1/boards/acme/jobs/123"
         return json.dumps(
-            {
-                "jobs": [
-                    dict(
-                        id=123,
-                        title="IT Manager",
-                        company_name="Acme",
-                        location={"name": "Newark, NJ"},
-                        content=LONG,
-                        absolute_url="https://job-boards.greenhouse.io/acme/jobs/123",
-                    )
-                ]
-            }
+            dict(
+                id=123,
+                title="IT Manager",
+                company_name="Acme",
+                location={"name": "Newark, NJ"},
+                content=LONG,
+                absolute_url="https://job-boards.greenhouse.io/acme/jobs/123",
+            )
         )
 
     queue.batch(SimpleNamespace(read=read), Event())
@@ -560,6 +561,7 @@ def test_backlog_skips_blocked_host_and_reaches_ready_employer(monkeypatch):
     queue.batch(SimpleNamespace(lookup=lambda ad: (result, "", [])), Event())
     with Session() as db:
         report = queue.summary(db)
+        assert report["onlyPublic"] == 4
         assert report["checked"] == 1
         assert report["counts"] == {"complete": 1, "deferred": 4}
         health = {r["host"]: r for r in report["health"]}
@@ -691,6 +693,7 @@ def test_two_cooldowns_keep_independent_board_available():
     queue.remember_block(gh, now + 1320, "Network or response error")
     with Session() as db:
         health = {x["host"]: x for x in queue.summary(db)["health"]}
+        assert queue.summary(db)["onlyPublic"] == 0
         assert health[gh]["cooling"] == health[ad]["cooling"] == 1
         assert health["api.lever.co"]["ready"] == 1
         cloud = next(row for row in queue.jobs(db) if row.body["company"] == "Cloudflare")
@@ -712,3 +715,41 @@ def test_shortest_site_cooldown_wins():
                 SimpleNamespace(read=blocked), job, queue.config_for(db), []
             )
         assert exc.value.remaining == 120
+
+
+def test_secondary_board_link_is_available_during_public_block():
+    from server.aggregators import convert
+
+    # Never keep tracking parameters from additional application choices.
+    with Session.begin() as db:
+        ad = seed(db, "Acme")
+        j = convert(
+            "JSearch",
+            dict(
+                job_title="IT Support",
+                employer_name="Acme",
+                job_apply_link="https://example.org/job",
+                apply_options=[dict(apply_link="https://jobs.lever.co/acme/123?secret=private")],
+            ),
+        )
+        row = ingest(db, j, [])[0]
+        assert row.body["url"] == "https://example.org/job" and "private" not in str(row.body)
+        config = queue.config_for(db)
+        assert ("api.lever.co", "Lever", "Lever acme") in list(
+            queue.public_sources.routes(ad.body, config)
+        )
+
+
+def test_large_response_diagnostic(monkeypatch):
+    from contextlib import contextmanager
+
+    @contextmanager
+    def stream(*args, **kwargs):
+        yield SimpleNamespace(raise_for_status=lambda: None, iter_bytes=lambda: [b"x" * 5000001])
+
+    monkeypatch.setattr(pages.httpx, "stream", stream)
+    reasons = []
+    client = pages.PublicPages(lambda _: False, lambda host, until, reason: reasons.append(reason))
+    with pytest.raises(ValueError):
+        client.read("boards-api.greenhouse.io", "/path")
+    assert reasons == ["Response exceeded 5 MB"]

@@ -3,6 +3,7 @@
 import { SkillReview, reviewSource } from "./SkillReview";
 import { skillSuggestions } from "./skillSuggestions";
 import { Availability, ExpirationControls } from "./ExpirationControls";
+import { FederalApplication } from "./FederalApplication";
 import { AdzunaStatus } from "./AdzunaStatus";
 import { JobManagement } from "./JobManagement";
 import { JobSelect } from "./JobTools";
@@ -868,6 +869,7 @@ export function JobDetails({ job: j, state, go, run }: Context & { job: Job }) {
         </button>
       </div>
       <Availability job={j} details />
+      <FederalApplication job={j} />
       {needsProfile ? (
         <button
           className="btn primary"
@@ -1055,9 +1057,34 @@ export function JobDetails({ job: j, state, go, run }: Context & { job: Job }) {
             Adzuna
           </a>
         )}
-        <p>{j.description || "No description provided."}</p>
+        {j.source === "USAJOBS" ? (
+          <div className="federalText">
+            {(j.description || "See the original announcement.")
+              .split("\n\n")
+              .map((block: string, i: number) => {
+                const [label, ...body] = block.split("\n");
+                return body.length ? (
+                  <div key={i}>
+                    <h4>{label}</h4>
+                    <p>{body.join("\n")}</p>
+                  </div>
+                ) : (
+                  <p key={i}>{block}</p>
+                );
+              })}
+          </div>
+        ) : (
+          <p>{j.description || "No description provided."}</p>
+        )}
         {("employment:Employment|" + extras).split("|").map((x) => {
           const [k, label] = x.split(":");
+          if (
+            j.source === "USAJOBS" &&
+            (k === "documents" ||
+              (["assessment", "education", "specialized"].includes(k) &&
+                j.description?.includes(j[k])))
+          )
+            return null;
           return j[k] ? (
             <p key={k}>
               <b>{label}</b> · {j[k]}
@@ -1091,6 +1118,7 @@ export function JobDetails({ job: j, state, go, run }: Context & { job: Job }) {
                       ([k]) => corrected[k] === j[k],
                     ),
                   ),
+                  howToApply: j.howToApply,
                   source: j.source,
                 }),
               "Requirements updated",
@@ -1150,8 +1178,8 @@ export function JobDetails({ job: j, state, go, run }: Context & { job: Job }) {
           </label>
         ))}
       <p>
-        Check all documents and answers. Submit manually on the employer’s site,
-        then record your status here.
+        Check all documents and answers. Follow the original submission
+        instructions, then record your status here.
       </p>
       {j.url && (
         <a className="btn" href={j.url} target="_blank" rel="noreferrer">

@@ -79,6 +79,7 @@ class PublicPages:
             return self.cache[url][1]
         if self.stopped(max(0, self.next_request - now)):
             raise Interrupted
+        now = time.monotonic()
         try:
             with httpx.stream(
                 "GET", url, headers={"User-Agent": AGENT}, timeout=8, follow_redirects=False
@@ -88,8 +89,10 @@ class PublicPages:
                 for chunk in response.iter_bytes():
                     if self.stopped(0):
                         raise Interrupted
-                    if len(body) + len(chunk) > 5_000_000 or time.monotonic() - now > 35:
-                        raise ValueError("Unexpected response size or duration")
+                    if len(body) + len(chunk) > 5_000_000:
+                        raise ValueError("Response exceeded 5 MB")
+                    if time.monotonic() - now > 35:
+                        raise httpx.ReadTimeout("Response exceeded 35 seconds")
                     body.extend(chunk)
             text = body.decode("utf-8-sig")
         except httpx.HTTPStatusError as exc:
@@ -102,10 +105,20 @@ class PublicPages:
                 if self.remember:
                     self.remember(host, time.time() + delay_seconds, f"HTTP {code}")
             raise
-        except (httpx.HTTPError, ValueError):
+        except (httpx.HTTPError, ValueError) as exc:
+            # Persist a bounded diagnostic without request URLs or body data.
+            reason = (
+                "Request timed out"
+                if isinstance(exc, httpx.TimeoutException)
+                else "Network connection failed"
+                if isinstance(exc, httpx.HTTPError)
+                else "Invalid text encoding"
+                if isinstance(exc, UnicodeError)
+                else "Response exceeded 5 MB"
+            )
             self.blocked[host] = time.monotonic() + 3600
             if self.remember:
-                self.remember(host, time.time() + 3600, "Network or response error")
+                self.remember(host, time.time() + 3600, reason)
             raise
         finally:
             self.next_request = time.monotonic() + delay

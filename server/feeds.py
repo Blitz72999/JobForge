@@ -27,6 +27,67 @@ def plain(s):
     return "\n".join(line.strip() for line in doc.get_text().splitlines() if line.strip())[:48000]
 
 
+def federal_text(descriptor, details):
+    # Full USAJOBS records mix lists of duties, HTML paragraphs and optional
+    # strings. Keep the announcement order and never render provider markup.
+    def lines(value):
+        if isinstance(value, list):
+            for item in value:
+                yield from lines(item)
+        elif isinstance(value, dict):
+            yield from lines(value.get("Text") or value.get("Description") or value.get("Name"))
+        elif isinstance(value, str) and value.strip():
+            if "<" not in value and "&" not in value:
+                yield from (x.strip() for x in value.splitlines() if x.strip())
+                return
+            # Preserve destinations hidden behind labels such as "email us".
+            doc = BeautifulSoup(html.unescape(value), "html.parser")
+            for a in doc.select("a[href]"):
+                href = a["href"].strip()
+                if href.lower().startswith("mailto:"):
+                    href = href[7:].split("?")[0]
+                elif not href.startswith("https://"):
+                    continue
+                if href and href not in a.get_text():
+                    a.append(" (" + href + ")")
+            for tag in doc.find_all(["p", "li", "div", "br", "h1", "h2", "h3", "h4", "tr"]):
+                tag.insert_before("\n")
+                tag.insert_after("\n")
+            yield from (x.strip() for x in doc.get_text().splitlines() if x.strip())
+
+    def section(*names):
+        return "\n".join(
+            dict.fromkeys(
+                line
+                for name in names
+                for src in (details, descriptor)
+                for line in lines(src.get(name))
+            )
+        )[:48000]
+
+    qualifications = section("QualificationSummary", "Qualifications")
+    education = section("Education", "EducationRequirements")
+    evaluation = section("Evaluations", "HowYouWillBeEvaluated", "Evaluation")
+    # Include substantive duties in matching and tailoring. Administrative
+    # checklists and email addresses belong only in the application panel.
+    sections = [
+        ("Summary", section("JobSummary", "PositionSummary")),
+        ("Duties", section("MajorDuties", "Duties")),
+        ("Requirements", section("Requirements", "ConditionsOfEmployment", "KeyRequirements")),
+        ("Qualifications", qualifications),
+        ("Education", education),
+        ("How you will be evaluated", evaluation),
+    ]
+    return dict(
+        description="\n\n".join(f"{label}\n{body}" for label, body in sections if body)[:50000],
+        specialized=qualifications,
+        education=education,
+        assessment=evaluation,
+        documents=section("RequiredDocuments"),
+        howToApply=section("HowToApply", "ApplicationInstructions"),
+    )
+
+
 TRAVEL = json.loads(Path(__file__).with_name("travel.json").read_text(encoding="utf8"))
 
 
@@ -347,12 +408,8 @@ def normalize(provider, slug, data):
                     )
                     + " "
                     + str(pay.get("Description") or ""),
-                    description=plain(
-                        (d.get("JobSummary") or "") + "\n" + (b.get("QualificationSummary") or "")
-                    ),
-                    specialized=plain(b.get("QualificationSummary") or ""),
+                    **federal_text(b, d),
                     eligibility=str((d.get("WhoMayApply") or {}).get("Name", "")),
-                    documents=d.get("RequiredDocuments") or "",
                     series=series,
                     country=country,
                     grade=grades,

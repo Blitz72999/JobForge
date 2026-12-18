@@ -2,6 +2,7 @@
 // discovery.searchJobs filters the ones already in memory.
 import { JobBatch, JobCheck } from "./JobBatch";
 import { Availability } from "./ExpirationControls";
+import { FederalApplication } from "./FederalApplication";
 import { AdzunaStatus } from "./AdzunaStatus";
 import { ActionsButton } from "./JobTools";
 import { SearchCredits } from "./SearchCredits";
@@ -714,6 +715,7 @@ export function SearchPortal({
                 <span>
                   <b>{j.title}</b>
                   <AdzunaStatus job={j} />
+                  <FederalApplication job={j} compact />
                   <Availability job={j} />
                   {j.source !== "Adzuna" && <small>{j.source}</small>}
                   {j.sample && <span className="sampleLabel">Sample</span>}

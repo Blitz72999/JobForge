@@ -2,6 +2,7 @@
 // stages. Job actions lead back to the shared selection in App.
 import { JobBatch, JobCheck } from "./JobBatch";
 import { Availability } from "./ExpirationControls";
+import { FederalApplication } from "./FederalApplication";
 import { AdzunaStatus } from "./AdzunaStatus";
 import { ActionsButton } from "./JobTools";
 import { SearchCredits } from "./SearchCredits";
@@ -125,6 +126,7 @@ export function JobList({
                 <span>
                   <b>{j.title}</b>
                   <AdzunaStatus job={j} />
+                  <FederalApplication job={j} compact />
                   <Availability job={j} />
                   <small>
                     {j.sample ? "Sample · " : ""}

@@ -183,3 +183,57 @@ def test_alternate_schedule_and_appointment_shapes():
     )
     job = feeds.normalize("USAJOBS", "2210", [raw])[0]
     assert job.schedule == "Shift work" and job.appointment.lower() == "term"
+
+
+def test_full_announcement_backfills_saved_job(api):
+    # Older versions kept only summary and qualifications. New administrative
+    # instructions should survive sparse responses without influencing skills.
+    ad = item(798, TravelCode=0, JobSummary="Maintain systems")
+    descriptor = ad["MatchedObjectDescriptor"]
+    descriptor["QualificationSummary"] = "Experience with Linux"
+    api(lambda p: dict(SearchResultItems=[ad]))
+    s = Settings().model_dump()
+    workflow.discover(s, sector="Federal")
+    with Session.begin() as db:
+        row = rows(db, "job").first()
+        row.body = dict(
+            row.body,
+            description="Maintain systems",
+            notes="my notes",
+            manualFields=["education"],
+            education="user edit",
+        )
+    details = descriptor["UserArea"]["Details"]
+    details.update(
+        MajorDuties=["<b>Manage</b> firewalls", "Support DNS"],
+        Requirements="Must be a citizen.",
+        ConditionsOfEmployment=["Background check"],
+        Education="Degree accepted",
+        Evaluations="<p>Technical interview</p>",
+        RequiredDocuments=["Resume", "SF-50"],
+        HowToApply='Email your resume to <a href="mailto:jobs@example.org?subject=ref">our office</a>. Include REF798.',
+    )
+    assert workflow.discover(s, sector="Federal")["count"] == 0
+    with Session() as db:
+        j = rows(db, "job").first().body
+        for text in (
+            "Manage firewalls",
+            "Support DNS",
+            "Must be a citizen.",
+            "Background check",
+            "Experience with Linux",
+            "Technical interview",
+        ):
+            assert text in j["description"]
+        assert j["education"] == "user edit" and j["notes"] == "my notes"
+        assert "DNS" in j["skills"] and "SF-50" not in j["description"]
+        assert j["documents"] == "Resume\nSF-50" and j["assessment"] == "Technical interview"
+        assert "jobs@example.org" in j["howToApply"] and "REF798" in j["howToApply"]
+        assert "jobs@example.org" not in j["description"]
+    details.clear()
+    details.update(JobSummary="New summary", TravelCode=0)
+    workflow.discover(s, sector="Federal")
+    with Session() as db:
+        j = rows(db, "job").first().body
+        assert "New summary" in j["description"] and "Support DNS" in j["description"]
+        assert "jobs@example.org" in j["howToApply"]

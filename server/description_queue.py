@@ -221,6 +221,7 @@ def summary(db):
     latest_stats = latest(db, stats.KEY)
     review = partial = 0
     ready, cooling = Counter(), Counter()
+    only_public = 0
     reasons = Counter()
     for row in jobs(db):
         state = status(row, config, now)
@@ -228,7 +229,10 @@ def summary(db):
         # Count each job once per usable host. A single job can have
         # several sources, so host totals are not the queue size.
         if state in ("waiting", "deferred"):
-            for host in {h for h, _, _ in public_sources.routes(row.body, config)}:
+            hosts = {h for h, _, _ in public_sources.routes(row.body, config)}
+            if state == "deferred" and hosts == {public_sources.PUBLIC_HOST}:
+                only_public += 1
+            for host in hosts:
                 if config["blocks"].get(host, 0) > now:
                     cooling[host] += 1
                 elif state == "waiting":
@@ -247,6 +251,7 @@ def summary(db):
         reasons=dict(reasons.most_common()),
         health=source_health(db, config, now, ready, cooling),
         searchBusy=search_lock.locked(),
+        onlyPublic=only_public,
         performance={
             name: latest_stats.get(name, {"checked": 0, "enriched": 0}) for name in stats.SOURCES
         },

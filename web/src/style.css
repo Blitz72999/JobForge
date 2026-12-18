@@ -2050,3 +2050,11 @@ input.jobCheck { width:17px;height:17px;flex:0 0 17px;cursor:pointer;accent-colo
 @container (max-width: 680px) {
   .sourceHealth > div { grid-template-columns: 1fr; gap: 5px; }
 }
+
+/* Keep agency checklists readable and let long email addresses wrap on mobile. */
+.federalApply, .federalText { overflow-wrap: anywhere; }
+.federalApply.flagged { border-left: 3px solid var(--amber); }
+.federalApply.flagged h3 { color: var(--amber); }
+.federalApply p, .federalText p { white-space: pre-wrap; }
+.federalApply details p { max-height: 22rem; overflow: auto; }
+.federalApply .link { display: inline-block; margin-top: 12px; }

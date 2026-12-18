@@ -165,6 +165,7 @@ class Settings(Input):
 # Represents data about the posting. Application state such as bookmarks, notes and drafts is
 # attached when the job is ingested.
 class Job(Input):
+    _board_hints: str = PrivateAttr(default="")
     _provided: set[str] = PrivateAttr(default_factory=set)
     country: str = ""
     sector: Literal["", "Private", "Federal"] = ""
@@ -201,6 +202,8 @@ class Job(Input):
     substitution: str = ""
     assessment: str = ""
     documents: str = ""
+    # Keep submission instructions separate from the qualifications scored by match().
+    howToApply: str = ""
 
     # Fill gaps from posting text while remembering which fields came from the provider. Later
     # reviews use that distinction to avoid overwriting reliable data.
@@ -419,6 +422,7 @@ def ingest(db, job, existing=None):
         "job",
         dict(
             j,
+            **({"boardHints": job._board_hints} if job._board_hints else {}),
             manualEntry=existing is None,
             sourceFields=sorted(job._provided),
             status="Discovered",

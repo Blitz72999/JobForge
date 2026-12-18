@@ -276,9 +276,7 @@ def private_search(name, s, keyword, location, *, test=False, plan=None):
         if name == "Adzuna":
             plan["pending"]["page_size"] = s["AdzunaPageSize"]
             if "day" in plan and s.get("_adzunaOmit"):
-                plan["pending"]["omit_sort"] = sorted(
-                    {"sort_by"}.intersection(s["_adzunaOmit"])
-                )
+                plan["pending"]["omit_sort"] = sorted({"sort_by"}.intersection(s["_adzunaOmit"]))
         if not more:
             break
     return jobs, units if single else step, more
@@ -616,7 +614,7 @@ def convert(name, r):
     publisher = (r.get("job_publisher") or "").strip()[:80]
     highlights = (r.get("job_highlights") or {}).get("Qualifications") or []
     salary = pay(r.get("job_min_salary"), r.get("job_max_salary"))
-    return Job(
+    job = Job(
         title=r["job_title"],
         company=r["employer_name"],
         sector="Private",
@@ -637,3 +635,14 @@ def convert(name, r):
         url=link,
         requisition=str(r["job_id"]) if r.get("job_id") is not None else "",
     )
+    # Keep the chosen application link intact. Alternate ATS links can
+    # identify a board even when the primary destination is an aggregator.
+    from .public_sources import board
+
+    hints = {
+        board(o["apply_link"])
+        for o in r.get("apply_options") or []
+        if isinstance(o, dict) and isinstance(o.get("apply_link"), str)
+    }
+    job._board_hints = "\n".join(sorted(hints - {""})[:3])
+    return job

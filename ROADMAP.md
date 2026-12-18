@@ -225,3 +225,7 @@ Fresh cover letters introduce the opening and employer before related achievemen
 ## Three-paragraph letters and source availability in 1.29.0
 
 New letters prioritize verified evidence for distinct duties and close separately. The queue can resume at the earlier of two site deadlines and shows ready and cooling jobs by host. 92 targeted tests passed covering letter writing, evidence, browser exports, package preparation, source cooldowns and the enrichment dashboard. Native Windows startup, live Ollama and live providers remain unverified.
+
+## Federal announcements and employer lookups in 1.30.0
+
+New and returning USAJOBS listings retain available duties, requirements, evaluation, application and document sections. The interface flags likely email and direct submission instructions for manual verification. Adzuna enrichment can use additional JSearch board hints, retrieves smaller Greenhouse indexes and explains blocked public-only jobs. 74 targeted tests passed across imports, duplicate refreshes, enrichment, job management, materials and browser views. Native Windows and live provider payloads remain unverified. Detection depends on agency wording and cannot resolve missing sections or provider access restrictions.
