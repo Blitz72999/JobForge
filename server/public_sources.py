@@ -286,7 +286,15 @@ def lookup(pages, ad, config, trace):
     if not any(complete(item) for item in options):
         if failures:
             priority = {"retry": 0, "deferred": 1, "restricted": 2, "missing": 3}
-            name, error = min(failures, key=lambda pair: priority.get(stats.failure(pair[1])[0], 4))
+            # When several routes are cooling down, wake at the first
+            # available site. PublicPages enforces each remaining deadline.
+            name, error = min(
+                failures,
+                key=lambda pair: (
+                    priority.get(stats.failure(pair[1])[0], 4),
+                    getattr(pair[1], "remaining", 0),
+                ),
+            )
             if isinstance(error, stats.CoolingDown):
                 trace.append(name)
             raise error

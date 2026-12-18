@@ -50,7 +50,7 @@ def sentence(line):
     if managed := re.fullmatch(COPY["endpoints"], line, re.I):
         return f"I use {managed[2]} to manage {managed[1]}, deploy patches and address vulnerabilities."
     if rollout := re.fullmatch(COPY["rollout"], line, re.I):
-        return f"I helped maintain and secure {rollout[1]} using {rollout[2]}."
+        return f"I helped deploy patches across {rollout[1]} using {rollout[2]}."
     training = re.fullmatch(
         r"Administered ([\w.-]+) ([\w -]+) (?:initiatives|campaigns), supporting (?:user )?enrollment, (?:campaign management, )?reporting(?:, and [\w -]+)?",
         line,
@@ -115,68 +115,79 @@ def letter(p, j, tone, heading, focus, facts):
     context = " ".join(
         j.get(k, "") for k in ("required", "specialized", "skills", "title", "description")
     ).lower()
-    # Require both a job signal and a verified example for a reflection.
-    topics = [t for t in COPY["topics"] if re.search(r"\b(?:" + t[0] + r")\b", context, re.I)]
-    words = set(re.findall(r"[a-z0-9+#]{3,}", context)) - set(
-        "the and for with from this that have are work years experience required skills support team job role".split()
+    # Score duties shared by the posting and the resume. One task may be described
+    # several ways, so a second endpoint count is still just one example.
+    priority = " ".join(j.get(k, "") for k in ("required", "specialized")).lower()
+
+    def matches(pattern, text):
+        return bool(re.search(r"\b(?:" + pattern + r")\b", text, re.I))
+
+    duties = [pattern for pattern in COPY["duties"] if matches(pattern, context)]
+    required = {pattern for pattern in duties if matches(pattern, priority)}
+    # Give the lead duty in the actual announcement an edge over a list
+    # of loosely related secondary keywords.
+    detail = priority + " " + j.get("description", "")
+    ordered = sorted(
+        (m.start(), pat)
+        for pat in duties
+        if (m := re.search(r"\b(?:" + pat + r")\b", detail, re.I))
     )
+    emphasis = {pattern: 4 - i for i, (_, pattern) in enumerate(ordered[:2])}
+    words = set(re.findall(r"[a-z][a-z0-9+#]{2,}", context)) - set(COPY["stopWords"])
     candidates = {}
     for index, f in enumerate(facts):
         text = sentence(f)
-        if not text:
+        if not text or text in candidates:
             continue
-        hits = sum(skill.lower() in f.lower() for skill in focus)
-        overlap = len(words.intersection(re.findall(r"[a-z0-9+#]{3,}", f.lower())))
-        relevant = any(re.search(r"\b(?:" + t[1] + r")\b", f, re.I) for t in topics)
-        if not (hits or overlap or relevant):
-            continue
-        weight = (
-            4 * int(text.startswith("By automating "))
-            + 3 * hits
-            + 2 * relevant
-            + min(overlap, 3)
-            + 3 * int(bool(MEASURE.search(f)) and bool(hits or relevant or overlap >= 2))
-            - 2 * int(text.count(",") >= 2 and not re.search(r"\d", text))
+        # Count only duties still visible after editing a long resume bullet.
+        covered = {pattern for pattern in duties if matches(pattern, text)}
+        hits = sum(
+            matches(re.escape(skill), text)
+            for skill in focus
+            if skill and skill.lower() not in COPY["stopWords"]
         )
-        candidates.setdefault(text, (weight, -index, f))
-    chosen = sorted(candidates, key=candidates.get, reverse=True)[: 1 if brief else 2]
+        overlap = words.intersection(re.findall(r"[a-z][a-z0-9+#]{2,}", text.lower()))
+        if not (covered or hits or len(overlap) >= 2):
+            continue
+        # Direct requirements outrank shared vocabulary. A real outcome
+        # breaks ties, but a number alone cannot make a bullet eligible.
+        weight = (
+            16 * bool(required & covered)
+            + 6 * bool(covered)
+            + max((emphasis.get(x, 0) for x in covered), default=0)
+            + min(2, len(covered))
+            + 3 * hits
+            + min(len(overlap), 3)
+            + 2 * int(bool(MEASURE.search(text)))
+            + 5 * int(text.startswith("By automating "))
+            + 3 * int(text.startswith("I use "))
+        )
+        candidates[text] = (weight, -index, f, covered)
+    ranked = sorted(candidates, key=lambda text: candidates[text][:2], reverse=True)
+    chosen = ranked[:1]
+    if chosen and not brief:
+        first = candidates[chosen[0]][3]
+        remaining = required - first
+        second = next(
+            (
+                text
+                for text in ranked[1:]
+                if candidates[text][3] - first
+                and (not remaining or remaining & candidates[text][3])
+            ),
+            None,
+        )
+        if second:
+            chosen.append(second)
     selected = [candidates[text][2] for text in chosen]
     topic = next(
-        (t for t in topics if any(re.search(r"\b(?:" + t[1] + r")\b", f, re.I) for f in selected)),
+        (
+            t
+            for t in COPY["topics"]
+            if chosen and matches(t[0], context) and matches(t[1], chosen[0])
+        ),
         None,
     )
-    if (
-        topic
-        and len(chosen) == 2
-        and not re.search(r"\b(?:" + topic[1] + r")\b", selected[0], re.I)
-    ):
-        chosen.reverse()
-        selected.reverse()
-    # A related follow-up at the same employer reads more naturally than
-    # switching employers mid-example. Keep the original evidence attached.
-    if topic and len(selected) == 2 and (org := employer(p, selected[0])):
-        for candidate in sorted(candidates, key=candidates.get, reverse=True):
-            fact = candidates[candidate][2]
-            if (
-                candidate != chosen[0]
-                and (not MEASURE.search(selected[1]) or MEASURE.search(fact))
-                and re.search(r"\b(?:" + topic[4] + r")\b", fact, re.I)
-                and employer(p, fact) == org
-            ):
-                chosen[1], selected[1] = candidate, fact
-                break
-    # Prefer a second example with verified scope on the same duty over
-    # switching to an unrelated skill just because it shares a keyword.
-    if topic and len(selected) == 2 and not MEASURE.search(selected[1]):
-        for candidate in sorted(candidates, key=candidates.get, reverse=True):
-            fact = candidates[candidate][2]
-            if (
-                candidate != chosen[0]
-                and MEASURE.search(fact)
-                and re.search(r"\b(?:" + topic[1] + r")\b", fact, re.I)
-            ):
-                chosen[1], selected[1] = candidate, fact
-                break
     previous = ""
     for i, fact in enumerate(selected):
         name = employer(p, fact)
@@ -192,8 +203,8 @@ def letter(p, j, tone, heading, focus, facts):
             elif i and chosen[i].split()[1] in ACTIONS:
                 chosen[i] = "I also " + chosen[i][2:]
         previous = name
-    # Exactly two body paragraphs. Keep the closing thought with the
-    # evidence and reserve separate blocks for the header and signature.
+    # Keep the opening, accomplishments and closing separate from the
+    # contact header, greeting and signature, including sparse drafts.
     # Use an audience only when the posting explicitly says the work
     # serves them. A hiring preference or eligibility list is not a mission.
     audience = next(
@@ -227,16 +238,20 @@ def letter(p, j, tone, heading, focus, facts):
     body = " ".join(chosen)
     if not body and focus:
         body = "My background includes " + " and ".join(focus[:2]) + "."
+    if not body:
+        body = "I would welcome the chance to learn more about the work your team needs done."
+    thanks = "Thanks for your time." if casual else "Thank you for considering my application."
     if topic and not brief:
-        close = ("I would" if federal else "I’d") + " use that experience to " + topic[3] + "."
+        invitation = "I would welcome the opportunity" if federal else "I’d welcome the chance"
+        close = invitation + " to discuss how I could " + topic[3] + ". " + thanks
     else:
-        close = "Thanks for your time." if casual else "Thank you for considering my application."
-    body = (body + " " + close).strip()
+        close = thanks
     paragraphs = [
         *(["Re — " + heading] if federal else []),
         COPY["greetings"][tone].replace("{company}", j["company"]),
         opening,
         body,
+        close,
         ("Best," if casual else "Sincerely,") + "\n" + p["name"],
     ]
     return paragraphs, selected

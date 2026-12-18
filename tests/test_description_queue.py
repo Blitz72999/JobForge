@@ -666,3 +666,49 @@ def test_missing_posting_does_not_retire_another_copy():
     queue.batch(SimpleNamespace(read=read), Event())
     with Session() as db:
         assert queue.summary(db)["counts"] == {"missing": 1, "waiting": 1}
+
+
+def test_two_cooldowns_keep_independent_board_available():
+    # Reproduce simultaneous Adzuna and Greenhouse cooldowns. Only an
+    # employer mapped to Lever can use its independent capacity.
+    now = queue.time.time()
+    with Session.begin() as db:
+        row = seed(db, "Cloudflare")
+        row.body = dict(
+            row.body,
+            url="https://www.adzuna.com/details/12345",
+            employerCheck=dict(
+                state="deferred",
+                source=queue.stats.PUBLIC,
+                after=now + 2940,
+                boards=["Greenhouse cloudflare"],
+            ),
+        )
+        seed(db, "Palantir")
+    gh = "boards-api.greenhouse.io"
+    ad = "www.adzuna.com"
+    queue.remember_block(ad, now + 2940, "HTTP 403")
+    queue.remember_block(gh, now + 1320, "Network or response error")
+    with Session() as db:
+        health = {x["host"]: x for x in queue.summary(db)["health"]}
+        assert health[gh]["cooling"] == health[ad]["cooling"] == 1
+        assert health["api.lever.co"]["ready"] == 1
+        cloud = next(row for row in queue.jobs(db) if row.body["company"] == "Cloudflare")
+        assert queue.status(cloud, queue.config_for(db), now + 1321) == "waiting"
+    requested = []
+    queue.batch(SimpleNamespace(read=lambda host, path: requested.append(host) or "[]"), Event())
+    assert requested == ["api.lever.co"]
+
+
+def test_shortest_site_cooldown_wins():
+    # The first board can be blocked longer than the public fallback.
+    def blocked(host, *args):
+        raise queue.stats.CoolingDown(120 if host == "www.adzuna.com" else 600)
+
+    with Session.begin() as db:
+        job = dict(seed(db, "Cloudflare").body, url="https://www.adzuna.com/details/23456")
+        with pytest.raises(queue.stats.CoolingDown) as exc:
+            queue.public_sources.lookup(
+                SimpleNamespace(read=blocked), job, queue.config_for(db), []
+            )
+        assert exc.value.remaining == 120

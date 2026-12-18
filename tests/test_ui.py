@@ -1408,6 +1408,8 @@ def test_enrichment_dashboard(url, tmp_path):
         page.locator(".local").click()
         panel = page.locator(".employerChecks")
         expect(panel.get_by_text("Adzuna description enrichment")).to_be_visible()
+        expect(panel).to_contain_text("No background checks are due.")
+        expect(panel).to_contain_text("0 ready · 0 on cooldown")
         expect(panel.get_by_role("checkbox")).to_have_count(4)
         panel.get_by_role("button", name="Retry scheduled").click()
         detail = panel.get_by_role("region", name="Enrichment details")

@@ -331,6 +331,20 @@ function EmployerChecks({ run, jobs }: { run: Run; jobs: Job[] }) {
         {data.checked} of {data.limit} job checks used in the last hour. No paid
         API requests.
       </p>
+      {/* The hourly allowance is a ceiling. Board access depends on the employer. */}
+      {!paused && data.checked < data.limit && (
+        <p>
+          {counts.processing
+            ? `${counts.processing} checks in progress.`
+            : data.searchBusy
+              ? "Waiting for the feed refresh to finish."
+              : counts.waiting
+                ? `${counts.waiting} jobs ready for upcoming batches.`
+                : counts.deferred
+                  ? `No checks ready. ${counts.deferred} jobs are waiting for site cooldowns. Other job boards can only check employers linked to them.`
+                  : "No background checks are due."}
+        </p>
+      )}
       <progress
         aria-label="Hourly employer checks"
         value={data.checked}
@@ -436,13 +450,21 @@ function EmployerChecks({ run, jobs }: { run: Run; jobs: Job[] }) {
         <summary>Source health</summary>
         <p className="hint">
           JobForge compares saved listings first, then checks employer sites and
-          boards before Adzuna public pages. A cooldown pauses only that site.
-          Times update while this panel is open.
+          boards before Adzuna public pages. A cooldown pauses only that site. A
+          job can appear under several sites. Times update while this panel is
+          open.
         </p>
         <div className="sourceHealth">
           {(data.health || []).map((site: Data) => (
             <div key={site.host}>
-              <strong>{site.host}</strong>
+              <div>
+                <strong>{site.host}</strong>
+                {site.host !== "Local cross-provider matching" && (
+                  <div>
+                    {site.ready ?? 0} ready · {site.cooling ?? 0} on cooldown
+                  </div>
+                )}
+              </div>
               <span className={site.remaining ? "cooling" : ""}>
                 {site.remaining
                   ? (site.reason || "Cooldown") +

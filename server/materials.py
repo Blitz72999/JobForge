@@ -153,11 +153,13 @@ def work(text, score, mode):
 def compose(p, j, s, opt):
     writing = bool(s.get("model")) and (opt.kind == "Cover letter" or opt.mode != "Conservative")
     facts, score, method = ordered(p, j, dict(s, model="") if writing else s)
-    result = write(s, p, j, opt, score) if writing else None
+    # For letters, select the strongest distinct examples before asking
+    # Ollama to write. Resume generation still uses the full profile.
+    result = write(s, p, j, opt, score) if writing and opt.kind != "Cover letter" else None
     # Distinguish locally ranked template prose from Ollama-written prose.
     if opt.kind == "Cover letter" and not writing:
         method = "Local template · Model2Vec evidence ranking"
-    if writing:
+    if writing and opt.kind != "Cover letter":
         method = (
             "Ollama · " + s["model"]
             if result
@@ -208,6 +210,16 @@ def compose(p, j, s, opt):
         paragraphs, facts = letter(
             p, j, opt.tone, heading, focus, [f for f in facts if f in history]
         )
+        if writing and facts:
+            result = write(s, p, j, opt, score, selected=set(facts))
+        if writing:
+            method = (
+                "Ollama · " + s["model"]
+                if result
+                else "Local template · Ollama unavailable or draft failed checks"
+                if facts
+                else "Local template · No matching work example"
+            )
         if result:
             body, facts = result
             paragraphs = [*paragraphs[: 2 if fed else 1], *body, paragraphs[-1]]

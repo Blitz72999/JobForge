@@ -221,3 +221,7 @@ Ollama instructions and both templates favor a relevant example over a fixed int
 ## Two-paragraph letters in 1.28.0
 
 Fresh cover letters introduce the opening and employer before related achievements. Missing discovery sources prompt review. Existing drafts are unchanged. The employer context comes from the posting. 54 targeted tests passed covering writing, source and paragraph checks, evidence, browser exports and package preparation. Live Ollama writing and native Windows startup remain unverified.
+
+## Three-paragraph letters and source availability in 1.29.0
+
+New letters prioritize verified evidence for distinct duties and close separately. The queue can resume at the earlier of two site deadlines and shows ready and cooling jobs by host. 92 targeted tests passed covering letter writing, evidence, browser exports, package preparation, source cooldowns and the enrichment dashboard. Native Windows startup, live Ollama and live providers remain unverified.

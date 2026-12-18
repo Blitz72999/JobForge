@@ -1,5 +1,5 @@
 {
-  "actions": "administered analyzed appraised assisted automated built centralized coached collaborated completed configured coordinated created cut debugged decreased delivered deployed designed developed diagnosed documented drove enabled enforced engineered established evaluated expanded fixed handled helped identified implemented improved increased installed integrated investigated launched led lowered maintained managed mentored migrated monitored optimized organized oversaw partnered performed planned prepared prevented processed provided recovered reduced replaced resolved responded restored reviewed rolled saved secured served set simplified streamlined supported tested trained transitioned triaged updated upgraded used validated wrote administer analyze assist automate build configure coordinate create deliver deploy design develop diagnose document handle help implement install investigate lead maintain manage monitor provide resolve review support test train troubleshoot use",
+  "actions": "administered analyzed appraised assisted automated built centralized coached collaborated completed configured coordinated created cut debugged decreased delivered deployed designed developed diagnosed documented drove enabled enforced engineered established evaluated expanded fixed handled helped identified implemented improved increased installed integrated investigated launched led lowered maintained managed mentored migrated monitored optimized organized oversaw partnered performed planned prepared prevented processed provided recovered reduced replaced resolved responded restored reviewed rolled saved secured served set simplified streamlined supported tested trained transitioned triaged updated upgraded used validated wrote administer analyze assist automate build configure coordinate create deliver deploy design develop diagnose document handle help implement install investigate lead maintain manage monitor provide resolve review support test train troubleshoot use track tracked",
   "greetings": {
     "Professional": "Dear Hiring Manager,",
     "Technical": "Dear Technical Hiring Team,",
@@ -10,73 +10,63 @@
   "topics": [
     [
       "vulnerability management|vulnerability remediation|patch management|patch deployment|endpoint security",
-      "patching|patch deployment|remediation|endpoints?",
+      "patching|patch deployment|remediation|endpoints?|patches|patch",
       "I enjoy the challenge of closing security gaps without interrupting the work people depend on.",
-      "check which devices received a patch and follow up on the ones that missed it",
-      "patch deployment|patches|monitoring|remediation|security standards"
+      "help your team verify updates and resolve gaps in patch coverage"
     ],
     [
       "phishing|security awareness|security education",
       "phishing|security awareness",
       "Your emphasis on security awareness caught my attention because I want people to feel comfortable reporting an email even when they are unsure whether it is a threat.",
-      "make sure people know where to send a suspicious message and what to do while they wait for an answer",
-      "incidents?|tickets?|reporting suspicious"
+      "help employees recognize and report suspicious messages"
     ],
     [
       "incident response|security operations|incident tracking|siem|soc analyst|splunk",
       "incidents?|alerts?|triage|investigations?",
       "I am drawn to the incident work on your team because I like piecing together what happened and turning that information into a clear next step.",
-      "keep the details of an incident clear from the first report through the final handoff",
-      "tickets?|documentation|remediation"
+      "help your team document incidents and coordinate follow-up"
     ],
     [
       "account provisioning|access management|identity management|user permissions|active directory|entra id|onboarding",
       "accounts?|permissions|onboarding|active directory|access",
       "What appeals to me about joining your team is the chance to make access requests easier for employees while protecting the systems they use.",
-      "simplify routine access requests while keeping the right approvals in place",
-      "permissions|accounts?|onboarding"
+      "simplify routine access requests while keeping the right approvals in place"
     ],
     [
       "help desk|desktop support|service desk|end user|it support|technical support",
       "tickets?|support|troubleshooting|help desk|users",
       "I am interested in supporting your users because I like working through a problem with someone and seeing them get back to their day.",
-      "get people back to work and leave clear notes for anyone who sees the same problem again",
-      "tickets?|documentation|training"
+      "get people back to work and leave clear notes for anyone who sees the same problem again"
     ],
     [
       "network engineer|network administrator|routing|switching|wireless|firewall",
       "networks?|switches|routers?|wireless|connectivity|firewalls?",
       "I would enjoy working on your network because I like tracing a problem from the first report of a lost connection to the point where service breaks down.",
-      "trace connectivity problems and verify the fix from the user’s side",
-      "connectivity|switches|routers?"
+      "trace connectivity problems and verify the fix from the user’s side"
     ],
     [
-      "security engineer|security architect|cybersecurity|infosec|information security|vulnerability|vulnerabilities|patching|endpoint security",
-      "security|vulnerabilities|patching|remediation|endpoints?|phishing|incidents?",
+      "vulnerability|vulnerabilities|patching",
+      "vulnerabilities|patching|remediation",
       "What draws me to your security team is the work that comes after finding a vulnerability. I want to help decide what needs attention first and see the fix through.",
-      "help the people responsible for a fix understand the risk and check that the fix worked",
-      "remediation|patches|monitoring"
+      "help the people responsible for a fix understand the risk and check that the fix worked"
     ],
     [
       "cloud|devops|site reliability|terraform|kubernetes|aws",
       "cloud|deployments?|terraform|kubernetes|aws",
       "I am drawn to the opportunity to help your team release changes with confidence, especially when a service needs to stay available throughout an update.",
-      "test changes and plan a way back before a release",
-      "deployments?|testing|rollback"
+      "test changes and plan a way back before a release"
     ],
     [
       "systems? administrator|windows server|linux|infrastructure|it operations",
       "linux|servers?|infrastructure|windows|maintenance",
       "What interests me about your team is the work of keeping systems dependable through changes that the people using them may never notice.",
-      "check that the services people rely on still work after an upgrade",
-      "upgrades?|monitoring|maintenance"
+      "check that the services people rely on still work after an upgrade"
     ],
     [
       "automation|powershell|scripting",
       "automation|automated|powershell|scripts?",
       "The chance to automate routine work on your team appeals to me because even a small improvement can give people time back every day.",
-      "identify repetitive tasks that can be automated and exceptions that need a person’s judgment",
-      "scripts?|scripting|workflows?"
+      "identify repetitive tasks that can be automated and exceptions that need a person’s judgment"
     ]
   ],
   "titleWords": [
@@ -173,5 +163,113 @@
       "federal agencies",
       "federal agencies"
     ]
+  ],
+  "duties": [
+    "patch(?:es|ed|ing)?|endpoints?|vulnerabilit(?:y|ies) (?:management|remediation)|remediat(?:e|ed|ing) vulnerabilities|address vulnerabilities",
+    "phishing|security awareness|security education",
+    "incidents?|incident response|siem|security operations|triage|alerts?",
+    "accounts?|onboarding|provisioning|offboarding",
+    "permissions|access management|active directory|entra id|identity management",
+    "tickets?|help desk|service desk|technical support|desktop support|end user support|troubleshooting",
+    "firewalls?|routing|switching|switches|routers?|vlans?|wireless|networking",
+    "security (?:standards|policy|policies|procedures)|compliance|audit(?:ing|s)?|risk assessments?|rmf",
+    "terraform|cloud|aws|azure|kubernetes|devops",
+    "linux|windows server|servers?|systems? administration",
+    "powershell|scripts?|scripting|automat(?:e|ed|ing|ion|ions)",
+    "training|mentoring|mentored|trained|coached|coaching",
+    "documentation|documented|documenting|technical writing|technical procedures",
+    "vulnerability scanning|penetration tests?|penetration testing|security testing|nessus",
+    "backups?|disaster recovery|restor(?:e|ed|ing)",
+    "databases?|sql|postgresql|mysql",
+    "dns|dhcp",
+    "vpn|openvpn|remote access",
+    "python",
+    "jira",
+    "customer service|customer support",
+    "project management|project planning|coordinat(?:e|ed|ing) projects?",
+    "data analysis|analytics|dashboards?|data reporting"
+  ],
+  "stopWords": [
+    "the",
+    "and",
+    "for",
+    "with",
+    "from",
+    "this",
+    "that",
+    "have",
+    "has",
+    "had",
+    "are",
+    "work",
+    "working",
+    "years",
+    "year",
+    "experience",
+    "required",
+    "skills",
+    "support",
+    "team",
+    "job",
+    "role",
+    "duties",
+    "ability",
+    "about",
+    "across",
+    "information",
+    "technology",
+    "technical",
+    "cybersecurity",
+    "security",
+    "systems",
+    "system",
+    "services",
+    "service",
+    "tools",
+    "use",
+    "using",
+    "used",
+    "ensure",
+    "ensuring",
+    "management",
+    "manage",
+    "managed",
+    "include",
+    "includes",
+    "including",
+    "must",
+    "will",
+    "can",
+    "related",
+    "position",
+    "staff",
+    "employees",
+    "users",
+    "people",
+    "providing",
+    "provided",
+    "provide",
+    "through",
+    "other",
+    "their",
+    "such",
+    "knowledge",
+    "tasks",
+    "requirements",
+    "operations",
+    "business",
+    "environment",
+    "all",
+    "may",
+    "any",
+    "responsibilities",
+    "both",
+    "our",
+    "your",
+    "you",
+    "new",
+    "computer",
+    "specialist",
+    "general"
   ]
 }

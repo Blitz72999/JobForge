@@ -75,23 +75,28 @@ def response(*paragraphs):
 
 
 def test_write_and_retry(chat):
+    candidate_with_extra = dict(
+        candidate, experience=candidate["experience"] + "\n- Coordinated shipping for 800 packages."
+    )
     chat.replies = [
         response("Claim Kubernetes skills"),
         response(
             "I found the Systems Administrator position at Test College on USAJOBS. I am interested in keeping Linux systems available for students.",
-            "At Example School, I managed Linux servers for 20 classrooms. I would bring that experience to your classrooms.",
+            "At Example School, I managed Linux servers for 20 classrooms.",
+            "I would welcome the chance to support your Linux classrooms. Thank you for your consideration.",
         ),
     ]
-    result = compose(candidate, role, settings, Options(kind="Cover letter"))
+    result = compose(candidate_with_extra, role, settings, Options(kind="Cover letter"))
     assert result["generated"] and not result["approved"] and len(chat) == 2
+    assert "800 packages" not in str(chat)
     instructions = chat[0]["messages"][0]["content"]
-    assert "exactly two" in instructions and "Paragraph two" in instructions
-    assert chat[0]["format"]["properties"]["paragraphs"]["maxItems"] == 2
+    assert "exactly three" in instructions and "Paragraph two" in instructions
+    assert chat[0]["format"]["properties"]["paragraphs"]["maxItems"] == 3
     assert json.loads(chat[0]["messages"][1]["content"])["discoverySource"] == "USAJOBS"
     assert "20 classrooms" in result["text"] and "Kubernetes" not in result["text"]
     assert "Example School" in result["evidence"][0]
     assert "fixture@example.net" not in str(chat) and "555-555" not in str(chat)
-    assert chat[0]["format"]["properties"]["paragraphs"]["minItems"] == 2
+    assert chat[0]["format"]["properties"]["paragraphs"]["minItems"] == 3
     assert chat[0]["format"]["type"] == "object" and not ai.progress["active"]
     assert json.loads(chat[0]["messages"][1]["content"])["facts"]["1"].startswith("experience:")
 
@@ -165,6 +170,7 @@ def test_bad_claims(claim):
 def test_target_is_not_past_employment():
     body = response(
         "As a Systems Administrator at Test College, I supported students and instructors in Linux classrooms for years. I found this role on USAJOBS.",
+        "I managed Linux servers for 20 classrooms.",
         "I would welcome the opportunity to discuss maintaining Linux classroom systems and resolving technical issues.",
     )
     with pytest.raises(ValueError, match="target employment"):
@@ -369,7 +375,7 @@ def test_screening_polishes_resume_fragment(chat):
     assert response_data["answer"].startswith("I managed Linux")
 
 
-@pytest.mark.parametrize("extra", ["third", "embedded", "wrong source"])
+@pytest.mark.parametrize("extra", ["two", "four", "embedded", "wrong source"])
 def test_letter_rejects_bad_structure_or_source(extra):
     a = "I found the Systems Administrator position at Test College on USAJOBS. I am interested in supporting Linux services."
     b = "At Example School, I managed Linux servers for 20 classrooms. I would use that experience to support students."
@@ -377,7 +383,11 @@ def test_letter_rejects_bad_structure_or_source(extra):
         b = b.replace(". I", ".\n\nI")
     if extra == "wrong source":
         a = a.replace("USAJOBS", "Indeed")
-    paragraphs = [a, b] + (["Thank you for your time."] if extra == "third" else [])
+    paragraphs = [a, b, "Thank you for considering my application to support Linux classrooms."]
+    if extra == "two":
+        paragraphs.pop()
+    if extra == "four":
+        paragraphs.append("Thank you for your time.")
     with pytest.raises(ValueError, match="paragraph count|discovery source"):
         validate(
             Draft.model_validate_json(response(*paragraphs)), [candidate["experience"]], role, True

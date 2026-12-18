@@ -219,7 +219,12 @@ def test_browser_workspace(tmp_path):
             assert "Linux" in draft.input_value() and "Fixture Inc" in draft.input_value()
             assert "I managed Linux systems for a team of forty." in draft.input_value()
             blocks = draft.input_value().split("\n\n")
-            assert len(blocks) == 5 and "Fixture Inc" in blocks[-3] and "Linux" in blocks[-2]
+            assert (
+                len(blocks) == 6
+                and "Fixture Inc" in blocks[-4]
+                and "Linux" in blocks[-3]
+                and "Thank" in blocks[-2]
+            )
             assert "Kubernetes" not in draft.input_value() and "•" not in draft.input_value()
             click("Approve")
             page.get_by_text("Cover letter · Approved").wait_for()

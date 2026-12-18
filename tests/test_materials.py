@@ -79,10 +79,11 @@ def test_letter_prose(tone):
     result = compose(candidate, target, s, Options(kind="Cover letter", tone=tone))
     text = result["text"]
     # Header, optional federal reference and salutation precede exactly
-    # two body paragraphs. The signature follows without another close.
+    # three body paragraphs. The closing stays separate from the evidence.
     blocks = text.split("\n\n")
-    assert len(blocks) == (6 if tone == "Formal federal" else 5)
-    opening, background, signature = blocks[-3:]
+    assert len(blocks) == (7 if tone == "Formal federal" else 6)
+    opening, background, closing, signature = blocks[-4:]
+    assert "Thank" in closing and "45 minutes" not in closing
     assert (
         "Northstar Medical" in opening
         and "Systems Administrator" in opening
@@ -159,6 +160,31 @@ def test_ambiguous_employer_is_omitted():
 )
 def test_letter_discovery_source(source, expected):
     draft = compose(p, dict(j, source=source), dict(s, model=""), Options(kind="Cover letter"))
-    opening = draft["text"].split("\n\n")[-3]
+    opening = draft["text"].split("\n\n")[-4]
     assert expected in opening and "untrusted" not in opening and "Manual" not in opening
     assert any("where you found" in note for note in draft["checks"]) == (not expected)
+
+
+def test_distinct_duties_outrank_a_second_large_number():
+    candidate = dict(
+        p,
+        experience="""Administrator | Primary Employer
+- Manage 25 endpoints through FleetTool, including patch deployment, software updates, vulnerability remediation.
+- Tracked incidents and coordinated follow-up for security alerts.
+Intern | Other Employer
+- Supported patch deployment across 500 endpoints.
+- Provided support for 900 employees.""",
+    )
+    target = Job(
+        title="IT Security Specialist",
+        company="Agency",
+        source="USAJOBS",
+        required="Endpoint security and patch deployment.",
+        description="Track incidents and respond to security alerts.",
+    ).model_dump()
+    draft = compose(candidate, target, dict(s, model=""), Options(kind="Cover letter"))
+    assert "25 endpoints" in draft["text"] and "incidents" in draft["text"]
+    assert "Other Employer" not in draft["text"] and len(draft["evidence"]) == 2
+    target.update(description="Endpoint security", skills="")
+    single = compose(candidate, target, dict(s, model=""), Options(kind="Cover letter"))
+    assert len(single["evidence"]) == 1 and "25 endpoints" in single["text"]

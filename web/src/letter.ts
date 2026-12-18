@@ -54,7 +54,7 @@ function sentence(raw: string) {
     return `I use ${managed[2]} to manage ${managed[1]}, deploy patches and address vulnerabilities.`;
   const rollout = line.match(new RegExp(copy.rollout, "i"));
   if (rollout)
-    return `I helped maintain and secure ${rollout[1]} using ${rollout[2]}.`;
+    return `I helped deploy patches across ${rollout[1]} using ${rollout[2]}.`;
   const training = line.match(
     /^Administered ([\w.-]+) ([\w -]+) (?:initiatives|campaigns), supporting (?:user )?enrollment, (?:campaign management, )?reporting(?:, and [\w -]+)?$/i,
   );
@@ -127,70 +127,74 @@ export function letter(
   // A topic needs both a target signal and a supporting resume action.
   const matches = (expr: string, text: string) =>
     new RegExp("\\b(?:" + expr + ")\\b", "i").test(text);
-  const topics = copy.topics.filter(([expr]) => matches(expr, context));
-  const words = new Set(terms(context));
-  for (const word of "the and for with from this that have are work years experience required skills support team job role".split(
-    " ",
-  ))
-    words.delete(word);
-  const candidates = new Map<string, { weight: number; fact: string }>();
+  // Use the same duty groups as the desktop. A larger number or a
+  // second employer cannot turn repeated work into a new qualification.
+  const priority = [j.required, j.specialized].join(" ");
+  const detail = priority + " " + (j.description || "");
+  const duties = copy.duties.filter((pattern) => matches(pattern, context));
+  const required = duties.filter((pattern) => matches(pattern, priority));
+  const position = (pattern: string) =>
+    detail.search(new RegExp("\\b(?:" + pattern + ")\\b", "i"));
+  const lead = duties
+    .filter((pattern) => position(pattern) >= 0)
+    .sort((a, b) => position(a) - position(b))
+    .slice(0, 2);
+  const words = new Set(
+    terms(context).filter(
+      (w) => /^[a-z]/.test(w) && !copy.stopWords.includes(w),
+    ),
+  );
+  const candidates = new Map<
+    string,
+    { fact: string; weight: number; covered: string[] }
+  >();
   for (const fact of facts) {
     const text = sentence(fact);
     if (!text || candidates.has(text)) continue;
-    const hits = focus.filter((s) =>
-      fact.toLowerCase().includes(s.toLowerCase()),
+    const covered = duties.filter((pattern) => matches(pattern, text));
+    const hits = focus.filter(
+      (skill) =>
+        skill &&
+        !copy.stopWords.includes(skill.toLowerCase()) &&
+        matches(skill.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), text),
     ).length;
-    const overlap = [...new Set(terms(fact))].filter((x) =>
-      words.has(x),
+    const overlap = [...new Set(terms(text))].filter((w) =>
+      words.has(w),
     ).length;
-    const relevant = topics.some((t) => matches(t[1], fact));
-    if (!hits && !overlap && !relevant) continue;
-    candidates.set(text, {
-      weight:
-        4 * Number(text.startsWith("By automating ")) +
-        3 * hits +
-        2 * Number(relevant) +
-        Math.min(overlap, 3) +
-        3 *
-          Number(
-            measured.test(fact) && (hits > 0 || relevant || overlap >= 2),
-          ) -
-        2 * Number(text.split(",").length >= 3 && !/\d/.test(text)),
-      fact,
-    });
+    if (!covered.length && !hits && overlap < 2) continue;
+    const weight =
+      16 * Number(covered.some((x) => required.includes(x))) +
+      6 * Number(!!covered.length) +
+      Math.max(0, ...lead.map((x, i) => (covered.includes(x) ? 4 - i : 0))) +
+      Math.min(2, covered.length) +
+      3 * hits +
+      Math.min(overlap, 3) +
+      2 * Number(measured.test(text)) +
+      5 * Number(text.startsWith("By automating ")) +
+      3 * Number(text.startsWith("I use "));
+    candidates.set(text, { fact, weight, covered });
   }
   const ranked = [...candidates].sort((a, b) => b[1].weight - a[1].weight);
-  const selected = ranked.slice(0, brief ? 1 : 2);
-  const topic = topics.find((t) =>
-    selected.some(([, v]) => matches(t[1], v.fact)),
-  );
-  if (topic && selected.length === 2 && !matches(topic[1], selected[0][1].fact))
-    selected.reverse();
-  // Keep the follow-up with the original employer when verified facts
-  // support a related task. Reorder evidence along with the prose.
-  if (topic && selected.length === 2) {
-    const org = employer(p, selected[0][1].fact);
-    const follow =
-      org &&
-      ranked.find(
-        ([text, v]) =>
-          text !== selected[0][0] &&
-          (!measured.test(selected[1][1].fact) || measured.test(v.fact)) &&
-          matches(topic[4], v.fact) &&
-          employer(p, v.fact) === org,
+  const selected = ranked.slice(0, 1);
+  if (selected.length && !brief) {
+    const first = selected[0][1].covered;
+    const remaining = required.filter((x) => !first.includes(x));
+    const second = ranked
+      .slice(1)
+      .find(([, v]) =>
+        v.covered.some(
+          (x) =>
+            !first.includes(x) && (!remaining.length || remaining.includes(x)),
+        ),
       );
-    if (follow) selected[1] = follow;
+    if (second) selected.push(second);
   }
-  // Prefer a related example with a real measure over an unrelated duty.
-  if (topic && selected.length === 2 && !measured.test(selected[1][1].fact)) {
-    const related = ranked.find(
-      ([text, v]) =>
-        text !== selected[0][0] &&
-        measured.test(v.fact) &&
-        matches(topic[1], v.fact),
-    );
-    if (related) selected[1] = related;
-  }
+  const topic = copy.topics.find(
+    (t) =>
+      selected.length &&
+      matches(t[0], context) &&
+      matches(t[1], selected[0][0]),
+  );
   let previous = "";
   const chosen = selected.map(([text, v], i) => {
     const name = employer(p, v.fact);
@@ -208,7 +212,7 @@ export function letter(
     previous = name;
     return text;
   });
-  // Close within paragraph two. The greeting and signature stand alone.
+  // Separate the three body paragraphs from the greeting and signature.
   // Match a service relationship, never a hiring preference or hiring path.
   const audience = copy.audiences.find(([pattern]) =>
     matches(
@@ -237,16 +241,22 @@ export function letter(
     (focus.length
       ? "My background includes " + focus.slice(0, 2).join(" and ") + "."
       : "");
+  const thanks = casual
+    ? "Thanks for your time."
+    : "Thank you for considering my application.";
   const close =
     topic && !brief
-      ? (federal ? "I would" : "I’d") +
-        " use that experience to " +
+      ? (federal
+          ? "I would welcome the opportunity"
+          : "I’d welcome the chance") +
+        " to discuss how I could " +
         topic[3] +
-        "."
-      : casual
-        ? "Thanks for your time."
-        : "Thank you for considering my application.";
-  const body = (examples + " " + close).trim();
+        ". " +
+        thanks
+      : thanks;
+  const body =
+    examples ||
+    "I would welcome the chance to learn more about the work your team needs done.";
   const greetings: Record<string, string> = copy.greetings;
   return {
     paragraphs: [
@@ -254,6 +264,7 @@ export function letter(
       greetings[tone].replace("{company}", () => j.company),
       intro,
       body,
+      close,
       (casual ? "Best," : "Sincerely,") + "\n" + p.name,
     ].filter(Boolean),
     evidence: selected.map(([, v]) => v.fact),

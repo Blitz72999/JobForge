@@ -31,9 +31,10 @@ Each paragraph must cite its supporting fact IDs in the separate evidence array.
 Preserve exact numbers, units, scope, tense, and employers. Never invent outcomes, seniority, tools, dates, eligibility, years of experience, clearances or credentials.
 Avoid buzzwords, keyword lists, repetitive sentence openings, flattery and unsupported claims about the employer.
 Use complete sentences. No headings, bullets, placeholders, contact details, addresses, greetings or signatures."""
-LETTER = """Write exactly two single-line paragraphs in a natural first-person voice. No separate closing paragraph.
+LETTER = """Write exactly three single-line paragraphs in a natural first-person voice.
 Paragraph one: name the exact job title and company, and say where you found the opening using discoverySource. If blank, omit the source entirely. Explain what draws you to that employer using a specific responsibility, team, audience or mission explicitly described in the posting. Never invent company news, research, personal history or prior employment at the target.
-Paragraph two: tell one brief story from the cited work or projects. Describe a specific action and its documented result. Use one or two examples at most and favor a relevant measured impact. Preserve qualifiers such as approximately. Never turn scope into an outcome or invent a metric. End this same paragraph with how the experience would help with a concrete task in this job.
+Paragraph two: tell one brief story from the cited work or projects. Describe a specific action and its documented result. Use one or two examples at most and favor a relevant measured impact. Preserve qualifiers such as approximately. Never turn scope into an outcome or invent a metric. Use a second example only for a different explicit requirement. Never repeat the same task at another employer. Prioritize the required and specialized duties.
+Paragraph three: close by connecting that work to a concrete priority of this team. Invite a conversation and thank the reader in one or two sentences. Cite the same evidence as paragraph two. Do not introduce another accomplishment.
 Avoid lists of duties, generic praise and stock invitations to discuss priorities. No greeting, signature or contact information."""
 SUMMARY = """Write one concise resume summary paragraph of 35 to 75 words without first-person pronouns.
 Emphasize the strongest relevant work and concrete results. Never present the target role or employer as previous employment."""
@@ -41,7 +42,7 @@ Emphasize the strongest relevant work and concrete results. Never present the ta
 
 # Collect source statements and identifiers so generated claims can be checked against the
 # submitted facts.
-def evidence(p, score, limit, federal):
+def evidence(p, score, limit, federal, selected=None):
     # Retain employer and role context when a resume uses Title | Employer headings.
     candidates = []
     for key in ["experience", "projects", "summary", "certifications", "education", "skills"] + (
@@ -62,17 +63,21 @@ def evidence(p, score, limit, federal):
                 continue
             if key == "experience" and re.search(r"\b(?:19|20)\d\d\s*[-–—]", line):
                 continue
+            # Filter before adding the role heading or applying the context
+            # budget. A high-scoring unrelated job must not enter the prompt.
+            if selected is not None and line not in selected:
+                continue
             fact = (heading + " — " if heading else "") + line
             candidates.append((score(line), key + ": " + fact))
-    selected = []
+    collected = []
     for _, fact in sorted(candidates, key=lambda pair: -pair[0]):
-        if len(fact) > limit or fact in selected:
+        if len(fact) > limit or fact in collected:
             continue
-        selected.append(fact)
+        collected.append(fact)
         limit -= len(fact) + 10
-        if len(selected) == 16:
+        if len(collected) == 16:
             break
-    return selected
+    return collected
 
 
 # Check generated passages against cited facts, including numbers and recognized skills.
@@ -80,7 +85,7 @@ def evidence(p, score, limit, federal):
 def validate(draft, facts, j, letter, screening=False):
     parts = draft.paragraphs
     if (
-        letter and (len(parts) != 2 or any(re.search(r"[\r\n\u2028\u2029]", p.text) for p in parts))
+        letter and (len(parts) != 3 or any(re.search(r"[\r\n\u2028\u2029]", p.text) for p in parts))
     ) or (not letter and len(parts) != 1):
         raise ValueError("paragraph count")
     text = " ".join(x.text for x in parts)
@@ -99,7 +104,13 @@ def validate(draft, facts, j, letter, screening=False):
         raise ValueError("missing discovery source")
     if letter:
         for board in COPY["sources"]:
-            if board.casefold()!=source.casefold() and re.search(r"\b(?:found|saw|discovered|listed|posted|came across)\b[^.!?]{0,160}\b(?:on|via|through) "+re.escape(board)+r"\b",parts[0].text,re.I):
+            if board.casefold() != source.casefold() and re.search(
+                r"\b(?:found|saw|discovered|listed|posted|came across)\b[^.!?]{0,160}\b(?:on|via|through) "
+                + re.escape(board)
+                + r"\b",
+                parts[0].text,
+                re.I,
+            ):
                 raise ValueError("wrong discovery source")
     used = []
     for part in parts:
@@ -193,9 +204,9 @@ def _write(s, j, opt, facts):
                 "\nTone: "
                 + opt.tone
                 + (
-                    ". Use two short paragraphs, 70 to 110 words."
+                    ". Use three short paragraphs, 70 to 110 words."
                     if opt.tone == "Concise"
-                    else ". Use two paragraphs, around 110 to 170 words. Stop earlier if the facts are limited."
+                    else ". Use three paragraphs, around 140 to 210 words. Stop earlier if the facts are limited."
                 )
             )
             # Give the model an audible distinction between the tone choices.
@@ -229,7 +240,7 @@ def _write(s, j, opt, facts):
             ai.check_local(client, model)
             schema = Draft.model_json_schema()
             schema["properties"]["paragraphs"].update(
-                minItems=2 if letter else 1, maxItems=2 if letter else 1
+                minItems=3 if letter else 1, maxItems=3 if letter else 1
             )
             for attempt in range(2):
                 payload = dict(
@@ -272,9 +283,13 @@ def _write(s, j, opt, facts):
 
 # Submit supported writing work to the queue. Return control to the caller's fallback path if
 # generation is unavailable.
-def write(s, p, j, opt, score):
+def write(s, p, j, opt, score, *, selected=None):
     facts = evidence(
-        p, score, s["context"], opt.kind == "Federal resume" or opt.tone == "Formal federal"
+        p,
+        score,
+        s["context"],
+        opt.kind == "Federal resume" or opt.tone == "Formal federal",
+        selected=selected,
     )
     if not facts:
         return None

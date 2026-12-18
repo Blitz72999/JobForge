@@ -110,6 +110,14 @@ def status(row, config, now):
         if state in ("waitingSource", "missing", "restricted"):
             return state
         if state == "deferred" and info.get("after", 0) > now:
+            # Older queues saved just the first site's deadline. Let a
+            # different expired route run without repeating completed checks.
+            tried = info.get("source", "").split(" → ")[:-1]
+            if any(
+                method not in tried and 0 < config["blocks"].get(host, 0) <= now
+                for host, method, _ in public_sources.routes(job, config)
+            ):
+                return "waiting"
             return "deferred"
     if not public_sources.supported(job, config):
         return "unsupported"
@@ -182,16 +190,24 @@ def issues(db, state, reason, page):
     return dict(items=items[(page - 1) * 25 : page * 25], total=len(items))
 
 
-def source_health(db, config, now):
+def source_health(db, config, now, ready, cooling):
     # Show actual host cooldowns separately from job-level retry counts.
     # Older installations may have saved only a deadline without a reason.
     saved = latest(db, "description_health")
-    hosts = set(saved) | set(config["blocks"]) | {stats.LOCAL, public_sources.PUBLIC_HOST}
+    hosts = (
+        set(ready)
+        | set(cooling)
+        | set(saved)
+        | set(config["blocks"])
+        | {stats.LOCAL, public_sources.PUBLIC_HOST}
+    )
     hosts.update(public_sources.API_HOSTS.values())
     return [
         dict(
             host=host,
             **saved.get(host, {}),
+            ready=ready[host],
+            cooling=cooling[host],
             remaining=max(0, int(config["blocks"].get(host, 0) - now)),
         )
         for host in sorted(hosts)
@@ -204,10 +220,19 @@ def summary(db):
     counts = Counter()
     latest_stats = latest(db, stats.KEY)
     review = partial = 0
+    ready, cooling = Counter(), Counter()
     reasons = Counter()
     for row in jobs(db):
         state = status(row, config, now)
         counts[state] += 1
+        # Count each job once per usable host. A single job can have
+        # several sources, so host totals are not the queue size.
+        if state in ("waiting", "deferred"):
+            for host in {h for h, _, _ in public_sources.routes(row.body, config)}:
+                if config["blocks"].get(host, 0) > now:
+                    cooling[host] += 1
+                elif state == "waiting":
+                    ready[host] += 1
         partial += state != "complete"
         if state in ISSUES:
             reasons[diagnostic(row, state, config)["reason"]] += 1
@@ -220,7 +245,8 @@ def summary(db):
         partial=partial,
         withOptions=review,
         reasons=dict(reasons.most_common()),
-        health=source_health(db, config, now),
+        health=source_health(db, config, now, ready, cooling),
+        searchBusy=search_lock.locked(),
         performance={
             name: latest_stats.get(name, {"checked": 0, "enriched": 0}) for name in stats.SOURCES
         },
@@ -470,8 +496,11 @@ def commit(snapshot, donor, reason, options, trace=(), failure=None, boards=()):
 
 
 def batch(pages, stop):
-    if paused.is_set() or search_lock.locked():
+    if paused.is_set():
         return
+    # A feed refresh holds the search lock. Recheck soon after it ends.
+    if search_lock.locked():
+        return 10
     with Session() as db:
         prefs = latest(db, PREF)
         if prefs.get("paused"):
