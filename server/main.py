@@ -210,7 +210,9 @@ def state(db=DB):
         dict(
             j.public(),
             # Long alternatives belong in the on-demand review panel only.
-            employerCheck={k: v for k, v in j.body.get("employerCheck", {}).items() if k != "options"},
+            employerCheck={
+                k: v for k, v in j.body.get("employerCheck", {}).items() if k != "options"
+            },
             report=match(j.body, p, s),
             federal=federal(j.body),
             expiry=expiration.availability(j.body, j.stamp, s),
@@ -518,7 +520,7 @@ def description_groups(db=DB):
 
 @app.post("/api/job-management/description-groups")
 def apply_descriptions(request: description_queue.Approval):
-    return maintain(description_queue.approve,request)
+    return maintain(description_queue.approve, request)
 
 
 @app.post("/api/job-management/descriptions/{action}")
@@ -553,6 +555,47 @@ def preview_reset():
 @app.post("/api/job-management/reset")
 def reset_jobs(request: job_management.Reset):
     return maintain(job_management.reset, request)
+
+
+class SelectedJob(Input):
+    id: int
+    stamp: str
+    status: str
+    transitions: int
+
+
+class StatusBatch(Input):
+    jobs: list[SelectedJob] = Field(min_length=1)
+    status: str
+
+
+# A selection can span pages. Check the job identity and stage history under
+# one write lock so a stale tab cannot overwrite a more recent transition.
+@app.post("/api/job-status")
+def update_statuses(batch: StatusBatch, db=DB):
+    if batch.status not in STATUSES:
+        raise HTTPException(422, "Choose a valid job status.")
+    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    changed = 0
+    seen = set()
+    for item in batch.jobs:
+        row = get(db, "job", item.id)
+        job = row.body
+        if (
+            row.id in seen
+            or row.stamp != item.stamp
+            or job["status"] != item.status
+            or len(job["history"]) != item.transitions
+        ):
+            raise HTTPException(409, "The selected jobs changed. Refresh and select them again.")
+        seen.add(row.id)
+        if item.status != batch.status:
+            # Keep individual status history and applied snapshots, with one activity entry.
+            change(db, row, status=batch.status, log_transition=False)
+            changed += 1
+    if changed:
+        audit(db, f"Bulk status update · {changed} moved to {batch.status}")
+    return {"changed": changed}
 
 
 class Shortlist(Input):

@@ -80,6 +80,8 @@ On Windows, the screen sends a request to Python on your computer. Python reads 
 2. [server/main.py](server/main.py) `output` handles GET /api/jobs/{id}/export. [server/export.py](server/export.py) `export` chooses the format. Master-style resumes use [server/master.py](server/master.py) `render`.
 3. [web/src/MasterPreview.tsx](web/src/MasterPreview.tsx) uses [web/src/masterLayout.ts](web/src/masterLayout.ts) `masterLayout` for the preview. Both layout implementations read [server/resume_style.json](server/resume_style.json).
 4. [server/main.py](server/main.py) `edit` sends application changes to [server/workflow.py](server/workflow.py) `change`. Marking a job applied records the status locally. You submit the actual application yourself.
+5. [web/src/JobBatch.tsx](web/src/JobBatch.tsx) collects checked jobs and sends POST /api/job-status. [server/main.py](server/main.py) `update_statuses` verifies the selected versions and calls `change` for each transition in one transaction. [web/src/browserStore.ts](web/src/browserStore.ts) handles the same request with one browser write.
+6. [web/src/useNotices.ts](web/src/useNotices.ts) tracks viewed reviews and dismissed reminders in local browser storage. [web/src/main.tsx](web/src/main.tsx) uses unread events for the bell and job statuses for the queue.
 
 ## Review answers and use Firefox
 

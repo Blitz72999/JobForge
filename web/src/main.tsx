@@ -1,5 +1,7 @@
 // React starts here. App owns the current page, selected record and shared workspace. Follow
 // the context object into each screen to see which actions it can request.
+import { JobBatch, JobCheck, StatusActions } from "./JobBatch";
+import { useNotices } from "./useNotices";
 import { needsClearance } from "./clearance";
 import { MatchInsights } from "./MatchInsights";
 import { listingVisible } from "./expiration";
@@ -232,6 +234,10 @@ function App() {
     [sort, S] = useState("Best match"),
     [saved, V] = useState(false),
     [limit, I] = useState(25);
+  const { notices, due, clearAll, acknowledge } = useNotices(
+    state?.jobs,
+    dialog === "Job details" ? modalId : undefined,
+  );
   // Read one consistent snapshot after each change. Suggested values fill display gaps while
   // saved corrections take precedence.
   const refresh = async () => {
@@ -386,11 +392,6 @@ function App() {
   const queue = jobs.filter((j) =>
     ["Shortlisted", "Preparing", "Ready for review"].includes(j.status),
   );
-  const due = jobs.filter((j) => j.followup && j.followup <= day(new Date()));
-  const notices = [
-    ...due,
-    ...queue.filter((j) => j.status === "Ready for review" && !due.includes(j)),
-  ];
   const tracker = page === "Application Tracker",
     studio = page.endsWith("Studio");
   const context = { state, run, go, open };
@@ -419,6 +420,21 @@ function App() {
       .join(" ")
       .toLowerCase()
       .includes(q.toLowerCase());
+  const quickResults =
+    dialog === "Search"
+      ? jobs
+          .filter(
+            (j) =>
+              listingVisible(
+                j,
+                discoveryPage ? availability : "default",
+                settings.hidePossible,
+              ) &&
+              (!hideClearance || !needsClearance(j)) &&
+              find(j, ask),
+          )
+          .slice(0, 10)
+      : [];
   // Narrow the list for the current page. The recommendation threshold affects which jobs
   // appear here without rewriting their scores.
   const candidates = (
@@ -498,7 +514,7 @@ function App() {
       </aside>
     );
   }
-  return (
+  const screen = (
     <div className={"app " + (light ? "light" : "")}>
       {Nav()}
       {mobile && (
@@ -804,46 +820,49 @@ function App() {
                 />
               )}
               {tracker && board ? (
-                <div className="board">
-                  {state.statuses.map((s) => (
-                    <section
-                      className="card"
-                      key={s}
-                      onDragOver={(e) => e.preventDefault()}
-                      onDrop={(e) => {
-                        const n = +e.dataTransfer.getData("text/plain");
-                        if (
-                          s === "Applied" &&
-                          !confirm("Record an already submitted application?")
-                        )
-                          return;
-                        run(() => request("jobs/" + n, { status: s }));
-                      }}
-                    >
-                      <h2>{s}</h2>
-                      {filtered
-                        .filter((j) => j.status === s)
-                        .map((j) => (
-                          <div className="boardItem" key={j.id}>
-                            <button
-                              draggable
-                              onDragStart={(e) =>
-                                e.dataTransfer.setData(
-                                  "text/plain",
-                                  String(j.id),
-                                )
-                              }
-                              onClick={() => open(j.id)}
-                            >
-                              <b>{j.title}</b>
-                              <small>{j.company}</small>
-                            </button>
-                            <ActionsButton job={j} open={open} />
-                          </div>
-                        ))}
-                    </section>
-                  ))}
-                </div>
+                <JobBatch jobs={filtered}>
+                  <div className="board">
+                    {state.statuses.map((s) => (
+                      <section
+                        className="card"
+                        key={s}
+                        onDragOver={(e) => e.preventDefault()}
+                        onDrop={(e) => {
+                          const n = +e.dataTransfer.getData("text/plain");
+                          if (
+                            s === "Applied" &&
+                            !confirm("Record an already submitted application?")
+                          )
+                            return;
+                          run(() => request("jobs/" + n, { status: s }));
+                        }}
+                      >
+                        <h2>{s}</h2>
+                        {filtered
+                          .filter((j) => j.status === s)
+                          .map((j) => (
+                            <div className="boardItem" key={j.id}>
+                              <JobCheck job={j} />
+                              <button
+                                draggable
+                                onDragStart={(e) =>
+                                  e.dataTransfer.setData(
+                                    "text/plain",
+                                    String(j.id),
+                                  )
+                                }
+                                onClick={() => open(j.id)}
+                              >
+                                <b>{j.title}</b>
+                                <small>{j.company}</small>
+                              </button>
+                              <ActionsButton job={j} open={open} />
+                            </div>
+                          ))}
+                      </section>
+                    ))}
+                  </div>
+                </JobBatch>
               ) : (
                 <section className="card recommendations">
                   <div className="between">
@@ -880,6 +899,8 @@ function App() {
                     </p>
                   )}
                   <JobList
+                    key={page}
+                    results={filtered}
                     jobs={filtered.slice(0, limit)}
                     open={open}
                     save={save}
@@ -962,42 +983,52 @@ function App() {
                     <ChevronRight />
                   </button>
                 ))}
-              {jobs
-                .filter(
-                  (j) =>
-                    listingVisible(
-                      j,
-                      discoveryPage ? availability : "default",
-                      settings.hidePossible,
-                    ) &&
-                    (!hideClearance || !needsClearance(j)) &&
-                    find(j, ask),
-                )
-                .slice(0, 10)
-                .map((j) => (
-                  <button
-                    className="result"
-                    key={j.id}
-                    onClick={() => open(j.id)}
-                  >
-                    {j.title} · {j.company}
-                    <ChevronRight />
-                  </button>
+              <JobBatch jobs={quickResults}>
+                {quickResults.map((j) => (
+                  <div className="batchPicker" key={j.id}>
+                    <JobCheck job={j} />
+                    <button className="result" onClick={() => open(j.id)}>
+                      {j.title} · {j.company}
+                      <ChevronRight />
+                    </button>
+                  </div>
                 ))}
+              </JobBatch>
             </>
           ) : (
             <>
-              {notices.map((j) => (
-                <button
-                  className="result"
-                  key={j.id}
-                  onClick={() => open(j.id)}
-                >
-                  {j.company} · {j.followup || j.status}
-                  <ChevronRight />
-                </button>
-              ))}
-              {!notices.length && <p>No follow-ups or pending reviews.</p>}
+              {!!notices.length && (
+                <div className="between">
+                  <b>{notices.length} unread</b>
+                  <button className="link" onClick={clearAll}>
+                    Clear all
+                  </button>
+                </div>
+              )}
+              <JobBatch jobs={notices}>
+                {notices.map((j) => (
+                  <div className="batchPicker" key={j.id}>
+                    <JobCheck job={j} />
+                    <button
+                      className="result"
+                      onClick={() => {
+                        acknowledge(j);
+                        open(j.id);
+                      }}
+                    >
+                      <span>
+                        <b>{j.title}</b>
+                        <small>
+                          {j.company} ·{" "}
+                          {due.has(j.id) ? "Follow-up " + j.followup : j.status}
+                        </small>
+                      </span>
+                      <ChevronRight />
+                    </button>
+                  </div>
+                ))}
+              </JobBatch>
+              {!notices.length && <p>No unread notifications.</p>}
             </>
           )}
         </Modal>
@@ -1022,6 +1053,11 @@ function App() {
         </button>
       )}
     </div>
+  );
+  return (
+    <StatusActions.Provider value={{ run, statuses: state.statuses }}>
+      {screen}
+    </StatusActions.Provider>
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);

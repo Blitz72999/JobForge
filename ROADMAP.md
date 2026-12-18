@@ -163,3 +163,7 @@ Public index and description formats checked for MV Transportation, Sedgwick and
 ## Scheduled drafting and history in 1.19.0
 
 Scheduled preparation skips incomplete Adzuna postings in both automatic modes. Existing drafts and job statuses remain unchanged. The history selector deletes explicit versions together, with stale-selection rollback and submitted snapshots preserved. Targeted tests cover desktop and browser storage, cross-page selection and partially described high matches. Native Windows and real provider accounts remain untested for this change.
+
+## Bulk status changes and unread notifications in 1.20.0
+
+Shared checkboxes cover job lists and pickers, including the tracker board and incomplete Adzuna selection. Status updates preserve the same job history and submission rules as individual changes. The browser remembers viewed review events and cleared follow-ups on this device. Targeted tests cover stale batches, application snapshots, queue cleanup, read persistence and another review after a status change. Cross-browser read synchronization is outside this implementation. Native Windows was not exercised.

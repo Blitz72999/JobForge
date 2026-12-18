@@ -1,5 +1,6 @@
 // Dashboard components turn the current workspace into job lists, charts and application
 // stages. Job actions lead back to the shared selection in App.
+import { JobBatch, JobCheck } from "./JobBatch";
 import { Availability } from "./ExpirationControls";
 import { AdzunaStatus } from "./AdzunaStatus";
 import { ActionsButton } from "./JobTools";
@@ -98,79 +99,88 @@ export function JobList({
   open,
   save,
   tracker = false,
+  results = jobs,
 }: {
   jobs: Job[];
   open: (id: number) => void;
   save: (j: Job) => void;
   tracker?: boolean;
+  results?: Job[];
 }) {
   return jobs.length ? (
-    <div className="jobs">
-      {jobs.map((j) => {
-        const Icon =
-          j.mode === "Remote" ? House : j.mode === "Hybrid" ? Blend : Building2;
-        return (
-          <div className="jobRow" key={j.id}>
-            <button className="jobTitle" onClick={() => open(j.id)}>
-              <Logo company={j.company} />
-              <span>
-                <b>{j.title}</b>
-                <AdzunaStatus job={j} />
-                <Availability job={j} />
-                <small>
-                  {j.sample ? "Sample · " : ""}
-                  {j.company}
-                </small>
-              </span>
-            </button>
-            <span className="place">
-              <MapPin size={15} />
-              {j.location || "Unspecified"}
-            </span>
-            <span className="mode">
-              {j.mode && (
-                <>
-                  <Icon size={15} />
-                  {j.mode}
-                </>
-              )}
-            </span>
-            <span className="pay">
-              {tracker ? j.status : j.salary || "Not listed"}
-            </span>
-            <span>
-              {j.report?.score != null ? (
-                <span
-                  className={"score " + (j.report.score < 75 ? "lower" : "")}
-                >
-                  {j.report.score}% match
+    <JobBatch jobs={results} shown={jobs}>
+      <div className="jobs">
+        {jobs.map((j) => {
+          const Icon =
+            j.mode === "Remote"
+              ? House
+              : j.mode === "Hybrid"
+                ? Blend
+                : Building2;
+          return (
+            <div className="jobRow" key={j.id}>
+              <JobCheck job={j} />
+              <button className="jobTitle" onClick={() => open(j.id)}>
+                <Logo company={j.company} />
+                <span>
+                  <b>{j.title}</b>
+                  <AdzunaStatus job={j} />
+                  <Availability job={j} />
+                  <small>
+                    {j.sample ? "Sample · " : ""}
+                    {j.company}
+                  </small>
                 </span>
-              ) : (
-                <small>Unscored</small>
-              )}
-              <PostingAge posted={j.posted} />
-            </span>
-            <div className="actions">
-              <ActionsButton job={j} open={open} />
-              <button
-                className={"icon " + (j.saved ? "mint" : "")}
-                aria-label={j.saved ? "Remove bookmark" : "Bookmark job"}
-                onClick={() => save(j)}
-              >
-                <Bookmark fill={j.saved ? "currentColor" : "none"} />
               </button>
-              <button
-                className="icon"
-                aria-label="View job"
-                onClick={() => open(j.id)}
-              >
-                <ChevronRight />
-              </button>
+              <span className="place">
+                <MapPin size={15} />
+                {j.location || "Unspecified"}
+              </span>
+              <span className="mode">
+                {j.mode && (
+                  <>
+                    <Icon size={15} />
+                    {j.mode}
+                  </>
+                )}
+              </span>
+              <span className="pay">
+                {tracker ? j.status : j.salary || "Not listed"}
+              </span>
+              <span>
+                {j.report?.score != null ? (
+                  <span
+                    className={"score " + (j.report.score < 75 ? "lower" : "")}
+                  >
+                    {j.report.score}% match
+                  </span>
+                ) : (
+                  <small>Unscored</small>
+                )}
+                <PostingAge posted={j.posted} />
+              </span>
+              <div className="actions">
+                <ActionsButton job={j} open={open} />
+                <button
+                  className={"icon " + (j.saved ? "mint" : "")}
+                  aria-label={j.saved ? "Remove bookmark" : "Bookmark job"}
+                  onClick={() => save(j)}
+                >
+                  <Bookmark fill={j.saved ? "currentColor" : "none"} />
+                </button>
+                <button
+                  className="icon"
+                  aria-label="View job"
+                  onClick={() => open(j.id)}
+                >
+                  <ChevronRight />
+                </button>
+              </div>
             </div>
-          </div>
-        );
-      })}
-    </div>
+          );
+        })}
+      </div>
+    </JobBatch>
   ) : (
     <div className="empty">
       No matching jobs. Import a posting or adjust your filters.

@@ -75,7 +75,7 @@ def report(db, r):
 
 # Keep the current status and its history together. Marking a job Applied captures what the
 # user had at that point and never submits a form.
-def change(db, r, **values):
+def change(db, r, *, log_transition=True, **values):
     j = r.body
     status = values.get("status", j["status"])
     if status not in STATUSES:
@@ -95,7 +95,8 @@ def change(db, r, **values):
         if status in ("Discovered", "Shortlisted"):
             values.setdefault("saved", status == "Shortlisted")
         values["history"] = j["history"] + [dict(status=status, stamp=now())]
-        audit(db, "Application moved to " + status)
+        if log_transition:
+            audit(db, "Application moved to " + status)
     r.body = dict(j, **values)
 
 

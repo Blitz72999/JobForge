@@ -1,5 +1,6 @@
 // Federal and private searches share a screen. A source request collects listings while
 // discovery.searchJobs filters the ones already in memory.
+import { JobBatch, JobCheck } from "./JobBatch";
 import { Availability } from "./ExpirationControls";
 import { AdzunaStatus } from "./AdzunaStatus";
 import { ActionsButton } from "./JobTools";
@@ -639,27 +640,32 @@ export function SearchPortal({
               Upload and verify your master resume
             </button>
           ) : proposals.length ? (
-            proposals.map((j) => (
-              <div className="shortlistRow" key={j.id}>
-                <button className="result" onClick={() => open(j.id)}>
-                  <span>
-                    <b>
-                      {j.sample ? "Sample · " : ""}
-                      {j.title} · {j.company}
-                    </b>
-                    <small>
-                      {j.grade} · {j.series} ·{" "}
-                      {j.deadline ? "Closes " + j.deadline : "Deadline unknown"}
-                    </small>
-                  </span>
-                  <span>
-                    <span className="score">{j.report?.score}% match</span>
-                    <PostingAge posted={j.posted} />
-                  </span>
-                </button>
-                <ActionsButton job={j} open={open} />
-              </div>
-            ))
+            <JobBatch jobs={proposals}>
+              {proposals.map((j) => (
+                <div className="shortlistRow" key={j.id}>
+                  <JobCheck job={j} />
+                  <button className="result" onClick={() => open(j.id)}>
+                    <span>
+                      <b>
+                        {j.sample ? "Sample · " : ""}
+                        {j.title} · {j.company}
+                      </b>
+                      <small>
+                        {j.grade} · {j.series} ·{" "}
+                        {j.deadline
+                          ? "Closes " + j.deadline
+                          : "Deadline unknown"}
+                      </small>
+                    </span>
+                    <span>
+                      <span className="score">{j.report?.score}% match</span>
+                      <PostingAge posted={j.posted} />
+                    </span>
+                  </button>
+                  <ActionsButton job={j} open={open} />
+                </div>
+              ))}
+            </JobBatch>
           ) : (
             <p>
               No new candidates. Adjust the threshold or reset your search
@@ -689,89 +695,96 @@ export function SearchPortal({
             "",
           )}
         </div>
-        {results.slice(0, limit).map((j) => (
-          <div key={j.id} className="listing">
-            <button onClick={() => open(j.id)} className="listingMain">
-              <span className="logoBox initial">
-                {fed ? <Landmark size={20} /> : <BriefcaseBusiness size={20} />}
-              </span>
-              <span>
-                <b>{j.title}</b>
-                <AdzunaStatus job={j} />
-                <Availability job={j} />
-                {j.source !== "Adzuna" && <small>{j.source}</small>}
-                {j.sample && <span className="sampleLabel">Sample</span>}
-                <small>
-                  {j.company} · {j.location || "Location unlisted"}{" "}
-                  {j.distance != null && " · " + j.distance + " mi"}
-                </small>
-                <small>
-                  {(fed
-                    ? [
-                        j.series,
-                        j.grade,
-                        j.level &&
-                          j.level !== "N/A" &&
-                          (j.gradeBasis ? j.level + " (estimated)" : j.level),
-                        j.schedule || j.employment,
-                        j.appointment,
-                        "Travel · " +
-                          (travelOptions[travelCode(j)] ||
-                            j.travel ||
-                            "Unlisted") +
-                          (j.assumedTravel ? " (default)" : ""),
-                        j.telework && "Telework " + j.telework,
-                        j.deadline && "Closes " + j.deadline,
-                      ]
-                    : [
-                        ...new Set([
-                          j.employment,
-                          j.source === "Adzuna" &&
-                            j.appointment !== "N/A" &&
-                            j.appointment,
-                          j.mode,
-                          experience(j),
-                        ]),
-                      ]
-                  )
-                    .filter(Boolean)
-                    .join(" · ")}
-                </small>
-              </span>
-            </button>
-            <span className="listingPay">
-              {j.salary || "Pay unlisted"}
-              {j.source === "Adzuna" && (
-                <a
-                  className="adzuna"
-                  href="https://www.adzuna.com/"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Adzuna
-                </a>
-              )}
-            </span>
-            <button className="link" onClick={() => open(j.id)}>
-              {j.report?.score != null ? (
-                <span className="score">{j.report.score}% match</span>
-              ) : (
-                "Review"
-              )}
-              <PostingAge posted={j.posted} />
-            </button>
-            <div className="listingActions">
-              <ActionsButton job={j} open={open} />
-              <button
-                className={"icon " + (j.saved ? "mint" : "")}
-                aria-label={j.saved ? "Remove bookmark" : "Bookmark job"}
-                onClick={() => save(j)}
-              >
-                <Bookmark fill={j.saved ? "currentColor" : "none"} />
+        <JobBatch jobs={results} shown={results.slice(0, limit)}>
+          {results.slice(0, limit).map((j) => (
+            <div key={j.id} className="listing">
+              <JobCheck job={j} />
+              <button onClick={() => open(j.id)} className="listingMain">
+                <span className="logoBox initial">
+                  {fed ? (
+                    <Landmark size={20} />
+                  ) : (
+                    <BriefcaseBusiness size={20} />
+                  )}
+                </span>
+                <span>
+                  <b>{j.title}</b>
+                  <AdzunaStatus job={j} />
+                  <Availability job={j} />
+                  {j.source !== "Adzuna" && <small>{j.source}</small>}
+                  {j.sample && <span className="sampleLabel">Sample</span>}
+                  <small>
+                    {j.company} · {j.location || "Location unlisted"}{" "}
+                    {j.distance != null && " · " + j.distance + " mi"}
+                  </small>
+                  <small>
+                    {(fed
+                      ? [
+                          j.series,
+                          j.grade,
+                          j.level &&
+                            j.level !== "N/A" &&
+                            (j.gradeBasis ? j.level + " (estimated)" : j.level),
+                          j.schedule || j.employment,
+                          j.appointment,
+                          "Travel · " +
+                            (travelOptions[travelCode(j)] ||
+                              j.travel ||
+                              "Unlisted") +
+                            (j.assumedTravel ? " (default)" : ""),
+                          j.telework && "Telework " + j.telework,
+                          j.deadline && "Closes " + j.deadline,
+                        ]
+                      : [
+                          ...new Set([
+                            j.employment,
+                            j.source === "Adzuna" &&
+                              j.appointment !== "N/A" &&
+                              j.appointment,
+                            j.mode,
+                            experience(j),
+                          ]),
+                        ]
+                    )
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </small>
+                </span>
               </button>
+              <span className="listingPay">
+                {j.salary || "Pay unlisted"}
+                {j.source === "Adzuna" && (
+                  <a
+                    className="adzuna"
+                    href="https://www.adzuna.com/"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Adzuna
+                  </a>
+                )}
+              </span>
+              <button className="link" onClick={() => open(j.id)}>
+                {j.report?.score != null ? (
+                  <span className="score">{j.report.score}% match</span>
+                ) : (
+                  "Review"
+                )}
+                <PostingAge posted={j.posted} />
+              </button>
+              <div className="listingActions">
+                <ActionsButton job={j} open={open} />
+                <button
+                  className={"icon " + (j.saved ? "mint" : "")}
+                  aria-label={j.saved ? "Remove bookmark" : "Bookmark job"}
+                  onClick={() => save(j)}
+                >
+                  <Bookmark fill={j.saved ? "currentColor" : "none"} />
+                </button>
+              </div>
             </div>
-          </div>
-        ))}
+          ))}
+        </JobBatch>
         {!results.length && (
           <div className="empty">
             No matching IT jobs. Reset filters, add a posting, or search a

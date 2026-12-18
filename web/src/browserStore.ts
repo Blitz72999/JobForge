@@ -117,7 +117,10 @@ export async function localRequest(
     ? await pullBoards(current.jobs)
     : null;
   const state = structuredClone(
-      feeds || path === "documents" || path.startsWith("job-management/")
+      feeds ||
+        path === "job-status" ||
+        path === "documents" ||
+        path.startsWith("job-management/")
         ? await loadWorkspace()
         : current,
     ),
@@ -164,6 +167,37 @@ export async function localRequest(
     await record("state", state);
     current = state;
     return value;
+  }
+  // Validate against a fresh clone and persist once. A stale selection or an
+  // invalid Applied transition leaves every original record untouched.
+  if (path === "job-status") {
+    if (!state.statuses.includes(body.status) || !body.jobs?.length)
+      throw Error("Choose jobs and a valid status.");
+    const byId = new Map(state.jobs.map((j) => [j.id, j]));
+    let changed = 0;
+    for (const item of body.jobs) {
+      const row = byId.get(item.id);
+      if (
+        !row ||
+        row.stamp !== item.stamp ||
+        row.status !== item.status ||
+        row.history.length !== item.transitions
+      )
+        throw Error(
+          "The selected jobs changed. Refresh and select them again.",
+        );
+      byId.delete(item.id);
+      if (row.status !== body.status) {
+        status(row, body.status);
+        changed++;
+      }
+    }
+    return write(
+      { changed },
+      changed
+        ? [`Bulk status update · ${changed} moved to ${body.status}`]
+        : [],
+    );
   }
   // Remove the selected draft through the document history route so the next read reflects the
   // deletion.

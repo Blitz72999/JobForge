@@ -10,6 +10,14 @@ The private site stores files, profile versions, jobs and drafts in IndexedDB on
 
 Start with **Master Resume** to verify your information. The site lets you filter saved jobs, open an external search on USAJOBS or Indeed and use **Add job** to paste an announcement. Use **Private Jobs → Refresh feeds** to import IT postings from Okta, Zscaler and SentinelOne (Greenhouse), Palantir (Lever), Vanta (Ashby) and Arista Networks (SmartRecruiters). Your browser requests those public feeds directly without sending your resume or local filters. Scheduling, additional sources, optional Ollama, pairing and the answer library are Windows features. Only search terms and location selections go to a search site when you open its link.
 
+## Bulk job status and the notification bell
+
+In **Application Queue**, use **Select partial** to replace your selection with incomplete Adzuna jobs in the current results, including those beyond Show more. Choose **Discovered** to return them to discovery and clear their Saved bookmarks. Choose **Archived** to remove them from the queue while preserving their current bookmarks. Select **Update status**, review the affected jobs and confirm. Drafts, original job records and submitted copies stay intact.
+
+You can also check jobs individually, select the rows shown, or select all filtered results. Each list has its own selection. Narrowing the filters removes hidden jobs from that selection. The same controls are available in Overview, Private Jobs, Federal Jobs, the federal shortlist preview, Recommended Jobs, both tracker layouts, search, notifications and the job pickers. **Applied** records an application you already submitted and saves a snapshot. It never sends an application.
+
+Open job details to mark a Ready for review alert as read. In the bell, **Clear all** dismisses current reviews and due reminders without changing job status or follow-up dates. New review transitions and newly due dates can alert you again. Read state stays in the current browser profile. The queue count still reflects job status. Windows notifications about new imports have separate settings.
+
 ## Searching for IT jobs
 
 - Choose **Federal Jobs** for agency postings. You can filter by occupational series, GS grade, annual pay, appointment, schedule, travel ceiling, relocation, telework, specialty and location. **Generate shortlist** ranks new postings that meet your filters and match threshold. Adjust the minimum and number of jobs, review the candidates and save them to your shortlist and queue. Check the hiring path and specialized experience before applying. A score cannot confirm eligibility.

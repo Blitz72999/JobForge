@@ -1274,3 +1274,72 @@ def test_history_select_across_pages(url):
         expect(checks).to_have_count(10)
         expect(page.locator(".documentEntry").filter(has_text="Open draft")).to_have_count(1)
         b.close()
+
+
+def test_bulk_queue_and_unread_notices(url):
+    # Simulate old partial drafts and one regular review. Reading the bell
+    # must leave all three jobs in the queue until an explicit status change.
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=shutil.which("chromium"))
+        page = browser.new_page()
+        page.set_default_timeout(5000)
+        page.goto(url)
+        page.evaluate("""async()=>{
+            async function post(path,data){
+                const r=await fetch('/api/'+path,{method:'POST',headers:{'X-JobForge':'1','Content-Type':'application/json'},body:JSON.stringify(data)});
+                if(!r.ok)throw Error(await r.text());
+                return r.json()
+            }
+            for(let i=0;i<3;i++){
+                const id=await post("jobs",{title:"IT Specialist "+i,company:"Employer "+i,location:"Albany, NY",source:i===2?"Lever":"Adzuna",description:"Linux support",sector:"Private"});
+                await post("jobs/"+id,{status:"Ready for review"});
+            }
+        }""")
+        page.reload()
+
+        def click(label):
+            page.get_by_text(label, exact=True).first.click()
+
+        bell = page.get_by_label("Notifications", exact=True)
+        modal = page.get_by_role("dialog")
+        bell.click()
+        expect(modal.locator(".batchPicker")).to_have_count(3)
+        modal.locator(".batchPicker .result").first.click()
+        expect(page.get_by_role("dialog", name="Job details")).to_be_visible()
+        page.keyboard.press("Escape")
+        page.reload()
+        bell.click()
+        expect(modal.locator(".batchPicker")).to_have_count(2)
+        modal.get_by_text("Clear all", exact=True).click()
+        expect(modal.get_by_text("No unread notifications.")).to_be_visible()
+        page.reload()
+        page.locator("nav button").filter(has_text="Application Queue").click()
+        expect(page.locator(".bell i")).to_have_count(0)
+        expect(page.locator(".jobRow")).to_have_count(3)
+        click("Select partial (2)")
+        expect(page.locator(".jobRow input:checked")).to_have_count(2)
+        page.get_by_label("New job status").select_option("Discovered")
+        click("Update status")
+        click("Cancel")
+        expect(page.locator(".jobRow")).to_have_count(3)
+        click("Update status")
+        click("Confirm update (2)")
+        expect(page.locator(".jobRow")).to_have_count(1)
+        expect(page.locator(".jobRow")).to_contain_text("Employer 2")
+        click("Application Tracker")
+        click("Kanban")
+        expect(page.locator(".boardItem input.jobCheck")).to_have_count(3)
+        click("Select partial (2)")
+        page.get_by_label("New job status").select_option("Ready for review")
+        click("Update status")
+        click("Confirm update (2)")
+        expect(page.locator(".bell i")).to_have_count(1)
+        bell.click()
+        expect(modal.locator(".batchPicker")).to_have_count(2)
+        page.keyboard.press("Escape")
+        click("Private Jobs")
+        expect(page.locator(".listing input.jobCheck")).to_have_count(3)
+        page.set_viewport_size({"width": 360, "height": 850})
+        click("Select partial (2)")
+        assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        browser.close()

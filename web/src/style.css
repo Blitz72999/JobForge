@@ -1966,3 +1966,27 @@ button.stat label {
 .documentLog input[type="checkbox"] { flex:0 0 18px; width:18px; height:18px; margin:0; cursor:pointer; accent-color:var(--mint) }
 .documentLog .removeConfirm ul { max-height:190px; overflow:auto; overflow-wrap:anywhere }
 .documentLog .removeConfirm details { margin:12px 0 }
+
+/* Reserve a checkbox gutter without changing the grid columns at small widths. */
+.jobBatch { margin: 10px 0; min-width: 0 }
+.recommendations > .jobBatch { padding: 0 20px }
+.batchTools,.batchTools label,.batchPicker { display:flex;align-items:center;gap:10px;min-width:0 }
+.batchTools { flex-wrap:wrap;font-size:13px;color:var(--sub) }
+.batchTools label { margin:0;cursor:pointer;color:var(--text) }
+.batchTools select { width:auto;max-width:100%;margin:0;padding:8px }
+.batchTools .link { font-size:13px }
+.batchTools strong { color:var(--mint) }
+.batchConfirm { margin-top:12px;overflow-wrap:anywhere }
+.batchConfirm details { margin:12px 0 }
+.batchConfirm ul { max-height:180px;overflow:auto }
+input.jobCheck { width:17px;height:17px;flex:0 0 17px;cursor:pointer;accent-color:var(--mint);margin:0 }
+.jobRow,.listing { position:relative;padding-left:43px }
+.jobRow>.jobCheck,.listing>.jobCheck { position:absolute;left:15px;top:calc(50% - 9px) }
+.jobRow:has(.jobCheck:checked),.listing:has(.jobCheck:checked),.batchPicker:has(.jobCheck:checked),.boardItem:has(.jobCheck:checked) {background:color-mix(in srgb,var(--mint) 8%,transparent)}
+.batchPicker>.result,.batchPicker>.pickerRow,.boardItem>button:first-of-type { flex:1;min-width:0;overflow-wrap:anywhere }
+.batchPicker small { display:block;color:var(--sub);margin-top:4px }
+@media(max-width:600px){
+  .jobRow,.listing { padding-left:32px }
+  .jobRow>.jobCheck,.listing>.jobCheck { left:7px }
+  .recommendations > .jobBatch { padding:0 12px }
+}

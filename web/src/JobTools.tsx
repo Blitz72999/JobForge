@@ -1,5 +1,6 @@
 // Reusable job actions and selectors connect lists, tailoring and document history through a
 // stable job ID.
+import { JobBatch, JobCheck } from "./JobBatch";
 import { useEffect, useMemo, useState } from "react";
 import {
   Bookmark,
@@ -331,37 +332,45 @@ export function JobSelect({
               Use a general answer
             </button>
           )}
-          {results.slice(offset, offset + pageSize).map((j) => (
-            <button
-              key={j.id}
-              className="pickerRow"
-              onClick={() => select(j.id)}
-            >
-              <span>
-                <b>{j.title}</b>
-                <small>
-                  {[j.company, j.location, j.requisition]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </small>
-                <small>
-                  {[
-                    j.federal ? "Federal" : "Private",
-                    j.grade,
-                    saved(j) && "Saved",
-                    drafted(j) && "Has drafts",
-                    viewed.includes(j.id) && "Recent",
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </small>
-              </span>
-              {j.report?.score != null && (
-                <span className="score">{j.report.score}% match</span>
-              )}
-              <span className="mint">Select</span>
-            </button>
-          ))}
+          <JobBatch
+            jobs={results}
+            shown={results.slice(offset, offset + pageSize)}
+          >
+            {results.slice(offset, offset + pageSize).map((j) => (
+              <div className="batchPicker" key={j.id}>
+                <JobCheck job={j} />
+                <button
+                  key={j.id}
+                  className="pickerRow"
+                  onClick={() => select(j.id)}
+                >
+                  <span>
+                    <b>{j.title}</b>
+                    <small>
+                      {[j.company, j.location, j.requisition]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </small>
+                    <small>
+                      {[
+                        j.federal ? "Federal" : "Private",
+                        j.grade,
+                        saved(j) && "Saved",
+                        drafted(j) && "Has drafts",
+                        viewed.includes(j.id) && "Recent",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </small>
+                  </span>
+                  {j.report?.score != null && (
+                    <span className="score">{j.report.score}% match</span>
+                  )}
+                  <span className="mint">Select</span>
+                </button>
+              </div>
+            ))}
+          </JobBatch>
           {!results.length && (
             <p className="empty">
               {jobs.length

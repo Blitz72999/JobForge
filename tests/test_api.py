@@ -329,3 +329,48 @@ def test_batch_removal_rolls_back_stale_selections():
         for j in c.get("/api/state").json()["jobs"]:
             assert list(j["drafts"]) == ["Cover letter"]
             assert "Resume" in j["submitted"]["drafts"]
+
+
+def test_bulk_status_is_atomic_and_preserves_application_records():
+    # A stale second selection must also roll back the first transition.
+    with TestClient(app, base_url="http://localhost:3000") as c:
+        c.get("/")
+        c.headers["X-JobForge"] = "1"
+        c.post(
+            "/api/profile", json={"name": "Test", "verified": True, "skills": "Linux"}
+        ).raise_for_status()
+        for company in ("Alpha", "Beta"):
+            job = c.post("/api/jobs", json={"title": "IT Administrator", "company": company}).json()
+            c.post(f"/api/jobs/{job}/prepare").raise_for_status()
+
+        def jobs():
+            return c.get("/api/state").json()["jobs"]
+
+        def selection():
+            return [
+                dict(
+                    id=j["id"], stamp=j["stamp"], status=j["status"], transitions=len(j["history"])
+                )
+                for j in jobs()
+            ]
+
+        def update(items, status):
+            return c.post("/api/job-status", json=dict(jobs=items, status=status))
+
+        original = jobs()
+        items = selection()
+        assert update([], "Archived").status_code == 422
+        assert update(items, "Invalid").status_code == 422
+        assert update([items[0], dict(items[1], transitions=0)], "Archived").status_code == 409
+        assert jobs() == original
+        assert update(items, "Shortlisted").json() == {"changed": 2}
+        assert all(j["saved"] for j in jobs())
+        assert update(selection(), "Discovered").json() == {"changed": 2}
+        assert all(not j["saved"] for j in jobs())
+        assert update(selection(), "Applied").json() == {"changed": 2}
+        assert update(selection(), "Archived").json() == {"changed": 2}
+        assert update(selection(), "Applied").status_code == 409
+        for job, before in zip(jobs(), original, strict=True):
+            assert job["status"] == "Archived" and job["applied"]
+            assert job["submitted"]["drafts"] == job["drafts"] == before["drafts"]
+            assert len(job["history"]) == len(before["history"]) + 4
