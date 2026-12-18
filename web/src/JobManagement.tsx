@@ -55,7 +55,7 @@ function GroupReview({ run }: { run: Run }) {
   return (
     <div className="groupReview">
       <button className="btn" disabled={busy} onClick={load}>
-        {groups ? "Refresh review groups" : "Review matching excerpts"}
+        {groups ? "Refresh review groups" : "Review possible matches"}
       </button>
       {groups?.length === 0 && (
         <p>No duplicate excerpts or employer alternatives to review.</p>
@@ -197,16 +197,22 @@ function EmployerChecks({ run, jobs }: { run: Run; jobs: Job[] }) {
   }
   return (
     <div className="employerChecks">
-      <h3>Adzuna description queue</h3>
+      <h3>Adzuna description enrichment</h3>
       <p>
-        Automatic employer checks are{" "}
-        <strong>{paused ? "paused" : "on"}</strong>. JobForge compares excerpts
-        with public postings from MV Transportation, Sedgwick and Leidos. No
-        search credits are used.
+        Background checks are <strong>{paused ? "paused" : "on"}</strong>.{" "}
+        {data.checked} of {data.limit} job checks used in the last hour. No paid
+        API requests.
       </p>
+      <progress
+        aria-label="Hourly employer checks"
+        value={data.checked}
+        max={data.limit}
+      />
       <dl>
         {Object.entries({
           complete: "Full descriptions",
+          partial: "Partial descriptions",
+          review: "With review options",
           waiting: "Queued",
           processing: "Checking now",
           retry: "Retry scheduled",
@@ -216,10 +222,52 @@ function EmployerChecks({ run, jobs }: { run: Run; jobs: Job[] }) {
         }).map(([key, label]) => (
           <div key={key}>
             <dt>{label}</dt>
-            <dd>{counts[key] || 0}</dd>
+            <dd>{counts[key] ?? data[key] ?? 0}</dd>
           </div>
         ))}
       </dl>
+      {/* Save each switch independently so a settings draft elsewhere on
+           this page cannot replace the durable queue preferences. */}
+      <fieldset className="enrichmentSources">
+        <legend>Automatic sources</legend>
+        {Object.entries({
+          local: "Compare saved listings after private searches",
+          boards_enabled: "Check official employer feeds",
+          public: "Read permitted public posting pages",
+          discover: "Discover and reuse verified employer feeds",
+        }).map(([key, label]) => (
+          <label key={key}>
+            <input
+              type="checkbox"
+              checked={!!data.switches[key]}
+              disabled={
+                busy || (key === "discover" && !data.switches.boards_enabled)
+              }
+              onChange={() => control(key)}
+            />
+            {label}
+          </label>
+        ))}
+      </fieldset>
+      <details>
+        <summary>Verified feeds discovered ({data.feeds.length})</summary>
+        {data.feeds.length ? (
+          <ul>
+            {data.feeds.map((line: string) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        ) : (
+          <p>
+            Feeds appear here after a public posting confirms a matching
+            opening.
+          </p>
+        )}
+        <p className="hint">
+          When discovery and employer feeds are on, future private searches
+          include these boards. Paused providers stay off.
+        </p>
+      </details>
       <div className="toolbar">
         <button
           className="btn primary"
@@ -239,12 +287,19 @@ function EmployerChecks({ run, jobs }: { run: Run; jobs: Job[] }) {
         >
           {paused ? "Resume" : "Pause"} employer checks
         </button>
+        <button
+          className="btn"
+          disabled={busy || paused || !counts.unavailable}
+          onClick={() => control("retry")}
+        >
+          Retry failed jobs
+        </button>
       </div>
       <p className="hint">
-        Runs in batches while JobForge is open. Unconfirmed postings keep their
-        excerpt. Retries wait one day, then three days. After three attempts,
-        you can retry manually the next day. Pausing leaves local comparisons
-        on.
+        Up to three jobs are checked at once while JobForge is open. Failed
+        checks wait 24 hours between attempts. After three attempts, retry
+        manually once the cooldown ends. Pausing stops background checks. Source
+        preferences save immediately.
       </p>
       <GroupReview run={run} />
       {failed && <p>Counts may be out of date. Retrying…</p>}
@@ -339,8 +394,8 @@ export function JobManagement({ jobs, run }: { jobs: Job[]; run: Run }) {
           </button>
           <p className="hint">
             Check saved JSearch and employer listings for longer descriptions.
-            This also runs after private feed refreshes. Uncertain matches keep
-            the original text.
+            Automatic comparison is optional. Uncertain matches keep the
+            original text.
           </p>
         </>
       )}

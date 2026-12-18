@@ -99,6 +99,9 @@ export const rank = (a: Job, b: Job) =>
 // Use the saved threshold when deciding which jobs belong on the Recommended page.
 export function recommended(j: Job, threshold: number) {
   return (
+    // Shared by Overview, Recommended Jobs and its match insights. An
+    // excerpt can score 100% while omitting mandatory qualifications.
+    (j.source !== "Adzuna" || !!j.fullDescription) &&
     !j.applied &&
     !["Applied", "Archived", "Rejected", "Withdrawn"].includes(j.status) &&
     j.report?.score != null &&

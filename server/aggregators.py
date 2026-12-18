@@ -213,7 +213,7 @@ def private_search(name, s, keyword, location, *, test=False, plan=None):
         # Keep the same order for the rest of this day's numbered pages,
         # including a refresh that changes back to standard mode.
         if "day" in plan:
-            saved = set(plan.get("omit_sort", [])) & {"sort_by", "sort_dir"}
+            saved = set(plan.get("omit_sort", [])) & {"sort_by"}
             s["_adzunaOmit"] = saved.union(s.get("_adzunaOmit", ()))
     cursor = plan.get("cursor", "")
     # Detect cycles across scheduled runs without keeping old provider tokens.
@@ -277,7 +277,7 @@ def private_search(name, s, keyword, location, *, test=False, plan=None):
             plan["pending"]["page_size"] = s["AdzunaPageSize"]
             if "day" in plan and s.get("_adzunaOmit"):
                 plan["pending"]["omit_sort"] = sorted(
-                    {"sort_by", "sort_dir"}.intersection(s["_adzunaOmit"])
+                    {"sort_by"}.intersection(s["_adzunaOmit"])
                 )
         if not more:
             break
@@ -449,7 +449,8 @@ def private_page(
             "results_per_page": s["AdzunaPageSize"],
         }
         if today:
-            params.update(max_days_old=1, sort_by="date", sort_dir="down")
+            # Adzuna US accepts date sorting but rejects sort_dir.
+            params.update(max_days_old=1, sort_by="date")
         if city:
             params["where"] = city
         # ExpandedSearch alone can omit optional fields during a diagnosis.

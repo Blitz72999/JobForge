@@ -175,6 +175,15 @@ def prepare_if_recommended(db, r, s):
         change(db, r, status="Ready for review")
 
 
+def discovered_boards(db):
+    # Use one gate for both scheduled and manual searches. Discovery never
+    # enables paid providers or edits the user's configured board list.
+    prefs = latest(db, "description_queue")
+    if prefs.get("discover", True) and prefs.get("boards_enabled", True):
+        return list(latest(db, "verified_employer_boards").values())
+    return []
+
+
 # Resolve enabled sources and choose a paging strategy per source. Fetch outside the write
 # transaction, then persist jobs and search progress together.
 def _discover(s, keyword, scheduled, sector, series, location, nationwide, restart):
@@ -185,6 +194,11 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
     duplicate_postings = []
     pending_adzuna = []
     lines = [line.strip() for line in s["boards"].splitlines() if line.strip()]
+    # Verified employer boards participate in the usual import, IT filtering,
+    # provider pause and duplicate checks. Keep metered sources independent.
+    if sector != "Federal":
+        with Session() as db:
+            lines.extend(discovered_boards(db))
     if sector == "Federal":
         lines = [line for line in lines if line.startswith("USAJOBS ")]
         if series == "all":
@@ -395,7 +409,9 @@ def schedule(stop: Event):
             with Session.begin() as db:
                 s = settings(db)
                 if not s["autoFeeds"] or not (
-                    s["boards"].strip() or (s["scheduleApis"] and (s["JSearch"] or s["Adzuna"]))
+                    s["boards"].strip()
+                    or discovered_boards(db)
+                    or (s["scheduleApis"] and (s["JSearch"] or s["Adzuna"]))
                 ):
                     continue
                 if time.time() - latest(db, "run").get("time", 0) < s["interval"] * 3600:

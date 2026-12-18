@@ -3,6 +3,7 @@
 import logging
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from threading import Event, Thread
 from xml.etree.ElementTree import ParseError
@@ -12,18 +13,34 @@ from fastapi import HTTPException
 from pydantic import Field
 from sqlalchemy import select
 
-from . import enrichment, expiration
+from . import enrichment, expiration, public_sources
 from .db import Record, Session, add, audit, latest
-from .employer_pages import DAY, SITES, Interrupted, PublicPages
+from .employer_pages import DAY, Interrupted, PublicPages
 from .job_management import corrected, reparse
 from .profile import Input
 from .workflow import mutex, search_lock, settings
 
 wake = Event()
 paused = Event()
-active = None
+active = set()
 PREF = "description_queue"
-BATCH = 24
+BATCH = 12
+HOURLY = 120
+SWITCHES = ("local", "boards_enabled", "public", "discover")
+
+
+def config_for(db):
+    config = settings(db)
+    prefs = latest(db, PREF)
+    config.update({name: prefs.get(name, True) for name in SWITCHES})
+    config["directory"] = public_sources.directory(db, config)
+    return config
+
+
+def recent_checks(db):
+    # Reuse one small record across launches. The rolling window counts job
+    # checks rather than HTTP requests, which are paced separately per host.
+    return [t for t in latest(db, "description_window").get("times", []) if t > time.time() - 3600]
 
 
 def jobs(db):
@@ -43,9 +60,9 @@ def status(row, config, now):
         "label"
     ].startswith("Expired"):
         return "protected"
-    if enrichment.role(job)[0] not in SITES:
+    if not public_sources.supported(job, config):
         return "unsupported"
-    if row.id == active:
+    if row.id in active:
         return "processing"
     info = job.get("employerCheck", {})
     if info.get("attempts", 0) >= 3:
@@ -54,10 +71,28 @@ def status(row, config, now):
 
 
 def summary(db):
-    config = settings(db)
+    config = config_for(db)
     now = time.time()
-    counts = Counter(status(row, config, now) for row in jobs(db))
-    return dict(counts=counts, paused=latest(db, PREF).get("paused", False))
+    counts = Counter()
+    review = partial = 0
+    for row in jobs(db):
+        state = status(row, config, now)
+        counts[state] += 1
+        partial += state != "complete"
+        if state not in ("complete", "protected") and (
+            row.body.get("localOptions") or row.body.get("employerCheck", {}).get("options")
+        ):
+            review += 1
+    return dict(
+        counts=counts,
+        partial=partial,
+        review=review,
+        checked=len(recent_checks(db)),
+        limit=HOURLY,
+        feeds=sorted(set(latest(db, public_sources.DIRECTORY).values())),
+        switches={k: config[k] for k in SWITCHES},
+        paused=latest(db, PREF).get("paused", False),
+    )
 
 
 def group_key(job):
@@ -67,7 +102,7 @@ def group_key(job):
 
 
 def review_groups(db):
-    config = settings(db)
+    config = config_for(db)
     groups = {}
     for row in jobs(db):
         j = row.body
@@ -86,7 +121,7 @@ def review_groups(db):
             ),
         )
         group["jobs"].append(dict(id=row.id, location=j["location"], stamp=row.stamp))
-        for option in j.get("employerCheck", {}).get("options", []):
+        for option in [*j.get("localOptions", []), *j.get("employerCheck", {}).get("options", [])]:
             group["options"][option["url"]] = option
     result = []
     for group in groups.values():
@@ -133,7 +168,7 @@ def approve(db, request):
             raise HTTPException(422, "Check the posting for invalid fields.") from exc
         origin = dict(excerpt=job["description"])
         if request.url:
-            origin.update(url=request.url, source=job["company"] + " careers · reviewed")
+            origin.update(url=request.url, source=job["company"] + " · reviewed")
         row.body = dict(
             job,
             **fields,
@@ -150,22 +185,38 @@ def approve(db, request):
 def control(db, action):
     # Manual runs still honor cooldowns. A deliberate retry can reopen exhausted
     # jobs after a day, without sending any requests for unsupported employers.
+    if action in SWITCHES:
+        prefs = latest(db, PREF)
+        add(db, PREF, {**prefs, action: not prefs.get(action, True)})
+        return "Source preference saved."
     if action in ("pause", "resume"):
         value = action == "pause"
-        add(db, PREF, {"paused": value})
+        add(db, PREF, {**latest(db, PREF), "paused": value})
         if value:
             paused.set()
         else:
             paused.clear()
-    if action == "run":
+    if action in ("run", "retry"):
         if latest(db, PREF).get("paused"):
             return "Resume employer checks first."
-        result = enrichment.enrich(db)
+        if action == "run":
+            result = (
+                enrichment.enrich(db)
+                if latest(db, PREF).get("local", True)
+                else {"message": "Local comparison off"}
+            )
+            return result["message"] + " · Employer checks queued for eligible jobs."
+        count = 0
         for row in jobs(db):
             info = row.body.get("employerCheck", {})
-            if info.get("attempts", 0) >= 3 and info.get("after", 0) <= time.time():
-                row.body = {k: v for k, v in row.body.items() if k != "employerCheck"}
-        return result["message"] + " · Employer checks queued for eligible jobs."
+            if (
+                enrichment.eligible(row.body)
+                and info.get("attempts", 0) >= 3
+                and info.get("after", 0) <= time.time()
+            ):
+                count += 1
+                row.body = dict(row.body, employerCheck={**info, "attempts": 0})
+        return f"Requeued {count} exhausted listings past their cooldown."
     return "Employer checks paused." if action == "pause" else "Employer checks resumed."
 
 
@@ -183,6 +234,9 @@ def commit(snapshot, donor, reason, options):
             or row.body != original
             or paused.is_set()
             or latest(db, PREF).get("paused")
+            or expiration.availability(row.body, row.stamp, settings(db))["label"].startswith(
+                "Expired"
+            )
             or not enrichment.eligible(row.body)
         ):
             return False
@@ -193,6 +247,19 @@ def commit(snapshot, donor, reason, options):
             except ValueError:
                 reason = "The employer description could not be parsed."
             else:
+                # Remember only board IDs backed by a confirmed live match.
+                # Never edit the user's configured board list.
+                line = donor.get("board")
+                prefs = latest(db, PREF)
+                if (
+                    line
+                    and prefs.get("discover", True)
+                    and line not in settings(db)["boards"].splitlines()
+                ):
+                    directory = latest(db, public_sources.DIRECTORY)
+                    company = enrichment.role(job)[0]
+                    if directory.get(company) != line:
+                        add(db, public_sources.DIRECTORY, {**directory, company: line})
                 row.body = dict(
                     job,
                     **fields,
@@ -200,7 +267,12 @@ def commit(snapshot, donor, reason, options):
                     manualFields=sorted(corrected(job)),
                     employerCheck={},
                     enrichment=dict(
-                        source=job["company"] + " careers",
+                        source=line
+                        or (
+                            "Adzuna public posting"
+                            if donor["url"].startswith("https://www.adzuna.com/")
+                            else job["company"] + " careers"
+                        ),
                         url=donor["url"],
                         excerpt=job["description"],
                     ),
@@ -213,21 +285,21 @@ def commit(snapshot, donor, reason, options):
                 attempts=attempts,
                 options=options,
                 reason=reason,
-                after=time.time() + (3 * DAY if attempts == 2 else DAY),
+                after=time.time() + DAY,
             ),
         )
         return False
 
 
 def batch(pages, stop):
-    global active
     if paused.is_set() or search_lock.locked():
         return
     with Session() as db:
         if latest(db, PREF).get("paused"):
             return
-        config = settings(db)
+        config = config_for(db)
         now = time.time()
+        capacity = min(BATCH, HOURLY - len(recent_checks(db)))
         todo = []
         peers = Counter()
         # One employer page cannot establish which of two identical postings
@@ -236,25 +308,43 @@ def batch(pages, stop):
             state = status(row, config, now)
             if state in {"waiting", "retry", "unavailable"}:
                 peers[group_key(row.body), enrichment.place(row.body)] += 1
-            if state == "waiting" and len(todo) < BATCH:
+            if state == "waiting" and len(todo) < capacity:
                 todo.append((row.id, row.stamp, row.body))
-    # One audit summary invalidates the dashboard snapshot for the whole batch.
-    updated = checked = 0
-    try:
-        for snapshot in todo:
+
+    def check(snapshot):
+        # Reserve before network I/O so closing and restarting the desktop
+        # cannot reset the hourly limit. The transaction ends before lookup.
+        with mutex, Session.begin() as db:
             if paused.is_set() or stop.is_set() or search_lock.locked():
-                break
-            active = snapshot[0]
+                return None
+            # A source switch can change while earlier jobs are downloading.
+            # Leave unstarted jobs pending for the next pass with fresh settings.
+            prefs = latest(db, PREF)
+            if any(config[k] != prefs.get(k, True) for k in SWITCHES):
+                return None
+            window = next(
+                iter(db.scalars(select(Record).where(Record.kind == "description_window"))), None
+            )
+            times = recent_checks(db)
+            if len(times) >= HOURLY:
+                return None
+            body = {"times": [*times, time.time()]}
+            if window:
+                window.body = body
+            else:
+                add(db, "description_window", body)
+        active.add(snapshot[0])
+        try:
+            job = snapshot[2]
             try:
-                job = snapshot[2]
-                donor, reason, options = pages.lookup(job)
+                donor, reason, options = public_sources.lookup(pages, job, config)
                 if donor and peers[group_key(job), enrichment.place(job)] > 1:
                     donor, reason = (
                         None,
                         "Several saved listings could match the same employer posting.",
                     )
             except Interrupted:
-                break
+                return None
             except (
                 httpx.HTTPError,
                 ValueError,
@@ -263,18 +353,26 @@ def batch(pages, stop):
                 TypeError,
                 AttributeError,
                 RecursionError,
+                IndexError,
             ):
                 options = []
                 donor, reason = None, "Public job data was unavailable or unreadable."
             if stop.is_set() or paused.is_set():
-                break
-            updated += commit(snapshot, donor, reason, options)
-            checked += 1
-    finally:
-        active = None
-        if checked:
+                return None
+            return commit(snapshot, donor, reason, options)
+        finally:
+            active.discard(snapshot[0])
+
+    # At most three different hosts may be active. PublicPages serializes
+    # requests to the same domain even when jobs share a cached inventory.
+    if todo:
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            results = [r for r in pool.map(check, todo) if r is not None]
+        if results:
             with mutex, Session.begin() as db:
-                audit(db, f"Adzuna employer checks · {checked} checked · {updated} enriched")
+                audit(
+                    db, f"Adzuna employer checks · {len(results)} checked · {sum(results)} enriched"
+                )
 
 
 def start(stop):

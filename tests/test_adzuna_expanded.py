@@ -77,7 +77,7 @@ def test_access_day_and_rotation(adzuna):
     assert any("where" not in p for _, p in calls)
     assert all(p["results_per_page"] == 50 and "cursor" not in p for _, p in calls)
     assert all(
-        p["max_days_old"] == 1 and p["sort_by"] == "date" and p["sort_dir"] == "down"
+        p["max_days_old"] == 1 and p["sort_by"] == "date" and "sort_dir" not in p
         for _, p in calls[:80]
     )
     assert all("max_days_old" not in p for _, p in calls[80:])
@@ -222,7 +222,7 @@ def test_smaller_pages_preserve_offset_and_resume(adzuna):
     def handler(i, params):
         if i > 1 and params.get("results_per_page") == 50:
             return httpx.Response(400, json={"message": "Invalid results_per_page test-secret"})
-        if i in (10, 12):
+        if i in (9, 11):
             return httpx.Response(403)
         return response(i)
 
@@ -238,7 +238,7 @@ def test_smaller_pages_preserve_offset_and_resume(adzuna):
         (2, 50),
         (1, None),
         (2, 50),
-        *[(3, 25)] * 5,
+        *[(3, 25)] * 4,
         (4, 25),
         (4, 25),
         (5, 25),
@@ -255,7 +255,7 @@ def test_bad_adzuna_query_is_bounded(adzuna):
     assert "Diagnostic failed at keyword" in str(result["errors"])
 
 
-@pytest.mark.parametrize("field", ["sort_by", "sort_dir"])
+@pytest.mark.parametrize("field", ["sort_by"])
 def test_sort_fallback_keeps_last_good_page(adzuna, field):
     s, calls, setup, _ = adzuna
 
@@ -304,18 +304,18 @@ def test_sort_resume_uses_saved_order(adzuna):
     s, calls, setup, _ = adzuna
 
     def handler(i, p):
-        if "sort_dir" in p:
+        if "sort_by" in p:
             return httpx.Response(400)
-        return httpx.Response(429) if i in (7, 9) else response(i)
+        return httpx.Response(429) if i in (6, 8) else response(i)
 
     setup(handler)
     # Nationwide omits location. After a quota interruption resume page two
     # without probing again or silently changing the sort order.
     for _ in range(2):
         workflow.discover(s, keyword="IT", nationwide=True)
-    assert len(calls) == 9 and calls[7][0] == 2
+    assert len(calls) == 8 and calls[6][0] == 2
     assert all("where" not in p for _, p in calls)
-    assert calls[7][1]["sort_by"] == "date" and "sort_dir" not in calls[7][1]
+    assert "sort_by" not in calls[6][1] and all("sort_dir" not in p for _, p in calls)
 
 
 def test_quota_error_during_probe_stops_immediately(adzuna):

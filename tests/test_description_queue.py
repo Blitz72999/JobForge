@@ -196,3 +196,219 @@ def test_cache_and_pacing(monkeypatch):
     for path in ["/robots.txt", "/sitemap.xml", "/sitemap.xml"]:
         assert client.read("careers.leidos.com", path) == "example"
     assert len(calls) == 2 and max(waits) > 1
+
+
+def test_discover_verify_and_reuse_board(monkeypatch):
+    from server import public_sources as sources
+    from server import workflow
+    from server.db import latest
+    from server.jobs import Settings
+
+    with Session.begin() as db:
+        first = seed(db, "Acme")
+        first.body = dict(
+            first.body,
+            url="https://www.adzuna.com/jobs/land/ad/1234?key=private",
+            requisition="1234",
+        )
+        other = seed(db, "Acme", "Dallas, TX")
+        other.body = dict(
+            other.body, source="JSearch", url="https://jobs.lever.co/acme/456?secret=private"
+        )
+    requested = []
+
+    def read(host, path):
+        requested.append((host, path))
+        return json.dumps(
+            [
+                dict(
+                    text="IT Manager",
+                    id="5678",
+                    descriptionPlain=LONG,
+                    categories={"location": "Newark, NJ"},
+                    hostedUrl="https://jobs.lever.co/acme/5678",
+                )
+            ]
+        )
+
+    queue.batch(SimpleNamespace(read=read), Event())
+    assert requested == [("api.lever.co", "/v0/postings/acme?mode=json")]
+    with Session() as db:
+        assert next(queue.jobs(db)).body["fullDescription"]
+        assert latest(db, sources.DIRECTORY) == {"acme": "Lever acme"}
+        assert queue.summary(db)["checked"] == 1
+    calls = []
+    monkeypatch.setattr(workflow, "fetch", lambda line, keyword: calls.append(line) or [])
+    workflow.discover(Settings(boards="").model_dump(), sector="Private")
+    assert calls == ["Lever acme"]
+    for link in (
+        "https://jobs.lever.co.evil.org/acme/id",
+        "https://jobs.lever.co/../id",
+        "http://jobs.lever.co/acme/id",
+        "https://jobs.lever.co/acme%2Fother/123",
+    ):
+        assert not sources.board(link)
+
+
+def test_public_job_schema_and_robots():
+    from server import public_sources as sources
+
+    with Session.begin() as db:
+        row = seed(db, "Acme")
+        row.body = dict(
+            row.body, url="https://www.adzuna.com/land/ad/12345?v=private", requisition="12345"
+        )
+
+    def read(host, path, *args):
+        assert host == "www.adzuna.com"
+        if path == "/robots.txt":
+            return "User-agent: *\nAllow: /"
+        assert path == "/details/12345"
+        item = {
+            "@type": "JobPosting",
+            "title": "IT Manager",
+            "hiringOrganization": {"name": "Acme"},
+            "jobLocation": {
+                "address": {
+                    "addressCountry": "US",
+                    "addressLocality": "Newark",
+                    "addressRegion": "NJ",
+                }
+            },
+            "description": LONG,
+        }
+        return '<script type="application/ld+json">' + json.dumps({"@graph": [item]}) + "</script>"
+
+    queue.batch(SimpleNamespace(read=read), Event())
+    with Session() as db:
+        ad = next(queue.jobs(db)).body
+        assert (
+            ad["description"] == LONG
+            and ad["enrichment"]["url"] == "https://www.adzuna.com/details/12345"
+        )
+
+    def denied(host, path):
+        assert path == "/robots.txt"
+        return "User-agent: *\nDisallow: /"
+
+    assert sources.structured(SimpleNamespace(read=denied), ad, "/details/12345") == (None, "")
+
+
+def test_window_switches_and_manual_retry(monkeypatch):
+    monkeypatch.setattr(queue, "HOURLY", 1)
+    with Session.begin() as db:
+        seed(db)
+        seed(db, location="Boston, MA")
+        queue.control(db, "public")
+        assert queue.summary(db)["counts"]["unsupported"] == 2
+        queue.control(db, "public")
+    pages = SimpleNamespace(lookup=lambda ad: (None, "No result", []))
+    queue.batch(pages, Event())
+    queue.batch(pages, Event())
+    with Session.begin() as db:
+        assert queue.summary(db)["checked"] == 1
+        row = next(queue.jobs(db))
+        row.body = dict(row.body, employerCheck={"attempts": 3, "after": 0})
+        assert "Requeued 1" in queue.control(db, "retry")
+        assert queue.summary(db)["counts"]["waiting"] == 2
+
+
+def test_redirect_identifies_board_without_opening_target():
+    import httpx
+
+    from server import public_sources
+
+    with Session.begin() as db:
+        row = seed(db, "Acme")
+        row.body = dict(row.body, url="https://www.adzuna.com/details/1234", requisition="1234")
+
+    def read(host, path, *args):
+        if path == "/robots.txt":
+            return "User-agent: *\nAllow: /"
+        if path == "/details/1234":
+            httpx.Response(
+                302,
+                request=httpx.Request("GET", "https://www.adzuna.com" + path),
+                headers={"location": "https://job-boards.greenhouse.io/acme/jobs/123?secret=value"},
+            ).raise_for_status()
+        assert host == "boards-api.greenhouse.io" and path == "/v1/boards/acme/jobs?content=true"
+        return json.dumps(
+            {
+                "jobs": [
+                    dict(
+                        id=123,
+                        title="IT Manager",
+                        company_name="Acme",
+                        location={"name": "Newark, NJ"},
+                        content=LONG,
+                        absolute_url="https://job-boards.greenhouse.io/acme/jobs/123",
+                    )
+                ]
+            }
+        )
+
+    queue.batch(SimpleNamespace(read=read), Event())
+    with Session() as db:
+        job = next(queue.jobs(db)).body
+        assert job["fullDescription"] and "secret" not in str(job)
+        assert public_sources.board(job["enrichment"]["url"]) == "Greenhouse acme"
+
+
+def test_board_preferences_persist_and_pause_discovery():
+    from server import public_sources, workflow
+    from server.db import add
+
+    with Session.begin() as db:
+        add(db, public_sources.DIRECTORY, {"acme": "Ashby acme"})
+        assert workflow.discovered_boards(db) == ["Ashby acme"]
+        for action in ("local", "discover", "pause", "resume"):
+            queue.control(db, action)
+    with Session() as db:
+        assert not workflow.discovered_boards(db)
+        assert not queue.summary(db)["switches"]["local"]
+
+
+@pytest.mark.parametrize("provider", ["SmartRecruiters", "Ashby"])
+def test_public_board_details(provider):
+    from server import public_sources
+
+    with Session.begin() as db:
+        ad = seed(db, "Acme").body
+
+    def read(host, path):
+        if provider == "Ashby":
+            assert host == "api.ashbyhq.com"
+            return json.dumps(
+                {
+                    "jobs": [
+                        dict(
+                            title="IT Manager",
+                            location="Newark, NJ",
+                            descriptionPlain=LONG,
+                            jobUrl="https://jobs.ashbyhq.com/acme/345",
+                            publishedAt="2026-12-16",
+                        )
+                    ]
+                }
+            )
+        assert host == "api.smartrecruiters.com"
+        if path.endswith("/345"):
+            return json.dumps(
+                {"id": "345", "jobAd": {"sections": {"jobDescription": {"text": LONG}}}}
+            )
+        return json.dumps(
+            {
+                "content": [
+                    dict(
+                        id="345",
+                        name="IT Manager",
+                        company={"name": "Acme"},
+                        location={"fullLocation": "Newark, NJ"},
+                        releasedDate="2026-12-16",
+                    )
+                ]
+            }
+        )
+
+    items = public_sources.inventory(SimpleNamespace(read=read), provider + " acme", ad)
+    assert len(items) == 1 and "Qualifications" in items[0]["description"]

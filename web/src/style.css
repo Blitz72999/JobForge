@@ -1990,3 +1990,10 @@ input.jobCheck { width:17px;height:17px;flex:0 0 17px;cursor:pointer;accent-colo
   .jobRow>.jobCheck,.listing>.jobCheck { left:7px }
   .recommendations > .jobBatch { padding:0 12px }
 }
+
+/* Keep immediate queue controls distinct from the main settings form. */
+.employerChecks progress { width:100%; height:8px; accent-color:var(--mint) }
+.enrichmentSources { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:12px; margin:16px 0; padding:14px; border:1px solid var(--line); border-radius:9px; min-width:0 }
+.enrichmentSources label { display:flex; align-items:center; gap:9px; margin:0; cursor:pointer }
+.enrichmentSources input { width:16px; flex-shrink:0; height:16px; accent-color:var(--mint) }
+.employerChecks details { margin-bottom:16px; overflow-wrap:anywhere }

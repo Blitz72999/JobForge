@@ -132,7 +132,7 @@ const subtitles: Record<string, string> = {
   "Application Queue":
     "Prepare shortlisted jobs and review documents before applying.",
   "Recommended Jobs":
-    "Private and federal jobs already in your workspace. Applied, archived, rejected and withdrawn jobs are excluded.",
+    "Partial Adzuna descriptions stay in Private Jobs until completed. Applied, archived, rejected and withdrawn jobs are excluded.",
   "Application Tracker":
     "Track each application from discovery to a final decision.",
   "Answer Library": "Review and approve reusable screening answers.",

@@ -895,9 +895,11 @@ def test_recommendations_and_adzuna_description(url):
         page.get_by_text("Recommended Jobs", exact=True).first.click()
         expect(page.get_by_text("80% minimum match")).to_be_visible()
         rows = page.locator(".jobRow")
-        expect(rows).to_have_count(2)
+        expect(rows).to_have_count(1)
         expect(rows.filter(has_text="Agency")).to_have_count(1)
-        rows.filter(has_text="Adzuna Corp").locator(".jobTitle").click()
+        expect(rows.filter(has_text="Adzuna Corp")).to_have_count(0)
+        page.get_by_text("Private Jobs", exact=True).first.click()
+        page.locator(".listingMain").filter(has_text="Adzuna Corp").click()
         modal = page.get_by_role("dialog")
         expect(modal.get_by_text("Adzuna limits search", exact=False)).to_be_visible()
         modal.get_by_text("Add full description", exact=True).click()
@@ -937,6 +939,7 @@ def test_recommendations_and_adzuna_description(url):
         minimum.fill("0")
         save.click()
         expect(page.get_by_text("0% minimum match", exact=True)).to_be_visible()
+        expect(rows.filter(has_text="Adzuna Corp")).to_have_count(1)
         expect(rows.filter(has_text="Low match")).to_have_count(1)
         page.reload()
         page.get_by_text("Recommended Jobs", exact=True).first.click()
@@ -1351,4 +1354,29 @@ def test_bulk_queue_and_unread_notices(url):
         page.set_viewport_size({"width": 360, "height": 850})
         click("Select partial (2)")
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        browser.close()
+
+
+def test_enrichment_dashboard(url):
+    # The test server disables external checks. Expose only the count panel
+    # with its real API payload and leave all background work disabled.
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=shutil.which("chromium"))
+        page = browser.new_page(viewport={"width": 1240, "height": 840})
+
+        def expose(route):
+            result = route.fetch()
+            route.fulfill(response=result, json={**result.json(), "available": True})
+
+        page.route("**/api/job-management/descriptions", expose)
+        page.goto(url)
+        page.locator(".local").click()
+        panel = page.locator(".employerChecks")
+        expect(panel.get_by_text("Adzuna description enrichment")).to_be_visible()
+        expect(panel.get_by_role("checkbox")).to_have_count(4)
+        expect(panel.get_by_role("button", name="Retry failed jobs")).to_be_disabled()
+        expect(panel.get_by_role("button", name="Review possible matches")).to_be_visible()
+        for width in [1240, 390]:
+            page.set_viewport_size({"width": width, "height": 840})
+            assert panel.evaluate("el=>el.scrollWidth <= el.clientWidth + 1")
         browser.close()

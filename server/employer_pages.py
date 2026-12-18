@@ -1,9 +1,10 @@
-# Resolve a small set of public employer indexes into complete job postings. Only the
-# fixed origins below can receive requests. No Adzuna link or profile data is sent.
+# Resolve a small set of public employer indexes into complete job postings. Only
+# approved origins in this file and public_sources can receive requests.
 import json
 import re
 import time
 from datetime import date
+from threading import Lock
 from urllib.parse import unquote, urlsplit
 from urllib.robotparser import RobotFileParser
 from xml.etree import ElementTree
@@ -24,7 +25,7 @@ SITES = {
     ),
     "leidos": ("careers.leidos.com", "/sitemap.xml", r"/job/[^/]+/[^/]+/\d+/\d+"),
 }
-AGENT = "JobForge/1.18"
+AGENT = "JobForge/1.23"
 DAY = 86400
 
 
@@ -37,11 +38,23 @@ class PublicPages:
     # titles, including failed requests, without writing downloaded pages to disk.
     def __init__(self, stopped):
         self.stopped = stopped
+        self.hosts = {}
+        self.lock = Lock()
         self.cache = {}
         self.next_request = 0
         self.blocked = {}
 
     def read(self, host, path, delay=2):
+        # Isolate pacing, cache and cooldowns by host. Each host has one
+        # serialized reader shared between the queue's three worker threads.
+        with self.lock:
+            if host not in self.hosts:
+                self.hosts[host] = PublicPages(self.stopped)
+            reader = self.hosts[host]
+        with reader.lock:
+            return reader._read(host, path, delay)
+
+    def _read(self, host, path, delay):
         url = "https://" + host + path
         now = time.monotonic()
         if self.stopped(0):
@@ -65,6 +78,16 @@ class PublicPages:
                         raise ValueError("Unexpected response size or duration")
                     body.extend(chunk)
             text = body.decode("utf-8-sig")
+        except httpx.HTTPStatusError as exc:
+            # A closed job or a redirect is specific to that path. Back off
+            # the whole domain for access limits and server failures only.
+            code = exc.response.status_code
+            if code in (401, 403, 429) or code >= 500:
+                wait = exc.response.headers.get("Retry-After", "")
+                self.blocked[host] = time.monotonic() + max(
+                    3600, int(wait) if wait.isdigit() and len(wait) < 9 else 0
+                )
+            raise
         except (httpx.HTTPError, ValueError):
             self.blocked[host] = time.monotonic() + 3600
             raise
@@ -181,14 +204,21 @@ def extract(company, html):
             data = json.loads(tag.get_text())
         except ValueError:
             continue
-        for job in data if isinstance(data, list) else [data]:
+        for job in (
+            data
+            if isinstance(data, list)
+            else (data.get("@graph", [data]) if isinstance(data, dict) else [])
+        ):
             if not isinstance(job, dict) or job.get("@type") != "JobPosting":
                 continue
-            name = key(job["hiringOrganization"]["name"])
+            org = job.get("hiringOrganization")
+            if not isinstance(org, dict) or not isinstance(org.get("name"), str):
+                continue
+            name = role({"company": org["name"], "title": ""})[0]
             if name not in {
                 company,
                 company + "inc",
-                "sedgwickclaimsmanagementservicesinc" if company == "sedgwick" else company,
+                "sedgwickclaimsmanagementservices" if company == "sedgwick" else company,
             }:
                 continue
             if (
@@ -200,16 +230,22 @@ def extract(company, html):
             locations = []
             for site in places if isinstance(places, list) else [places]:
                 addr = site["address"]
-                if key(addr.get("addressCountry", "")) not in US:
+                country = addr.get("addressCountry", "")
+                if isinstance(country, dict):
+                    country = country.get("name", "")
+                if not isinstance(country, str) or key(country) not in US:
                     continue
                 city = addr.get("addressLocality", "").split(" - ")[0]
                 state = addr.get("addressRegion", "")
                 locations.append(city + ", " + state if state else city)
+            identifier = job.get("identifier")
+            ref = identifier.get("value") if isinstance(identifier, dict) else identifier
             return dict(
                 title=job["title"],
+                original=job.get("url") if isinstance(job.get("url"), str) else "",
                 description=plain(job["description"]),
                 locations=locations,
-                requisition=(job.get("identifier") or {}).get("value", ""),
+                requisition=str(ref or ""),
             )
     return None
 

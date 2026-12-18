@@ -209,6 +209,7 @@ def state(db=DB):
     jobs = [
         dict(
             j.public(),
+            localOptions=[],
             # Long alternatives belong in the on-demand review panel only.
             employerCheck={
                 k: v for k, v in j.body.get("employerCheck", {}).items() if k != "options"
@@ -526,7 +527,11 @@ def apply_descriptions(request: description_queue.Approval):
 
 
 @app.post("/api/job-management/descriptions/{action}")
-def description_control(action: Literal["run", "pause", "resume"]):
+def description_control(
+    action: Literal[
+        "run", "pause", "resume", "retry", "local", "public", "boards_enabled", "discover"
+    ],
+):
     if DEMO or PREVIEW:
         raise HTTPException(409, "Employer checks require the desktop workspace.")
     message = maintain(description_queue.control, action)

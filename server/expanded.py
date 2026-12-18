@@ -254,7 +254,7 @@ class ExpandedSearch:
                         )
                         return base, [], False
                     continue
-                if invalid and stage in ("sort_by", "sort_dir"):
+                if invalid and stage == "sort_by":
                     # The preceding response already honored both scope filters.
                     # Reuse it directly without a duplicate paid request.
                     self.omit.update(stages)
@@ -307,7 +307,7 @@ class ExpandedSearch:
                 if index != 2:
                     stages.extend(
                         field
-                        for field in ("max_days_old", "sort_by", "sort_dir")
+                        for field in ("max_days_old", "sort_by")
                         if field not in base.get("omit_sort", ())
                     )
                 continue

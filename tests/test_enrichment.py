@@ -218,10 +218,14 @@ def test_weak_matches_and_protected_jobs():
         donor = posting("Lever", location="Remote").model_dump()
         assert enrichment.enrich(db, [donor])["review"] == 1
         row.body = dict(row.body, requisition="abc")
+        assert enrichment.enrich(db, [donor])["updated"] == 0
+        row.body = dict(row.body, description="Requisition ID R-221")
+        donor["requisition"] = "R-221"
         assert enrichment.enrich(db, [donor])["updated"] == 1
 
 
-def test_new_adzuna_uses_saved_board_before_scheduled_drafts(monkeypatch):
+@pytest.mark.parametrize("excerpt", [INTRO, "Join our team."])
+def test_new_adzuna_uses_saved_board_before_scheduled_drafts(monkeypatch, excerpt):
     from datetime import date, timedelta
 
     today = date.today()
@@ -234,7 +238,7 @@ def test_new_adzuna_uses_saved_board_before_scheduled_drafts(monkeypatch):
     monkeypatch.setattr(
         workflow,
         "private_search",
-        lambda *a, **kw: ([posting(posted=str(today), description="Join our team.")], 1, False),
+        lambda *a, **kw: ([posting(posted=str(today), description=excerpt)], 1, False),
     )
     monkeypatch.setattr(workflow, "match", lambda *a: dict(score=99, recommendation="Apply"))
     generated = []
@@ -243,7 +247,8 @@ def test_new_adzuna_uses_saved_board_before_scheduled_drafts(monkeypatch):
     )
     result = workflow.discover(s, scheduled=True, sector="Private")
     assert not result["errors"] and result["count"] == 1
-    assert generated == [LONG, LONG]
+    # Nearby dates alone cannot turn a generic excerpt into draft evidence.
+    assert generated == ([LONG, LONG] if excerpt == INTRO else [])
 
 
 def test_one_donor_cannot_overwrite_two_matching_openings():
@@ -256,6 +261,8 @@ def test_one_donor_cannot_overwrite_two_matching_openings():
 
 
 def test_no_match_for_remote_boilerplate_or_stale_opening():
+    from datetime import date, timedelta
+
     with Session.begin() as db:
         (row,) = seed(
             db,
@@ -267,8 +274,13 @@ def test_no_match_for_remote_boilerplate_or_stale_opening():
         )
         donor = posting("Ashby", location="Remote").model_dump()
         assert enrichment.enrich(db, [donor])["review"] == 1
-        row.body = dict(row.body, description=INTRO, posted="2026-03-03")
-        assert enrichment.enrich(db, [dict(donor, posted="2025-01-01")])["review"] == 1
+        row.body = dict(row.body, description=INTRO, posted=str(date.today()))
+        assert (
+            enrichment.enrich(db, [dict(donor, posted=str(date.today() - timedelta(days=90)))])[
+                "review"
+            ]
+            == 1
+        )
         assert row.body["description"] == INTRO
 
 
@@ -288,3 +300,33 @@ def test_partial_adzuna_skips_scheduled_drafts(monkeypatch, mode):
         job = rows(db, "job").first().body
         assert job["status"] == "Discovered" and not job["drafts"]
         assert not rows(db, "revision").first()
+
+
+def test_title_location_variants_and_review():
+    from server.description_queue import review_groups
+
+    with Session.begin() as db:
+        (row,) = seed(
+            db, posting(title="Sr. Cyber Security Engineer - Hybrid", location="Manhattan, NY")
+        )
+        donor = posting(
+            "Lever", title="Senior Cybersecurity Engineer", location="New York, New York"
+        ).model_dump()
+        assert (
+            enrichment.enrich(
+                db,
+                [
+                    dict(
+                        donor,
+                        description=LONG.replace(
+                            INTRO,
+                            "Additional expectations include detailed audit reporting and documentation of technical milestones.",
+                        ),
+                    )
+                ],
+            )["review"]
+            == 1
+        )
+        assert review_groups(db)[0]["options"][0]["url"] == donor["url"]
+        assert enrichment.enrich(db, [donor])["updated"] == 1
+        assert row.body["description"] == LONG

@@ -53,9 +53,11 @@ On Windows, the screen sends a request to Python on your computer. Python reads 
 ## Retrieve and review employer descriptions
 
 1. [server/main.py](server/main.py) `lifespan` starts [server/description_queue.py](server/description_queue.py) `start` alongside scheduled searches. Its `batch` selects eligible Adzuna excerpts from SQLite and skips paused, protected, expired and cooling-down items.
-2. [server/employer_pages.py](server/employer_pages.py) `PublicPages.lookup` checks the employer's public index and reads candidate pages. `extract` reads JobPosting data or the Leidos description. `select` checks location and evidence using [server/enrichment.py](server/enrichment.py) `choose`.
-3. [server/description_queue.py](server/description_queue.py) `commit` rechecks the record before [server/job_management.py](server/job_management.py) `reparse` rebuilds inferred fields. A failed match keeps the excerpt and records a retry time or an alternative for review.
-4. [web/src/JobManagement.tsx](web/src/JobManagement.tsx) `EmployerChecks` displays counts and controls the queue. `GroupReview` requests matching excerpts from `review_groups`. After confirmation, `approve` updates only the selected jobs. Existing drafts stay unchanged.
+2. [server/public_sources.py](server/public_sources.py) `directory` identifies supported links on saved jobs. `lookup` checks public data and `inventory` normalizes employer feeds. Confirmed board IDs flow to [server/workflow.py](server/workflow.py) `discovered_boards` for later private refreshes. The worker reserves each check in SQLite and limits concurrency to three jobs, with serialized requests per host.
+3. [server/employer_pages.py](server/employer_pages.py) `PublicPages.lookup` checks the employer's public index and reads candidate pages. `extract` reads JobPosting data or the Leidos description. `select` checks location and evidence using [server/enrichment.py](server/enrichment.py) `choose`.
+4. [server/description_queue.py](server/description_queue.py) `commit` rechecks the record before [server/job_management.py](server/job_management.py) `reparse` rebuilds inferred fields. A failed match keeps the excerpt and records a retry time or an alternative for review.
+5. [web/src/JobManagement.tsx](web/src/JobManagement.tsx) `EmployerChecks` displays counts and controls sources, retry and pause. `GroupReview` requests matching excerpts from `review_groups`. After confirmation, `approve` updates only the selected jobs. Existing drafts stay unchanged.
+6. [web/src/api.ts](web/src/api.ts) `recommended` excludes incomplete Adzuna listings from Overview and Recommended Jobs. Full descriptions must still meet the threshold.
 
 ## Understand a match percentage
 

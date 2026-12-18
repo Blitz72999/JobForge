@@ -179,3 +179,7 @@ Expanded searches accept a 1–20 page cap. Raw result counts drive the short-re
 ## Adzuna diagnostics in 1.22.1
 
 71 targeted checks passed, including staged parameter rejection, probe isolation, daily and rate limits, continuation after partial recovery, credential protection and provider settings. Live Adzuna behavior, actual billing, the cause of the reported HTTP 400 and Windows startup remain unverified.
+
+## Adzuna enrichment and recommendations in 1.23.0
+
+Removed sort_dir, strengthened local evidence and isolated incomplete Adzuna listings from recommendations. Added board discovery, structured public detail lookup, durable hourly limits and source controls. 79 targeted tests passed, covering supported feed fixtures, sorting, budgets, scheduling, protected jobs, retries, expiry, review, recommendations and responsive dashboard controls. No live provider calls or native Windows testing. Actual public coverage, provider permissions, response formats and enrichment rate remain unverified. SmartRecruiters background inventory is limited to its first 100 jobs. No completeness score, model-based extraction or extension changes in this release.
