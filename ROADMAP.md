@@ -265,3 +265,9 @@ HTTP 403 responses still prevent collection from restricted sources. Dynamic lay
 ## Source controls and private match review in 1.36.0
 
 85 distinct focused checks passed using synthetic records and provider responses. They cover source exclusions, pagination, credit limits, federal imports, grouping with explicit HTTPS ports, the independent Adzuna page preference, and desktop analytics and settings in Chromium. Native Windows, live provider filtering and Firefox remain unverified. A site may supply a summary without marking it partial. The website audit shows the stored criteria and cannot establish completeness or candidate eligibility. No automatic subscription, scoring or credential changes are made.
+
+## Saved posting recovery in 1.37.0
+
+Added shared description checks and withheld definitive matches for flagged postings and preference-only scores. Incomplete jobs are excluded from automatic and batch preparation. Source Analytics retains the raw evidence for review, including a website filter for flagged scores above 75% outside Adzuna. The desktop can request one supported public page. The optional Firefox listener checks a supported address with the paired desktop before extracting the posting. Both paths require one eligible saved job and preserve manual corrections and drafts.
+
+Verified the production web build and 87 focused checks across scoring, qualifications, preparation, catalog sync, enrichment, desktop UI, posting recovery and extension fixtures. Chromium simulated the Firefox APIs. No live employer forms, provider requests, Windows host, real Firefox permissions or production page layouts were tested. Confirm optional permissions, badge updates, dynamic pages and coverage on Windows. Text length, section patterns and page identity are estimates. Unsupported redirects, generic application forms, access restrictions and partial publisher copies can still require manual review.

@@ -1,5 +1,6 @@
 // Audit stored rows before cross-site grouping so one website's richer
 // duplicate cannot hide another website's incomplete description.
+import { issueOf } from "./descriptionQuality";
 import { useMemo, useState } from "react";
 import type { Job } from "./api";
 
@@ -27,10 +28,11 @@ function preferencesOnly(job: Job) {
 // These labels describe the calculation. A missing score does not prove
 // that the employer supplied no requirements or that the text was cut off.
 export function scoreWarning(job: Job) {
-  if (job.federal || job.report?.score !== 100) return "";
+  if (job.federal || (job.report?.rawScore ?? job.report?.score) !== 100)
+    return "";
   if (preferencesOnly(job)) return "Pay/location only";
   if (!job.description?.trim()) return "No description";
-  if (job.source === "Adzuna" && !job.fullDescription) return "Partial text";
+  if (issueOf(job)) return "Partial text";
   return job.report?.scores?.Required == null ? "No requirements scored" : "";
 }
 
@@ -49,12 +51,12 @@ function summarize(jobs: Job[]) {
       sites.set(site, row);
     }
     row.total++;
-    if (job.report?.score !== 100) continue;
+    if ((job.report?.rawScore ?? job.report?.score) !== 100) continue;
     row.hits.push(job);
     count++;
-    if (job.source === "Adzuna" && !job.fullDescription) partial++;
+    if (issueOf(job)) partial++;
     if (preferencesOnly(job)) preferences++;
-    if (job.report.scores?.Required == null) missing++;
+    if (job.report?.scores?.Required == null) missing++;
   }
   return {
     count,
@@ -85,7 +87,7 @@ export function PrivateMatches({
     : 0;
   return (
     <section className="card pane">
-      <h2>Private jobs scoring 100% by website</h2>
+      <h2>Private jobs with a raw score of 100% by website</h2>
       <p>
         All saved private listings before filters and duplicate grouping. Each
         listing counts once under its application link’s domain. The publisher
@@ -95,9 +97,9 @@ export function PrivateMatches({
         <>
           <p>
             <strong className="mint">
-              {stats.count.toLocaleString()} perfect scores
+              {stats.count.toLocaleString()} raw scores of 100%
             </strong>{" "}
-            · {stats.partial.toLocaleString()} partial Adzuna descriptions ·{" "}
+            · {stats.partial.toLocaleString()} flagged descriptions ·{" "}
             {stats.missing.toLocaleString()} without scored requirements ·{" "}
             {stats.preferences.toLocaleString()} based on pay or location alone.
             Counts overlap.
@@ -105,7 +107,8 @@ export function PrivateMatches({
           <p>
             Choose a website to inspect the jobs and scoring criteria. Short
             text (under 500 characters) can indicate an incomplete posting. A
-            100% score covers only the criteria JobForge could score.
+            raw score includes estimates withheld from recommendations because
+            of missing text or pay and location alone.
           </p>
           <div className="sourceTable">
             <table aria-label="Private matches by website">
@@ -113,7 +116,7 @@ export function PrivateMatches({
                 <tr>
                   <th>Website</th>
                   <th>Listings</th>
-                  <th>100% matches</th>
+                  <th>Raw 100%</th>
                   <th>Short or empty at 100%</th>
                   <th>No requirements scored at 100%</th>
                   <th>Pay/location only at 100%</th>
@@ -203,6 +206,110 @@ export function PrivateMatches({
       ) : (
         <p>No private listings currently score 100%.</p>
       )}
+    </section>
+  );
+}
+
+// Keep the prior score available for finding likely false positives. A
+// recovered posting leaves this audit automatically on the next sync.
+export function DescriptionReview({
+  jobs,
+  open,
+}: {
+  jobs: Job[];
+  open: (id: number) => void;
+}) {
+  const [domain, setDomain] = useState("");
+  const [page, move] = useState(0);
+  const { list, sites } = useMemo(() => {
+    const sites = new Map<string, number>();
+    const list = jobs.filter(
+      (j) =>
+        !j.sample &&
+        j.source?.split(" · ")[0] !== "Adzuna" &&
+        j.report?.rawScore > 75 &&
+        issueOf(j),
+    );
+    for (const j of list)
+      sites.set(website(j), (sites.get(website(j)) || 0) + 1);
+    return {
+      list,
+      sites: [...sites].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])),
+    };
+  }, [jobs]);
+  const active = sites.some(([site]) => domain === site) ? domain : "";
+  const shown = active ? list.filter((j) => website(j) === active) : list;
+  const start =
+    Math.min(page, Math.max(0, Math.ceil(shown.length / 10) - 1)) * 10;
+  return (
+    <section className="card pane">
+      <details>
+        <summary>
+          Check descriptions · {list.length} above 75% before review
+        </summary>
+        <p>
+          All saved jobs except Adzuna. These raw scores can reflect missing
+          requirements or pay and location alone. Open a job to review the text
+          and available recovery options.
+        </p>
+        {!!list.length && (
+          <>
+            <label>
+              Posting website
+              <select
+                value={active}
+                onChange={(e) => {
+                  setDomain(e.target.value);
+                  move(0);
+                }}
+              >
+                <option value="">All websites ({list.length})</option>
+                {sites.map(([site, count]) => (
+                  <option key={site} value={site}>
+                    {site} ({count})
+                  </option>
+                ))}
+              </select>
+            </label>
+            {shown.slice(start, start + 10).map((j) => (
+              <div key={j.id} className="inset">
+                <button className="link" onClick={() => open(j.id)}>
+                  {j.title} · {j.company}
+                </button>
+                <p>
+                  {website(j)} ·{" "}
+                  {preferencesOnly(j)
+                    ? "Pay/location only"
+                    : "Raw overlap " + j.report?.rawScore + "%"}{" "}
+                  · {issueOf(j)}
+                </p>
+              </div>
+            ))}
+            {shown.length > 10 && (
+              <div className="toolbar">
+                <button
+                  className="btn"
+                  disabled={!start}
+                  onClick={() => move(start / 10 - 1)}
+                >
+                  Previous
+                </button>
+                <small>
+                  {start + 1}–{Math.min(start + 10, shown.length)} of{" "}
+                  {shown.length}
+                </small>
+                <button
+                  className="btn"
+                  disabled={start + 10 >= shown.length}
+                  onClick={() => move(start / 10 + 1)}
+                >
+                  Next
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </details>
     </section>
   );
 }

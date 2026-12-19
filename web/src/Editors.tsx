@@ -1,5 +1,6 @@
 // Forms for profile, job, document and settings changes. Most mutations pass a request to App's
 // run helper, which refreshes the shared state after success.
+import { issueOf } from "./descriptionQuality";
 import { ResumeReview } from "./ResumeReview";
 import { DraftReview } from "./DraftReview";
 import { Sources, Pay } from "./Openings";
@@ -883,6 +884,8 @@ export function JobDetails({
   const needsProfile =
     !state.profiles.length || (hosted && state.demo && !j.sample);
   const r = needsProfile ? null : j.report;
+  const issue = issueOf(j);
+  const dirty = Object.keys(corrected).some((k) => corrected[k] !== j[k]);
   const resumeKind = j.federal ? "Federal resume" : "Resume";
   const pair = [j.drafts[resumeKind], j.drafts["Cover letter"]].filter(Boolean);
   const [mode, setMode] = useState<string>(
@@ -992,12 +995,63 @@ export function JobDetails({
           )}
         </div>
       )}
+      {issue && (
+        <div className="inset">
+          <strong className="warn">Check description</strong>
+          <p>
+            {issue}{" "}
+            {r?.provisionalScore != null && (
+              <>
+                Provisional overlap of {r.provisionalScore}% covers only the
+                available text.{" "}
+              </>
+            )}
+            Excluded from recommendations and automatic drafts.
+          </p>
+          {!hosted && j.canCheckPublic && (
+            <button
+              className="btn"
+              disabled={dirty}
+              title={
+                dirty
+                  ? "Save your edits first"
+                  : "Check the public page without using search credits"
+              }
+              onClick={() =>
+                run(
+                  () => request(path + "/public-description", {}),
+                  "Updated description and refreshed match. Review earlier drafts.",
+                )
+              }
+            >
+              Check public posting
+            </button>
+          )}
+          {!hosted && !j.federal && j.source !== "Adzuna" && (
+            <p>
+              Open the saved posting in Firefox with automatic updates enabled
+              for its site, or correct the description manually. Leave the
+              desktop app running.
+            </p>
+          )}
+        </div>
+      )}
+      {j.recoveredAt && (
+        <details className="inset">
+          <summary>
+            Updated from {j.descriptionSource} ·{" "}
+            {new Date(j.recoveredAt).toLocaleString()}
+          </summary>
+          <p>Review any earlier drafts. Original description</p>
+          <p>{j.firstDescription || "No text was supplied."}</p>
+        </details>
+      )}
       {!hosted && j.source === "Adzuna" && (
         <AdzunaDescription
           key={j.description}
           job={j}
           run={run}
-          dirty={Object.keys(corrected).some((k) => corrected[k] !== j[k])}
+          dirty={dirty}
         />
       )}
       {r ? (
@@ -1022,7 +1076,7 @@ export function JobDetails({
             <p className="warn">
               <strong>{scoreWarning(j)}</strong> · Scored on{" "}
               {Object.keys(r.scores || {}).join(", ") || "available criteria"}.
-              Check the full posting before relying on this percentage.
+              Check the full posting before relying on the available criteria.
             </p>
           )}
           {!!r.criticalGaps?.length && (
@@ -3116,6 +3170,13 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
             : !state.profiles[0]?.verified
               ? "Verify your master resume to enable autofill."
               : "Reviewed autofill is enabled."}
+        </p>
+        <p>
+          For automatic description updates, pair Firefox and expand Automatic
+          description updates in the toolbar popup. Enable common sites or just
+          the current site. Open a saved posting on that site. A check mark on
+          the toolbar confirms an update. Close and reopen the job to review
+          changes. No forms are submitted.
         </p>
         <p>
           Load extension/manifest.json from Firefox’s about:debugging → This

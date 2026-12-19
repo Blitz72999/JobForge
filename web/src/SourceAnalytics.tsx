@@ -3,7 +3,7 @@
 // even if a richer copy is selected for display in discovery.
 import { useEffect, useState, useMemo } from "react";
 import { type Job, type Data, type State, type Run, request, day } from "./api";
-import { PrivateMatches } from "./PrivateMatches";
+import { PrivateMatches, DescriptionReview } from "./PrivateMatches";
 import { vendor, complete } from "./Openings";
 const providers = ["JSearch", "Adzuna"];
 const num = (n: number) => n.toLocaleString("en-US");
@@ -122,9 +122,9 @@ export function SourceAnalytics({
         <h2>Where your jobs come from</h2>
         <p>
           Current library · Each opening is credited to its first retained
-          source. Full means a description is present without a known partial
-          flag. Matches meet your {settings.threshold}% threshold, including
-          past applications.
+          source. Full means the text passed automated checks. A posting can
+          still omit details. Matches meet your {settings.threshold}% threshold,
+          including past applications.
         </p>
         <div className="sourceTable">
           <table>
@@ -169,6 +169,7 @@ export function SourceAnalytics({
           <p>Refresh feeds or add a job to start tracking results.</p>
         )}
       </section>
+      <DescriptionReview jobs={state.jobs} open={open} />
       <PrivateMatches jobs={state.jobs} open={open} />
       <section className="card pane">
         <h2>Search value · Last 31 days</h2>

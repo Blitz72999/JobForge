@@ -1,24 +1,20 @@
 {
   "manifest_version": 2,
   "name": "JobForge Assistant",
-  "version": "1.36.0",
+  "version": "1.37.0",
   "description": "Import a posting or review autofill suggestions for this page.",
   "browser_specific_settings": {
     "gecko": {
       "id": "assistant@jobforge.local"
     }
   },
-  "permissions": [
-    "activeTab",
-    "storage"
-  ],
+  "permissions": ["activeTab", "storage"],
+  "background": { "scripts": ["bridge.js", "background.js"] },
   "browser_action": {
     "default_popup": "popup.html",
     "default_title": "JobForge"
   },
-  "optional_permissions": [
-    "https://*/*"
-  ],
+  "optional_permissions": ["https://*/*"],
   "sidebar_action": {
     "default_panel": "sidebar.html",
     "default_title": "JobForge Assistant",

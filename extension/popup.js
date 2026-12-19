@@ -46,6 +46,7 @@ wrap(async () => {
       "Paste the key from JobForge → Browser Extension.";
   try {
     [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+    await displayAccess();
     await browser.tabs.executeScript(tab.id, { file: "content.js" });
   } catch {
     statusMsg("Page access unavailable. Use Review or paste posting.");
@@ -141,4 +142,66 @@ function review(j) {
 $("side").onclick = wrap(async () => {
   await browser.sidebarAction.open();
   window.close();
+});
+
+// Optional origin grants are separate from sidebar autofill and the pairing
+// key. Ask from the click itself so Firefox recognizes the user gesture.
+const commonSites = [
+  "linkedin.com",
+  "www.linkedin.com",
+  "www.jobleads.com",
+  "jobleads.com",
+  "talents.vaia.com",
+  "www.bebee.com",
+  "bebee.com",
+  "newyorkprofessionalgroup.com",
+  "www.newyorkprofessionalgroup.com",
+  "southcarolinaprofessionalgroup.com",
+  "www.southcarolinaprofessionalgroup.com",
+].map((host) => "https://" + host);
+function activeOrigin() {
+  if (!tab?.url?.startsWith("https://") || tab.incognito) return "";
+  const url = new URL(tab.url);
+  return url.port ? "" : url.origin;
+}
+async function displayAccess() {
+  const { autoSites = [] } = await browser.storage.local.get("autoSites");
+  const active = activeOrigin();
+  $("autoInfo").textContent = autoSites.length
+    ? "Enabled on " + autoSites.map((s) => new URL(s).hostname).join(", ")
+    : "Automatic updates are off.";
+  $("autoSite").disabled = !active;
+  $("autoSite").textContent = autoSites.includes(active)
+    ? "Recheck this page"
+    : "Enable this site";
+  $("autoOff").disabled = !autoSites.length;
+}
+async function grant(sites) {
+  if (!sites.length) throw Error("Open a job on a regular HTTPS tab first.");
+  if (
+    !(await browser.permissions.request({
+      origins: sites.map((s) => s + "/*"),
+    }))
+  )
+    throw Error("Site permission declined.");
+  const { autoSites = [] } = await browser.storage.local.get("autoSites");
+  await browser.storage.local.set({
+    autoSites: [...new Set([...autoSites, ...sites])],
+  });
+  await displayAccess();
+  await browser.runtime.sendMessage({ type: "checkActivePosting" });
+  statusMsg(
+    "A ✓ on the icon confirms an update. If text loads later, expand it and recheck this page.",
+  );
+}
+$("autoCommon").onclick = wrap(() => grant(commonSites));
+$("autoSite").onclick = wrap(() =>
+  grant(activeOrigin() ? [activeOrigin()] : []),
+);
+$("autoOff").onclick = wrap(async () => {
+  await browser.storage.local.set({ autoSites: [] });
+  await displayAccess();
+  statusMsg(
+    "Updates stopped. You can revoke site access in Firefox’s extension settings.",
+  );
 });

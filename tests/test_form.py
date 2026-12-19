@@ -120,3 +120,105 @@ def test_capture_sections_after_short_description():
         assert "Basic networking" in text and text.count("Record every ticket.") == 1
         assert "Private" not in text and "Unrelated role" not in text
         b.close()
+
+
+def test_background_recovers_only_enabled_saved_posting():
+    # Simulate the Firefox tab API and local bridge. All HTML is served by
+    # the fixture and an application answer must never reach the desktop.
+    with sync_playwright() as play:
+        browser = launch(play)
+        page = browser.new_page()
+        page.set_default_timeout(5000)
+        url = "https://newyorkprofessionalgroup.com/careers/computer-support"
+        page.route(
+            "**/*",
+            lambda route: route.fulfill(
+                content_type="text/html",
+                body="""
+          <main><h1>Computer Support</h1><h3>Description :</h3>
+          <div itemprop="description">Support workstation users.</div>
+          <form><textarea>secret answer</textarea></form></main>
+          <aside>Unrelated job</aside>""",
+            ),
+        )
+        page.goto(url + "?tracking=private")
+        page.evaluate("""()=>{
+          window.tab={id:1,url:location.href,status:"complete"};
+          window.state={token:"key",autoSites:[]};
+          window.calls=[]; window.needed=false;
+          window.api=async(path,data)=>{calls.push({path,data});return {needed:window.needed,updated:true}};
+          window.browser={
+            tabs:{onUpdated:{addListener:f=>window.change=f},onRemoved:{addListener:f=>window.closeTab=f},
+              get:async()=>tab,executeScript:async()=>window.injected=true,
+              sendMessage:async(id,msg,options)=>options.frameId===0?window.contentListener(msg):null},
+            storage:{local:{get:async()=>state}},permissions:{contains:async()=>true},
+            runtime:{onMessage:{addListener:f=>window.contentListener=f}},
+            browserAction:{setBadgeText:async({text})=>window.badge=text}
+          }
+        }""")
+        page.add_script_tag(path="extension/background.js")
+        page.add_script_tag(path="extension/content.js")
+        page.evaluate("change(1,{status:'complete'},tab)")
+        page.wait_for_function("tasks.size===0")
+        assert page.evaluate("calls.length") == 0
+        page.evaluate("""()=>{
+          state.autoSites=[location.origin];
+          change(1,{status:'complete'},{...tab,incognito:true});
+          change(1,{status:'complete'},tab)
+        }""")
+        page.wait_for_function("tasks.size===0")
+        assert page.evaluate("calls") == [{"path": "description/check", "data": {"url": url}}]
+        assert not page.evaluate("window.injected")
+        page.evaluate("""()=>{
+          window.needed=true;change(1,{status:'complete'},tab);
+          setTimeout(()=>document.querySelector('main').insertAdjacentHTML('beforeend',
+          '<h3>Responsibilities :</h3><p>'+ 'Troubleshoot incidents and resolve networking issues for remote employees. '.repeat(4)+
+          '</p><h3>Desired Skills :</h3><ul><li>Linux and DNS</li></ul><div contenteditable>personal notes</div>'),1100)
+        }""")
+        page.wait_for_function("window.badge==='✓'")
+        payload = page.evaluate("calls.at(-1)")
+        assert payload["path"] == "description" and payload["data"]["url"] == url
+        desc = payload["data"]["description"]
+        assert "Linux and DNS" in desc and "Responsibilities" in desc
+        assert not any(x in desc for x in ("secret answer", "personal notes", "Unrelated job"))
+        page.evaluate("""()=>{
+          document.querySelector('main').insertAdjacentHTML('beforeend','<h3>Description</h3>');
+        }""")
+        assert (
+            page.evaluate(
+                "contentListener({type:'savedDescription',path:location.origin+location.pathname})"
+            )
+            is None
+        )
+        browser.close()
+
+
+def test_popup_automatic_access_is_opt_in():
+    from pathlib import Path
+
+    with sync_playwright() as play:
+        browser = launch(play)
+        page = browser.new_page()
+        page.set_default_timeout(4000)
+        page.set_content(Path("extension/popup.html").read_text().split("<script")[0])
+        page.evaluate("""()=>{
+          window.state={};window.browser={
+            tabs:{query:async()=>[{id:1,url:"https://www.jobleads.com/us/job/test"}],
+                  executeScript:async()=>{},sendMessage:async()=>"Company"},
+            storage:{local:{get:async()=>state,set:async value=>Object.assign(state,value)}},
+            permissions:{request:async({origins})=>{window.requested=origins;return true}},
+            runtime:{sendMessage:async msg=>window.checked=msg.type}
+          }
+        }""")
+        page.add_script_tag(path="extension/popup.js")
+        page.get_by_text("Automatic description updates").click()
+        assert not page.evaluate("state.autoSites")
+        page.locator("#autoSite").click()
+        page.wait_for_function("window.checked==='checkActivePosting'")
+        assert page.evaluate("requested") == ["https://www.jobleads.com/*"]
+        assert page.evaluate("state.autoSites") == ["https://www.jobleads.com"]
+        page.locator("#autoCommon").click()
+        page.wait_for_function("state.autoSites.includes('https://talents.vaia.com')")
+        page.locator("#autoOff").click()
+        page.wait_for_function("state.autoSites.length===0")
+        browser.close()

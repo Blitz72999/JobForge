@@ -93,7 +93,7 @@
     );
     template.content
       .querySelectorAll(
-        "script,style,noscript,form,input,textarea,select,button,nav,aside,footer,[hidden],[aria-hidden=true]",
+        "script,style,noscript,form,input,textarea,select,button,nav,aside,footer,[contenteditable],[role=textbox],[role=form],.related-jobs,.recommended-jobs,[hidden],[aria-hidden=true]",
       )
       .forEach((x) => x.remove());
     return template.content.textContent
@@ -105,17 +105,21 @@
   // A structured description may contain only the introduction. Collect
   // adjacent, visibly labeled sections on the same posting, stopping at
   // the next heading, form or unrelated panel.
-  function postingSections() {
+  function postingSections(scope) {
     const sections = [];
     const headings = "h2,h3,h4,h5,h6,[role=heading],strong,b";
     const labels =
       /^(?:(?:job|key|essential|primary|main|minimum|required|basic|desired|preferred|technical|additional|core|education|position) )?(?:description|responsibilities|duties|duties and responsibilities|skills|skills and abilities|qualifications|requirements|education|experience|benefits|how to apply|required documents|how you will be evaluated|what you.ll do|what you.ll need)$/i;
     const root =
-      document.querySelector("main,article,[role=main]") || document.body;
+      scope ||
+      document.querySelector("main,article,[role=main]") ||
+      document.body;
     for (const h of root.querySelectorAll(headings)) {
       if (
         !h.getClientRects().length ||
-        h.closest("nav,aside,form,footer,[hidden],[aria-hidden=true]")
+        h.closest(
+          "nav,aside,form,footer,[hidden],[aria-hidden=true],[contenteditable],[role=textbox],[role=form]",
+        )
       )
         continue;
       const label = h.innerText.trim().replace(/[ :：]+$/, "");
@@ -133,7 +137,8 @@
       for (let n = start.nextElementSibling; n; n = n.nextElementSibling) {
         if (
           n.matches(
-            "form,aside,footer,nav,button,input,textarea,select,h1," + headings,
+            "form,aside,footer,nav,button,input,textarea,select,h1,[contenteditable],[role=textbox],[role=form],[aria-hidden=true]," +
+              headings,
           ) ||
           n.querySelector("form,h1,h2,h3,h4,h5,h6,[role=heading]")
         )
@@ -151,7 +156,7 @@
     return sections;
   }
 
-  function combinedPosting(job, details) {
+  function combinedPosting(job, details, scope) {
     let body = details;
     let known = tidy(body);
     const groups = [
@@ -162,7 +167,7 @@
       ["Education", job.educationRequirements],
       ["Benefits", job.jobBenefits],
     ].map(([label, value]) => [label, [value].flat().map(postingText)]);
-    for (const [label, parts] of [...groups, ...postingSections()]) {
+    for (const [label, parts] of [...groups, ...postingSections(scope)]) {
       const extra = [];
       for (const part of parts) {
         for (const line of part.split("\n")) {
@@ -569,19 +574,123 @@
     if (msg.type === "review")
       return Promise.resolve({ ...pageInfo(), fields: scan(), scanId });
     if (msg.type === "apply") return apply(msg.entries, msg.scanId);
-    if (msg.type === "posting") {
+    if (msg.type === "posting" || msg.type === "savedDescription") {
+      const automatic = msg.type === "savedDescription";
+      if (
+        automatic &&
+        (window.top !== window ||
+          msg.path !== location.origin + location.pathname)
+      )
+        return Promise.resolve(null);
+      let postings = 0;
       let job = {};
       for (const script of document.querySelectorAll(
         'script[type="application/ld+json"]',
       )) {
         try {
           const data = JSON.parse(script.textContent);
-          job =
-            [data]
-              .flat()
-              .concat(data["@graph"] || [])
-              .find((x) => [x?.["@type"]].flat().includes("JobPosting")) || job;
+          const entries = [data]
+            .flat()
+            .flatMap((x) => [
+              x,
+              ...(Array.isArray(x?.["@graph"]) ? x["@graph"] : []),
+            ])
+            .filter((x) => [x?.["@type"]].flat().includes("JobPosting"));
+          postings += entries.length;
+          job = entries[0] || job;
         } catch {}
+      }
+      if (automatic) {
+        // Avoid generic main/body fallbacks, selected text, and application
+        // controls. A list of multiple job cards cannot identify the owner.
+        if (
+          postings > 1 ||
+          document.querySelector(
+            "[role=dialog] form,form input[type=file]:focus",
+          )
+        )
+          return Promise.resolve(null);
+        const canonicalPath = (value) => {
+          const u = new URL(value, location.href);
+          const host = u.hostname.replace(/^www\./, "");
+          const name = u.pathname.replace(/\/+$/, "");
+          if (host === "linkedin.com")
+            return (
+              host + name.replace(/^(\/jobs\/view\/)(?:[^/]*-)?(\d+)$/, "$1$2")
+            );
+          return host + name;
+        };
+        if (job.url) {
+          try {
+            if (canonicalPath(job.url) !== canonicalPath(location.href))
+              return Promise.resolve(null);
+          } catch {
+            return Promise.resolve(null);
+          }
+        }
+        const selectors = [
+          ".jobs-description__content,.show-more-less-html__markup,.jobs-description",
+          '[data-testid="job-description"],[data-automation-id="jobPostingDescription"],[data-test="job-description"],#jobDescriptionText',
+          '[itemprop="description"],.job-description,.job__description,#job-description,.job-details__description,.jobDescription,.job-sections,.iCIMS_JobContent',
+          ".posting-page .section-wrapper,.posting-page .content",
+        ];
+        let root;
+        for (const selector of selectors) {
+          const nodes = [...document.querySelectorAll(selector)].filter(
+            (n) =>
+              n.getClientRects().length &&
+              !n.closest(
+                "form,aside,nav,footer,[contenteditable],[hidden],[aria-hidden=true]",
+              ),
+          );
+          const top = nodes.filter(
+            (node) =>
+              !nodes.some((parent) => parent !== node && parent.contains(node)),
+          );
+          if (top.length > 1) return Promise.resolve(null);
+          if (top.length === 1) {
+            root = top[0];
+            break;
+          }
+        }
+        // The Professional Group layout puts the required skills in
+        // siblings of Description. Capture only recognized labeled blocks.
+        const headings = [...document.querySelectorAll("h2,h3,h4")].filter(
+          (h) =>
+            /^description\s*:?$/i.test(h.innerText.trim()) &&
+            h.getClientRects().length &&
+            !h.closest(
+              "form,aside,nav,footer,[hidden],[contenteditable],[aria-hidden=true]",
+            ),
+        );
+        if (headings.length > 1) return Promise.resolve(null);
+        const heading = headings[0];
+        const scope = heading?.parentElement || root?.parentElement;
+        if (!root && !heading && !postings) return Promise.resolve(null);
+        const structured = postingText(job.description);
+        const visible = root ? postingText(root.innerHTML) : "";
+        const base = visible.length > structured.length ? visible : structured;
+        const body = combinedPosting(
+          job,
+          base,
+          scope || document.createElement("div"),
+        );
+        if (body.length < 260 || body.length > 48000)
+          return Promise.resolve(null);
+        const org = job.hiringOrganization;
+        return Promise.resolve({
+          title: String(job.title || read(title) || read("h1") || "").slice(
+            0,
+            350,
+          ),
+          company: String(
+            (typeof org === "string" ? org : org?.name) ||
+              read(company) ||
+              read(".topcard__org-name-link") ||
+              "",
+          ).slice(0, 250),
+          description: body,
+        });
       }
       // Only send ordinary string metadata through the strict desktop API.
       // Structured postings sometimes expose names and dates as objects.

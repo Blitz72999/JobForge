@@ -1,5 +1,6 @@
 // Job lists share the same controls and update route. Each list owns its
 // selection so an action in a dialog cannot change rows behind it.
+import { issueOf } from "./descriptionQuality";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { request, type Run, type Job } from "./api";
 
@@ -51,9 +52,7 @@ export function JobBatch({
   }
   if (!actions || !jobs.length) return children;
   const { run, statuses } = actions;
-  const partial = jobs.filter(
-    (j) => j.source === "Adzuna" && !j.fullDescription,
-  );
+  const partial = jobs.filter((j) => !!issueOf(j));
   const changes = selected.filter((j) => j.status !== target);
   const allShown = shown.length > 0 && shown.every((j) => keys.has(key(j)));
   function replace(list: Job[]) {
@@ -107,7 +106,7 @@ export function JobBatch({
           {!!partial.length && (
             <button
               className="link"
-              title="Replace selection with incomplete Adzuna results across all pages"
+              title="Replace selection with incomplete results across all pages"
               onClick={() => replace(partial)}
             >
               Select partial ({partial.length})

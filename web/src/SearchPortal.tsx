@@ -1,5 +1,6 @@
 // Federal and private searches share a screen. A source request collects listings while
 // discovery.searchJobs filters the ones already in memory.
+import { issueOf } from "./descriptionQuality";
 import { Signals, Pay, collapse } from "./Openings";
 import { JobBatch, JobCheck } from "./JobBatch";
 import { Availability } from "./ExpirationControls";
@@ -788,6 +789,10 @@ export function SearchPortal({
               <button className="link" onClick={() => open(j.id)}>
                 {j.report?.score != null ? (
                   <span className="score">{j.report.score}% match</span>
+                ) : issueOf(j) ? (
+                  <span className="postingAge" title={issueOf(j)}>
+                    Check description
+                  </span>
                 ) : (
                   "Review"
                 )}

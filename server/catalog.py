@@ -8,7 +8,7 @@ from hashlib import sha256
 from fastapi import HTTPException
 from sqlalchemy import text
 
-from . import expiration
+from . import description_quality, expiration, posting_recovery
 from .db import latest
 from .jobs import match
 from .openings import annual_pay, opening_key
@@ -40,7 +40,7 @@ def plan(db, token, p, s):
         )
     }
     key = sha256(
-        json.dumps([date.today().isoformat(), p, policy], sort_keys=True).encode()
+        json.dumps(["quality-v1", date.today().isoformat(), p, policy], sort_keys=True).encode()
     ).hexdigest()[:24]
     prior, _, cursor = token.partition(".")
     until = current(db)
@@ -49,12 +49,16 @@ def plan(db, token, p, s):
 
 
 def listing(j, stamp, p, s):
+    report = match(j, p, s)
+    reason = report.get("descriptionIssue", "") if report else description_quality.issue(j)
     return dict(
         j,
         # Long review alternatives have a dedicated on-demand endpoint.
         localOptions=[],
         employerCheck={k: v for k, v in j.get("employerCheck", {}).items() if k != "options"},
-        report=match(j, p, s),
+        descriptionIssue=reason,
+        canCheckPublic=bool(reason and posting_recovery.can_check(j)),
+        report=report,
         federal=federal(j),
         expiry=expiration.availability(j, stamp, s),
         annualPay=annual_pay(j),

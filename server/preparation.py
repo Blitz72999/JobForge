@@ -11,6 +11,7 @@ from sqlalchemy import func, select, text
 
 from . import desktop, expiration, workflow
 from .db import Record, Session, add, audit, latest, now, rows
+from .description_quality import issue
 from .jobs import STATE_NAMES, STATUSES, match
 from .materials import Options, compose, default_tone
 from .profile import Input
@@ -126,7 +127,7 @@ def score(row, p, s, manual):
         or job.get("applied")
         or job.get("submitted")
         or not missing(job)
-        or (job["source"] == "Adzuna" and not job.get("fullDescription"))
+        or issue(job)
     ):
         return None
     label = expiration.availability(job, row.stamp, s)["label"]

@@ -1,5 +1,6 @@
 // Browser-side matching and drafting. Normalize posting text, compare it with verified
 // experience and choose relevant evidence for documents.
+import { issueOf } from "./descriptionQuality";
 import coverage from "../../server/skill_coverage.json";
 import {
   experienceLine,
@@ -292,12 +293,22 @@ export function report(j: Job, p: Data, s: Data, map: Atlas) {
           weight,
       )
     : null;
-  const score =
+  const computed =
     rawScore !== null && criticalGaps.length
       ? Math.min(rawScore, 25)
       : rawScore;
+  // Retain the old number for the website audit only. Pay and location
+  // alone do not indicate the candidate meets the job requirements.
+  const descriptionIssue = issueOf(j);
+  const substantive = Object.keys(scores).some(
+    (k) => !["Location", "Salary"].includes(k) && s.weights[k],
+  );
+  const score = descriptionIssue || !substantive ? null : computed;
   return {
-    proseVersion: 4,
+    proseVersion: 5,
+    descriptionIssue,
+    rawScore: computed,
+    provisionalScore: descriptionIssue && substantive ? computed : null,
     criticalGaps,
     nearby: nearby(map, j, s),
     evidenceLinks: [...supported]
@@ -322,7 +333,10 @@ export function report(j: Job, p: Data, s: Data, map: Atlas) {
         ? "Apply"
         : "Review",
     explanation:
-      "Weighted overlap of verified skills, qualifications and stated pay. Unlisted criteria are excluded. This estimate is independent of employer screening.",
+      descriptionIssue ||
+      (!substantive
+        ? "Pay and location alone cannot establish a qualification match."
+        : "Weighted overlap of verified skills, qualifications and stated pay. Unlisted criteria are excluded. This estimate is independent of employer screening."),
   };
 }
 // Connect federal requirements with candidate evidence for line-by-line review.

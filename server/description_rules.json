@@ -1,0 +1,9 @@
+{
+  "training": "training program,? not a job|does not guarantee employment.{0,60}training requires",
+  "ending": "(?:\\.{3}|…|[,•]|\\b(?:and|including|a knack for|an average|excellent|technolo|perso|responsibilit|qualificatio|experienc|administra|troubleshoo|in a fast-paced|with a focus on customer)|[•*-]\\s*(?:provide|assist|support)|\\b(?:working on|managing|maintaining|supporting) th\\b.{0,110}|(?:qualifications|responsibilities|requirements)\\s*:?)$",
+  "teaser": "see (?:the )?full (?:listing|posting|job description) (?:on|at|for)|(?:sign in|log in|subscribe|click here) to (?:read|see|view) (?:the )?(?:full |complete )?(?:job |position )?(?:description|posting|details)",
+  "requirements": "\\b(?:qualifications?|requirements?|required|must have|what you(?:.ll| will) (?:need|bring)|desired skills|what we.re looking for|minimum experience|you have|years? (?:of )?experience)\\b",
+  "duties": "\\b(?:responsibilities|duties|what you(?:.ll| will) do|job functions|your role|day.to.day|responsible for)\\b",
+  "summary": "\\b(?:is seeking|is hiring|seeks an?|is looking for|now hiring|ideal candidate|we.re seeking)\\b|#J-18808",
+  "syndicated": "jobleads|talents.by.vaia|vaia\\.com|bebee|professionalgroup\\.com|professional group|jobzmall|experteer|kariaa|jaabz"
+}

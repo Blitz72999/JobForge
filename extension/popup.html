@@ -51,7 +51,7 @@
     margin: 0;
   }
 </style>
-<h2>JobForge <small>v1.36.0</small></h2>
+<h2>JobForge <small>v1.37.0</small></h2>
 <p id="connection" role="status"></p>
 <p id="platform"></p>
 <button id="test">Test saved connection</button>
@@ -75,6 +75,22 @@
   changes immediately. Repeat on each page. Review sensitive questions and
   upload approved files manually.</small
 >
+<details>
+  <summary>Automatic description updates</summary>
+  <p>
+    When a saved posting opens, check its address with your paired desktop and
+    send only posting details for incomplete matches. No new jobs or forms are
+    submitted.
+  </p>
+  <p>
+    Common sites include LinkedIn, JobLeads, Vaia, beBee and the New York and
+    South Carolina Professional Groups.
+  </p>
+  <button id="autoCommon">Enable common sites</button>
+  <button id="autoSite">Enable this site</button>
+  <button id="autoOff">Turn off updates</button>
+  <p id="autoInfo" style="overflow-wrap: anywhere"></p>
+</details>
 <p id="status" role="status"></p>
 <div id="list"></div>
 <script src="bridge.js"></script>

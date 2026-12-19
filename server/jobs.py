@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 from pydantic import Field, PrivateAttr, model_validator
 
-from . import adzuna_fields, fit, openings
+from . import adzuna_fields, description_quality, fit, openings
 from .db import add, audit, rows
 from .profile import Input
 from .qualifications import (
@@ -688,7 +688,7 @@ def shared_roles(serialized):
 def match(j, p, s):
     if not p:
         return None
-    return _cached(
+    result = _cached(
         tuple(j.get(k, "") for k in JOB_KEYS),
         tuple(p.get(k, "") for k in PROFILE_KEYS),
         shared_roles(json.dumps(p.get("roles", []), sort_keys=True)),
@@ -705,6 +705,7 @@ def match(j, p, s):
             and REMOTE_EXCLUSION.search(j.get("description", "")[:1200])
         ),
     )
+    return description_quality.qualify(j, result, s["weights"])
 
 
 def clear_scores():

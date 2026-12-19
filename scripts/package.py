@@ -33,6 +33,10 @@ with zipfile.ZipFile(out) as z:
         for path in [
             "web/dist/index.html",
             "extension/manifest.json",
+            "extension/background.js",
+            "server/description_quality.py",
+            "server/description_rules.json",
+            "server/posting_recovery.py",
             "server/launch.py",
             "server/desktop.py",
             "server/local_setup.py",

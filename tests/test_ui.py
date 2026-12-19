@@ -1677,7 +1677,7 @@ def test_recommendation_area_and_specialty(url):
 
 
 def test_private_perfect_scores_and_legacy_federal_copies(url):
-    # A preferences-only score remains visible with a warning. A summary and
+    # A preferences-only raw score stays in diagnostics. A summary and
     # its exact official announcement should collapse even across title edits.
     with sync_playwright() as play:
         browser = play.chromium.launch(executable_path=shutil.which("chromium"))
@@ -1701,6 +1701,13 @@ def test_private_perfect_scores_and_legacy_federal_copies(url):
         page.reload()
         nav = page.locator("aside")
         nav.get_by_text("Source Analytics", exact=True).click()
+        # The review includes both incomplete federal rows before grouping.
+        review = page.get_by_text("Check descriptions · 13 above 75% before review")
+        review.click()
+        expect(page.get_by_label("Posting website").locator("option").nth(1)).to_have_text(
+            "fixture.example (11)"
+        )
+        review.click()
         table = page.get_by_role("table", name="Private matches by website")
         expect(table.get_by_role("row")).to_have_count(2)
         expect(table.locator("td")).to_have_text(["11"] * 5)
@@ -1713,6 +1720,7 @@ def test_private_perfect_scores_and_legacy_federal_copies(url):
         page.keyboard.press("Escape")
         nav.get_by_text("Private Jobs", exact=True).click()
         expect(page.locator(".listing").first).to_contain_text("Pay/location only")
+        expect(page.locator(".listing").first).not_to_contain_text("100% match")
         nav.get_by_text("Federal Jobs", exact=True).click()
         expect(page.locator(".listing")).to_have_count(1)
         expect(page.locator(".listing")).to_contain_text("Official agency")

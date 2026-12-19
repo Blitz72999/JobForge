@@ -29,6 +29,7 @@ from . import (
     expanded,
     expiration,
     job_management,
+    posting_recovery,
     preparation,
     screening,
     skill_review,
@@ -536,6 +537,25 @@ def extension_status(db=DB):
         autofill=settings(db)["autonomy"] == "Advanced assisted",
         verified=bool(latest(db, "profile").get("verified")),
     )
+
+
+# The paired add-on probes only a supported posting path before reading
+# page text. Neither endpoint creates a job or returns profile information.
+@app.post("/api/ext/description/check")
+def check_description(page: posting_recovery.Page, db=DB):
+    return {"needed": posting_recovery.target(db, page.url) is not None}
+
+
+@app.post("/api/ext/description")
+def capture_description(page: posting_recovery.Capture):
+    return {"updated": posting_recovery.save(page, "Firefox")}
+
+
+@app.post("/api/jobs/{id}/public-description")
+def public_description(id: int):
+    if PREVIEW or DEMO:
+        raise HTTPException(409, "Use the desktop app for public checks.")
+    return posting_recovery.check_public(id)
 
 
 @app.post("/api/ext/open")

@@ -1,5 +1,6 @@
 // Discovery is a view over stable application IDs. Never combine notes,
 // documents or statuses. Keep each existing record in the tracker.
+import { issueOf } from "./descriptionQuality";
 import type { Job, Data } from "./api";
 export const vendor = (job: Data) =>
   String(job.source || "Manual").split(" · ")[0];
@@ -13,8 +14,7 @@ const direct = (job: Job) =>
     "Company",
     "Workday",
   ].includes(vendor(job));
-export const complete = (j: Job) =>
-  !!j.description?.trim() && (j.source !== "Adzuna" || !!j.fullDescription);
+export const complete = (j: Job) => !!j.description?.trim() && !issueOf(j);
 const rank = (j: Job) =>
   Number(complete(j)) * 1e6 +
   Number(direct(j)) * 1e5 +
