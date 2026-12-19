@@ -249,3 +249,9 @@ SQLite revision 002 indexes changes and worker selection. The desktop refreshes 
 Foreground starts, tray opens and requests to reopen the running server use the current Windows HTTP association. Sign-in stays in the background. If the shell cannot open the link, JobForge displays the local address for manual use.
 
 All 17 desktop and update tests passed. Windows shell calls were simulated on Linux. On a Windows PC with Firefox installed, verify the shortcut and tray with another browser as the default and confirm that a change to the default takes effect on the next open.
+
+## Resume section recovery in 1.34.0
+
+Desktop and browser imports share a heading vocabulary. They handle common decorated or split labels, inline sections, Word tables and text PDFs with distinct column headings. A draft can compare and selectively apply sections from its linked original without altering the saved version. Unassigned lines remain available for review.
+
+15 desktop checks and two browser checks passed with synthetic fixtures. They cover section boundaries, unknown text, table and column order, wrapped lines, school and role records, profile versions, draft exports and selective replacement. No original failing file was available for this report. Image-only scans still require OCR. Rotated pages, floating text boxes, overlapping columns, ambiguous dates and unlabeled content may require manual review. Native Windows operation was not tested.

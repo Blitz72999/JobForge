@@ -1,7 +1,7 @@
 // Browser-only file handling. Read a user-selected resume or create a download locally when the
 // Windows export endpoint is unavailable.
 import { unzipSync, strFromU8, zipSync, strToU8 } from "fflate";
-import { detect, items } from "./localMatch";
+import { pdfColumns, resumeSections, wordText } from "./resumeSections";
 import type { Data } from "./api";
 export function download(blob: Blob, name: string) {
   const a = document.createElement("a");
@@ -29,10 +29,7 @@ export async function readResume(file: File) {
       strFromU8(xml),
       "application/xml",
     );
-    text = Array.from(
-      doc.getElementsByTagNameNS("*", "p"),
-      (x) => x.textContent,
-    ).join("\n");
+    text = wordText(doc);
   } else if (/\.pdf$/i.test(file.name)) {
     const pdf = await import("pdfjs-dist");
     pdf.GlobalWorkerOptions.workerSrc = (
@@ -48,9 +45,23 @@ export async function readResume(file: File) {
       if (doc.numPages > 30) throw Error("Use a PDF with at most 30 pages.");
       for (let i = 1; i <= doc.numPages; i++) {
         const page = await doc.getPage(i);
-        for (const item of (await page.getTextContent()).items)
-          if ("str" in item) text += item.str + (item.hasEOL ? "\n" : " ");
-        text += "\n";
+        let plain = "";
+        const runs = [];
+        for (const item of (await page.getTextContent()).items) {
+          if (!("str" in item)) continue;
+          plain += item.str + (item.hasEOL ? "\n" : " ");
+          if (item.str.trim())
+            runs.push({
+              x: item.transform[4],
+              y: item.transform[5],
+              text: item.str.trim(),
+            });
+        }
+        if (plain.length > 100000) throw Error("Use a shorter PDF.");
+        text +=
+          (page.rotate
+            ? plain
+            : pdfColumns(runs, plain, page.view[2] - page.view[0])) + "\n";
       }
     } finally {
       await task.destroy();
@@ -60,87 +71,7 @@ export async function readResume(file: File) {
     throw Error(
       "Use a text-based resume with up to 50,000 characters. Scans need OCR first.",
     );
-  const lines = text
-    .split(/\r?\n/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (/\.pdf$/i.test(file.name))
-    for (let i = lines.length - 1; i >= 0 && lines.length > 1; i--)
-      if (/\|\s*\|\s*\d+$/.test(lines[i])) lines.splice(i, 1);
-  const out: Data = { name: lines.shift()!.slice(0, 140) };
-  const keys: Record<string, string> = {
-    summary: "summary",
-    "professional summary": "summary",
-    "technical skills": "skills",
-    skills: "skills",
-    "core competencies": "skills",
-    experience: "experience",
-    "professional experience": "experience",
-    "work experience": "experience",
-    "work history": "experience",
-    "employment history": "experience",
-    education: "education",
-    projects: "projects",
-    "notable projects": "projects",
-    "certification(s)": "certifications",
-    "professional experience (continued)": "experience",
-    certifications: "certifications",
-    "security clearance": "clearance",
-  };
-  let section = "summary",
-    categorized = false;
-  for (let line of lines) {
-    const head = line.split(":")[0].trim().toLowerCase();
-    if (Object.hasOwn(keys, head)) {
-      section = keys[head];
-      line = line.split(":").slice(1).join(":").trim();
-    }
-    const label = section === "skills" && /^[\w &/()-]{2,55}:/.test(line);
-    if (label) {
-      categorized = true;
-      line = line.replace(/^[\w &/()-]{2,55}:\s*/, "");
-    }
-    if (
-      section === "summary" &&
-      line.includes("@") &&
-      line.includes("|") &&
-      /^[^|]+, [A-Z]{2}(?: \d{5})?$/.test(line.split("|")[0].trim())
-    ) {
-      out.location = line.split("|")[0].trim();
-      line = line.slice(line.indexOf("|") + 1).trim();
-    }
-    if (section === "summary")
-      for (const [k, re] of Object.entries({
-        email: /[\w.+-]+@[\w.-]+\.\w+/,
-        phone: /(?:\+?1[-. ]?)?\(?\d{3}\)?[-. ]?\d{3}[-. ]?\d{4}/,
-        links: /(?:https?:\/\/|(?:www\.)?linkedin\.com\/)\S+/,
-      })) {
-        const found = line.match(re)?.[0];
-        if (found) {
-          out[k] = found;
-          line = line.replace(found, "").replace(/^[|, ]+|[|, ]+$/g, "");
-        }
-      }
-    if (line) {
-      const previous = out[section] || "",
-        last = previous.split("\n").at(-1) || "";
-      const wrap =
-        (/\.pdf$/i.test(file.name) &&
-          ["experience", "projects"].includes(section) &&
-          /^[•-] /.test(last) &&
-          !/[.!?]$/.test(last) &&
-          !/[|•]/.test(line) &&
-          !line.startsWith("- ")) ||
-        (section === "skills" &&
-          (previous.endsWith(",") ||
-            (/\.pdf$/i.test(file.name) && categorized && !label)));
-      out[section] = [previous, line].filter(Boolean).join(wrap ? " " : "\n");
-    }
-  }
-  out.skills = Array.from(
-    new Set([...items(out.skills), ...detect(text)]),
-  ).join(", ");
-  return out;
+  return resumeSections(text, /\.pdf$/i.test(file.name));
 }
 const escapeXML = (s: string) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");

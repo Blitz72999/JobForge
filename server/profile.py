@@ -10,6 +10,15 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from pypdf import PdfReader
 
+from .resume_sections import (
+    ACADEMIC,
+    docx_lines,
+    heading,
+    infer,
+    join_labels,
+    pdf_text,
+    separate_labels,
+)
 from .skills import detect, listed
 
 
@@ -121,6 +130,10 @@ def structured(experience, education):
         record = History()
         heading = strip_dates(line, record)
         parts = [x.strip() for x in re.split(r"[|\t]", heading) if x.strip()]
+        # Accept common inline title / organization separators only on
+        # dated rows. A dash inside an ordinary duty is not a new job.
+        if len(parts) == 1 and record.start:
+            parts = re.split(r"\s+(?:at|@|–|—|-)\s+", heading, maxsplit=1, flags=re.I)
         if len(parts) >= 2:
             record.title, record.employer = parts[:2]
             for cell in parts[2:]:
@@ -147,6 +160,7 @@ def structured(experience, education):
             active = None
 
     current = None
+    pending_school = None
     for line in map(str.strip, education.splitlines()):
         if not line:
             continue
@@ -159,6 +173,16 @@ def structured(experience, education):
         record = School()
         heading = strip_dates(line, record)
         parts = [x.strip() for x in re.split(r"[|\t]", heading) if x.strip()]
+        # School-first layouts often put the degree on its own line.
+        if len(parts) == 1 and ACADEMIC.search(heading) and not DEGREE.match(heading):
+            if current and not current.school:
+                current.school = heading
+                if record.end:
+                    current.end = record.end
+            else:
+                record.school = heading
+                pending_school = record
+            continue
         if current and record.end and len(parts) < 2 and not DEGREE.match(heading):
             current.start, current.end = record.start, record.end
             current.location = heading
@@ -167,7 +191,12 @@ def structured(experience, education):
             continue
         if DEGREE.match(parts[0]):
             degree = parts[0]
-            record.school = parts[1] if len(parts) > 1 else ""
+            if len(parts) > 1:
+                record.school = parts[1]
+            elif pending_school:
+                record.school = pending_school.school
+                if not record.end:
+                    record.start, record.end = pending_school.start, pending_school.end
         elif len(parts) >= 2:
             record.school, degree = parts[:2]
         elif current and not current.school:
@@ -181,6 +210,7 @@ def structured(experience, education):
             record.major = fields[1]
         elif len(parts) > 2 and not DETAIL.match(parts[2]):
             record.major = parts[2]
+        pending_school = None
         schools.append(record)
         current = record
     return dict(roles=roles[:50], schools=schools[:30])
@@ -247,28 +277,6 @@ class Profile(Input):
     verified: bool
 
 
-SECTIONS = {
-    "professional experience": "experience",
-    "experience": "experience",
-    "work experience": "experience",
-    "employment history": "experience",
-    "work history": "experience",
-    "skills": "skills",
-    "technical skills": "skills",
-    "core competencies": "skills",
-    "education": "education",
-    "certifications": "certifications",
-    "projects": "projects",
-    "notable projects": "projects",
-    "certification(s)": "certifications",
-    "professional experience (continued)": "experience",
-    "summary": "summary",
-    "professional summary": "summary",
-    "security clearance": "clearance",
-    "contact": "summary",
-}
-
-
 # Bound the input before extracting text from PDF, DOCX or TXT. Section headings guide field
 # assignment and skills.detect supplements explicit terms.
 def parse_resume(name, raw):
@@ -281,16 +289,12 @@ def parse_resume(name, raw):
             with zipfile.ZipFile(stream) as z:
                 if sum(i.file_size for i in z.infolist()) > 25000000:
                     raise ValueError()
-            doc = Document(stream)
-            text = "\n".join(
-                [p.text for p in doc.paragraphs]
-                + [cell.text for t in doc.tables for r in t.rows for cell in r.cells]
-            )
+            text = "\n".join(docx_lines(Document(stream)))
         elif ext == ".pdf":
             reader = PdfReader(stream)
             if len(reader.pages) > 30:
                 raise ValueError()
-            text = "\n".join(p.extract_text() or "" for p in reader.pages)
+            text = "\n".join(pdf_text(p) for p in reader.pages)
         elif ext == ".txt":
             text = raw.decode("utf-8-sig")
         else:
@@ -301,28 +305,39 @@ def parse_resume(name, raw):
         raise HTTPException(
             422, "Use a text-based PDF, DOCX or UTF-8 TXT with up to 50,000 characters"
         )
-    lines = [x.strip() for x in text.splitlines() if x.strip()]
+    lines = [x for x in separate_labels(text) if x]
     if ext == ".pdf":
         lines = [re.sub(r"^\x7f ", "• ", x) for x in lines]
         lines = [x for x in lines if not re.search(r"\|\s*\|\s*\d+$", x)] or lines
-    result = {"name": lines[0][:140]}
-    section = "summary"
+    lines = list(join_labels(lines))
+    # A heading or contact line at the top is not a name. Leave the name
+    # blank for review rather than discarding the first section.
+    result = {"name": ""}
+    if "@" in lines[0] and "|" in lines[0] and "@" not in lines[0].split("|")[0]:
+        lines[:1] = [part.strip() for part in lines[0].split("|", 1)]
+    if not heading(lines[0])[0] and "@" not in lines[0]:
+        result["name"] = lines.pop(0)[:140]
+    section = "intro"
     categorized = False
-    for line in lines[1:]:
-        key, _, value = line.partition(":")
-        if key.lower() in SECTIONS:
-            section = SECTIONS[key.lower()]
-            line = value.strip()
-        if section == "skills":
-            line, skill_label = re.subn(r"^[\w &/()-]{2,55}:\s*", "", line)
-            categorized = categorized or bool(skill_label)
-        if section == "summary":
+    chunks = {}
+    for index, line in enumerate(lines):
+        key, value = heading(line)
+        if key:
+            section = key
+            categorized = False
+            if key != "unassigned":
+                line = value
+            if not line:
+                continue
+        elif section in ("intro", "summary", "contact"):
+            # Extract contact details before inferring work from nearby dates.
             if (
                 "@" in line
                 and "|" in line
                 and re.fullmatch(r"[^|]+, [A-Z]{2}(?: \d{5})?", line.split("|")[0].strip())
             ):
                 result["location"], line = map(str.strip, line.split("|", 1))
+        if section in ("intro", "summary", "contact"):
             for label, pattern in [
                 ("email", r"[\w.+-]+@[\w.-]+\.[a-zA-Z]+"),
                 ("phone", r"(?:\+?1[-. ]?)?\(?\d{3}\)?[-. ]?\d{3}[-. ]?\d{4}"),
@@ -331,23 +346,61 @@ def parse_resume(name, raw):
                 if m := re.search(pattern, line):
                     result[label] = m[0]
                     line = line.replace(m[0], "").strip(" |,")
-        if line:
-            previous = result.get(section, "")
-            last = previous.split("\n")[-1]
-            wrap = (
-                ext == ".pdf"
-                and section in ("experience", "projects")
-                and last.startswith(("• ", "- "))
-                and not last.endswith((".", "!", "?"))
-                and "|" not in line
-                and "•" not in line
-                and not line.startswith("- ")
-            )
-            if section == "skills" and (
-                previous.endswith(",") or (ext == ".pdf" and categorized and not skill_label)
+            if not line or re.fullmatch(
+                r"(?i)(?:e-?mail|phone|mobile|tel|linkedin|website)\s*:", line
             ):
-                wrap = True
-            result[section] = (previous + (" " if wrap else "\n") + line).strip()
+                continue
+            if re.fullmatch(r"[^,|]{1,60}, [A-Z]{2}(?: \d{5})?", line):
+                result["location"] = line
+                continue
+        if not key:
+            following = lines[index + 1] if index + 1 < len(lines) else ""
+            inferred = infer(line, following, section)
+            if inferred:
+                section = inferred
+            elif section in ("intro", "summary", "contact") and (
+                (section == "intro" and line.startswith(("• ", "- ", "* ")))
+                or (
+                    line.isupper()
+                    and re.fullmatch(r"[A-Z ]{4,45}:?", line)
+                    and " " in line
+                    and not detect(line)
+                )
+                or (
+                    section == "intro"
+                    and sum(map(len, chunks.get("summary", []))) + len(line) > 600
+                )
+            ):
+                # Unlabelled lists and unfamiliar headings need a human
+                # decision. Keep this material out of the verified narrative.
+                section = "unassigned"
+        field = {"intro": "summary", "contact": "unassigned"}.get(section, section)
+        parts = chunks.setdefault(field, [])
+        last = parts[-1] if parts else ""
+        wrap = (
+            ext == ".pdf"
+            and field in ("experience", "projects")
+            and last.startswith(("• ", "- "))
+            and not last.endswith((".", "!", "?"))
+            and "|" not in line
+            and "•" not in line
+            and not line.startswith("- ")
+            and not PERIOD.search(line)
+        )
+        if field == "skills":
+            line, skill_label = re.subn(r"^[\w &/()-]{2,55}:\s*", "", line)
+            categorized = categorized or bool(skill_label)
+            line = re.sub(r"^[-*•▪]\s*", "", line).replace("\t", ", ")
+            if not line:
+                continue
+            wrap = last.endswith(",") or (
+                ext == ".pdf" and categorized and not skill_label and not key and not detect(line)
+            )
+        if parts and wrap:
+            parts[-1] += " " + line
+        else:
+            parts.append(line)
+    result.update({key: "\n".join(parts) for key, parts in chunks.items() if parts})
     explicit = listed(result.get("skills", ""))
     result["skills"] = ", ".join(dict.fromkeys(explicit + detect(text)))
     return result

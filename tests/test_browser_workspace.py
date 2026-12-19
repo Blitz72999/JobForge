@@ -406,3 +406,65 @@ def test_browser_workspace(tmp_path):
             raise
         finally:
             b.close()
+
+
+@pytest.mark.skipif(
+    not (bundle / "workspace.json").exists(), reason="Build standalone bundle first"
+)
+def test_resume_sections_and_review(tmp_path):
+    # Use the same two-column content in Word and PDF. The PDF draws its
+    # columns in alternating order to catch accidental row-by-row imports.
+    doc = Document()
+    doc.add_paragraph("Taylor Example")
+    table = doc.add_table(4, 2)
+    pdf = Canvas(str(tmp_path / "columns.pdf"))
+    pdf.drawString(32, 760, "Taylor Example")
+    rows = [
+        ("Core Skills", "About Me"),
+        ("Linux", "I support schools."),
+        ("Education", "Work Experience"),
+        ("Example College", "Analyst | Example Co"),
+    ]
+    for i, row in enumerate(rows):
+        for j, value in enumerate(row):
+            table.cell(i, j).text = value
+            pdf.drawString(32 + j * 255, 720 - 20 * i, value)
+    doc.save(tmp_path / "columns.docx")
+    pdf.save()
+    (tmp_path / "columns.txt").write_text(
+        "Taylor Example\nCore Skills: Linux\nAcademic Background\nExample College\n"
+        "Career Profile: I support schools.\nW O R K   H I S T O R Y\nAnalyst | Example Co\n"
+        "References\nAvailable on request."
+    )
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=shutil.which("chromium"))
+        page = browser.new_page()
+        page.set_default_timeout(5000)
+
+        def local(route):
+            url = urlsplit(route.request.url)
+            path = bundle / (url.path.strip("/") or "index.html")
+            if url.hostname == "jobforge.test" and path.is_file():
+                return route.fulfill(path=path)
+            return route.abort()
+
+        page.route("**/*", local)
+        page.goto("https://jobforge.test/")
+        page.get_by_text("Master Resume", exact=True).first.click()
+        for ext in ("docx", "pdf", "txt"):
+            page.locator("input[type=file]").set_input_files(tmp_path / ("columns." + ext))
+            page.get_by_text("columns." + ext, exact=False).first.wait_for()
+            assert page.get_by_label("Professional summary").input_value() == "I support schools."
+            assert page.get_by_label("Employment history").input_value() == "Analyst | Example Co"
+            assert page.get_by_label("Education").input_value() == "Example College"
+            assert page.get_by_label("Technical skills").input_value() == "Linux"
+        assert "Available on request." in page.get_by_label("Unassigned resume text").input_value()
+        page.get_by_label("Professional summary").fill("Wrong section")
+        page.get_by_label("Employment history").fill("My edit")
+        page.get_by_text("Re-read original resume", exact=True).click()
+        page.get_by_label("Replace Summary").check()
+        page.get_by_text("Apply selected sections (1)", exact=True).click()
+        assert page.get_by_label("Professional summary").input_value() == "I support schools."
+        assert page.get_by_label("Employment history").input_value() == "My edit"
+        assert page.get_by_role("button", name="Save verified version").is_disabled()
+        browser.close()

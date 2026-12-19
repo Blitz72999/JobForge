@@ -271,9 +271,21 @@ def upload(file: UploadFile, db=DB):
     parsed = parse_resume(name, raw)
     r = add(db, "file", {"name": name}, data=raw)
     audit(db, "Original resume imported for review")
+    return resume_draft(parsed, r.id)
+
+
+# Reuse the immutable bytes without storing a duplicate file or changing
+# any verified profile. The editor lets the user select sections to apply.
+@app.post("/api/reparse/{id}")
+def reparse(id: int, db=DB):
+    original = get(db, "file", id)
+    return resume_draft(parse_resume(original.body["name"], original.data), id)
+
+
+def resume_draft(parsed, original_id):
     return dict(
         parsed,
-        original=r.id,
+        original=original_id,
         **structured(parsed.get("experience", ""), parsed.get("education", "")),
     )
 

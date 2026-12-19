@@ -31,6 +31,7 @@ ROLES = {
     "server/boards.json": "Employer board identifiers and display names for discovery.",
     "server/letter.json": "Shared phrases and word choices for template cover letters.",
     "server/match_rules.json": "Qualification patterns used by the Python and browser parsers.",
+    "server/resume_sections.json": "Shared resume section names and aliases for desktop and browser imports.",
     "server/resume_style.json": "Master layout measurements and typography for preview and export.",
     "server/series.json": "Federal occupational series codes and names for filters.",
     "server/skill_coverage.json": "Related terms used to expand verified skill coverage.",

@@ -288,6 +288,13 @@ export async function localRequest(
     state.files.unshift({ name: file.name, id, stamp: stamp() });
     return write({ ...parsed, original: id });
   }
+  // Read the existing browser file without adding a file or profile version.
+  if (kind === "reparse") {
+    const file = await record("file" + n);
+    if (!file)
+      throw Error("The saved original is unavailable. Upload the file again.");
+    return { ...(await readResume(file)), original: +n };
+  }
   if (kind === "original") {
     const file = await record("file" + n);
     return download(file, file.name);

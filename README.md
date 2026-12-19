@@ -4,6 +4,14 @@ A personal, single-user IT job search and application workspace. Start with veri
 
 [Follow the application workflows](WORKFLOW.md) or open **WORKFLOW.html** from the project folder to search the file index, direct calls and desktop API routes. Run `python scripts/workflow_map.py` to refresh the offline guide from the staged file list and current source.
 
+## Resume imports in 1.34.0
+
+New uploads recognize more headings, including spaced letters, split headings and inline labels. JobForge reads Word tables in document order and separates common two-column layouts with distinct headings. Check the extracted text against your original, especially for combined sections and unusual columns. Image-only PDFs need text recognition before import.
+
+To correct an older import, open **Master Resume → Re-read original resume**. Compare the suggested sections, check only those you want to replace and click **Apply selected sections**. The button appears for a draft linked to a saved original. Otherwise, upload the source file. Review **Text to review** for lines that need to be copied to a field.
+
+If you change employment or education on Windows, check **Firefox autofill records → Rebuild from resume text**. Review any proposed replacements. Verify the facts and click **Save verified version** to use the changes for matching and new drafts. Previous versions and original files remain available.
+
 ## Windows desktop update 1.33.0
 
 **Before upgrading**, stop JobForge and copy the whole data folder somewhere private. Pull main in GitHub Desktop, run START_JOBFORGE.bat and let the first launch build the local index. Existing job IDs, files, notes, approvals and applications stay in place. For rollback, use the older release with the pre-upgrade data copy.

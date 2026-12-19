@@ -1,0 +1,50 @@
+{
+  "summary": [
+    "summary", "professional summary", "career summary", "executive summary", "personal summary",
+    "profile", "professional profile", "personal profile", "career profile", "profile summary",
+    "about", "about me", "introduction", "overview", "professional overview", "objective",
+    "career objective", "professional objective", "personal statement", "summary of qualifications",
+    "qualifications summary", "highlights of qualifications", "career highlights", "professional statement", "qualifications", "personal summary statement", "professional synopsis", "professional highlights"
+  ],
+  "experience": [
+    "experience", "experiences", "employment", "work", "work history", "employment history",
+    "professional history", "career history", "career experience", "work experience", "work experiences",
+    "professional experience", "professional experiences", "employment experience", "relevant experience",
+    "relevant work experience", "relevant professional experience", "professional work experience",
+    "professional background", "work background", "employment background", "professional employment",
+    "work and experience", "industry experience", "technical experience", "it experience",
+    "professional employment history", "relevant employment", "work and leadership experience", "work and professional experience", "relevant employment history", "work experience history", "working experience", "professional work history", "employment record", "previous employment", "job history", "positions held", "work experience and achievements",
+    "internships", "internship experience", "additional experience", "military experience", "military service"
+  ],
+  "skills": [
+    "skills", "skill set", "technical skills", "skills and abilities", "skills and expertise", "skills and competencies",
+    "core skills", "key skills", "relevant skills", "professional skills", "technical proficiencies",
+    "technical proficiency", "technical expertise", "technical competencies", "core competencies", "competencies",
+    "areas of expertise", "expertise", "core qualifications", "key competencies", "computer skills",
+    "it skills", "technology skills", "technologies", "tools and technologies", "technical toolkit",
+    "technical knowledge", "technical strengths", "specialized skills", "hard skills", "soft skills",
+    "technical skills and tools", "core strengths", "technologies and tools", "skills summary", "summary of skills", "computer proficiencies", "technical proficiencies and skills", "software skills", "areas of specialization", "technical qualifications", "key qualifications", "skills and tools", "tech stack"
+  ],
+  "education": [
+    "education", "academic background", "educational background", "education history", "educational history",
+    "academic history", "academic qualifications", "educational qualifications", "academic credentials",
+    "academic achievements", "academics", "degrees", "education and training", "formal education",
+    "academic preparation", "higher education", "education and certifications", "education and credentials", "education and professional development"
+  ],
+  "certifications": [
+    "certification", "certifications", "certificates", "professional certifications", "technical certifications",
+    "licenses", "licenses and certifications", "certifications and licenses", "certifications and training",
+    "training and certifications", "credentials", "certifications and credentials", "certificates and licenses"
+  ],
+  "projects": [
+    "projects", "notable projects", "personal projects", "technical projects", "selected projects",
+    "key projects", "academic projects", "relevant projects", "project experience", "professional projects"
+  ],
+  "clearance": ["security clearance", "security clearances", "clearance"],
+  "contact": ["contact", "contact information", "contact details", "personal information"],
+  "unassigned": [
+    "references", "professional references", "interests", "hobbies", "languages", "awards", "honors and awards",
+    "activities", "additional information", "volunteer experience", "volunteering", "publications",
+    "memberships", "affiliations", "professional affiliations", "achievements", "accomplishments"
+  ]
+}

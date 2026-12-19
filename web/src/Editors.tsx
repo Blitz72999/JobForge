@@ -1,5 +1,6 @@
 // Forms for profile, job, document and settings changes. Most mutations pass a request to App's
 // run helper, which refreshes the shared state after success.
+import { ResumeReview } from "./ResumeReview";
 import { DraftReview } from "./DraftReview";
 import { Sources, Pay } from "./Openings";
 import { version } from "../package.json";
@@ -202,6 +203,9 @@ export function Profile({ state, run, job, open }: Context & { job?: Job }) {
       ? {}
       : { ...clean(state.profiles[0]), ...state.autofillUpdates },
   );
+  // Unclassified lines are visible for review but never sent to matching,
+  // drafting or verification as part of the professional summary.
+  const [otherText, setOtherText] = useState("");
   const verification = useRef<HTMLInputElement>(null);
   const savedSkills = new Set(
     items(hosted && state.demo ? "" : state.profiles[0]?.skills).map((s) =>
@@ -275,7 +279,11 @@ export function Profile({ state, run, job, open }: Context & { job?: Job }) {
                   const fd = new FormData();
                   fd.append("file", f);
                   run(async () => {
-                    const imported = await request("import", fd);
+                    const { unassigned, ...imported } = await request(
+                      "import",
+                      fd,
+                    );
+                    setOtherText(unassigned || "");
                     set(imported);
                     show(true);
                     notify(
@@ -296,6 +304,20 @@ export function Profile({ state, run, job, open }: Context & { job?: Job }) {
             Review every skill and remove any you cannot substantiate before
             saving.
           </p>
+          <ResumeReview
+            key={v.original}
+            draft={v}
+            unassigned={otherText}
+            run={run}
+            apply={(patch, unassigned) => {
+              setOtherText(unassigned);
+              set({ ...v, ...patch });
+              O(false);
+              notify(
+                "Review the changes and save a verified version. Rebuild autofill entries if needed.",
+              );
+            }}
+          />
           {hosted && state.demo && (
             <p>
               Saving your first verified version replaces the sample profile.
@@ -511,6 +533,7 @@ export function Profile({ state, run, job, open }: Context & { job?: Job }) {
                 key={p.id}
                 className="result"
                 onClick={() => {
+                  setOtherText("");
                   set(clean(p));
                   O(false);
                 }}

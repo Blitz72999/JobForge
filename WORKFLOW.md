@@ -28,7 +28,9 @@ On Windows, the screen sends a request to Python on your computer. Python reads 
 ## Upload a resume and verify skills
 
 1. [web/src/Editors.tsx](web/src/Editors.tsx) `Profile` sends the file to POST /api/import. [server/main.py](server/main.py) `upload` stores the original separately from the editable draft.
-2. [server/profile.py](server/profile.py) `parse_resume` reads the text. `structured` turns employment and education sections into editable rows. Check the rows before saving.
+2. [server/profile.py](server/profile.py) `parse_resume` uses [server/resume_sections.py](server/resume_sections.py) to read Word tables, check PDF columns and identify boundaries. [server/resume_sections.json](server/resume_sections.json) supplies the field names and heading aliases for both desktop and [web/src/resumeSections.ts](web/src/resumeSections.ts) in the standalone browser. `structured` turns employment and education into editable Windows autofill rows.
+   - [web/src/ResumeReview.tsx](web/src/ResumeReview.tsx) requests POST /api/reparse/{id} for a saved original. The desktop reads the stored bytes. [web/src/browserStore.ts](web/src/browserStore.ts) reads the browser copy. Neither path adds another file or saves a profile.
+   - Applying selected sections changes the draft only. Unassigned lines appear for manual review. Check employment and education and rebuild autofill records separately to protect manual corrections.
 3. [web/src/skillSuggestions.ts](web/src/skillSuggestions.ts) `skillSuggestions` uses known patterns. For a local AI review, [web/src/SkillReview.tsx](web/src/SkillReview.tsx) `review` sends the draft to POST /api/profile/skill-review.
 4. [server/main.py](server/main.py) `review_skills` calls [server/skill_review.py](server/skill_review.py) `suggest`. It numbers passages, runs `analyze` through the local worker and checks returned evidence references.
 5. Accepting a skill changes the draft. Save a verified version to call [server/main.py](server/main.py) `verify` via POST /api/profile. [server/db.py](server/db.py) `add` stores the version. Refresh then recalculates matches.
