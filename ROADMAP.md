@@ -243,3 +243,9 @@ The popup verifies each key over the local extension API and separates import re
 SQLite revision 002 indexes changes and worker selection. The desktop refreshes changed jobs in pages, reuses match evidence and records publication dates and source links. Source Analytics shows retained outcomes, usage, search yield and optional cost estimates. Salary normalization and skill evidence feed matching. Local writing adds verified achievements, preferred letter style, optional editing, paragraph proposals and studio checks.
 
 162 targeted tests passed across migration, paged updates, matching, source activity, posting identity, draft and application handling, and eight browser scenarios. In a local synthetic API check with 1,500 postings, unchanged reads fell from 5,167,043 to 5,321 response bytes and a one-row change used 8,872 bytes. Initial synchronization still loaded all records. Results depend on the profile, records and machine. The test suite used simulated HTTP and Ollama responses. A native Windows upgrade, live provider data and writing quality on the user's installed model remain unverified. Repost signals, inferred skills and full-time pay estimates need human confirmation.
+
+## System default browser in 1.33.1
+
+Foreground starts, tray opens and requests to reopen the running server use the current Windows HTTP association. Sign-in stays in the background. If the shell cannot open the link, JobForge displays the local address for manual use.
+
+All 17 desktop and update tests passed. Windows shell calls were simulated on Linux. On a Windows PC with Firefox installed, verify the shortcut and tray with another browser as the default and confirm that a change to the default takes effect on the next open.

@@ -8,7 +8,7 @@ On Windows, the screen sends a request to Python on your computer. Python reads 
 
 1. [START_JOBFORGE.bat](START_JOBFORGE.bat) checks the saved host choice. If setup is incomplete it runs [SETUP_JOBFORGE.ps1](SETUP_JOBFORGE.ps1).
 2. [server/dependencies.py](server/dependencies.py) `sync` checks the Python installation against requirements.txt. [server/windows_host.py](server/windows_host.py) `build` compiles [server/JobForge.cs](server/JobForge.cs) for the named Windows process. The fallback is pythonw.exe.
-3. [server/launch.py](server/launch.py) `main` claims the workspace, checks dependencies on normal starts and runs [server/local_setup.py](server/local_setup.py) `main` for local writing when applicable. It starts the web server on 127.0.0.1 port 3000.
+3. [server/launch.py](server/launch.py) `main` claims the workspace, checks dependencies on normal starts and runs [server/local_setup.py](server/local_setup.py) `main` for local writing when applicable. It starts the web server on 127.0.0.1 port 3000. After startup, `monitor` uses `open_browser` for foreground launches, the tray menu and requests to reopen a running instance. On Windows, `os.startfile` passes the local URL to the current default HTTP handler. Sign-in startup keeps the browser closed.
 4. [server/main.py](server/main.py) `lifespan` calls [server/db.py](server/db.py) `migrate` and [server/workflow.py](server/workflow.py) `start_scheduler`. Closing a browser tab can leave this process running.
 5. [server/main.py](server/main.py) `stop_desktop` handles the in-app stop request. [STOP_JOBFORGE.bat](STOP_JOBFORGE.bat) offers another way to signal the launcher.
 

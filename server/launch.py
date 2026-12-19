@@ -7,7 +7,6 @@ import subprocess
 import sys
 import threading
 import webbrowser
-from pathlib import Path
 
 from . import dependencies, desktop
 from .paths import HOME
@@ -18,27 +17,17 @@ url = "http://localhost:3000"
 
 
 def open_browser():
-    firefox = next(
-        (
-            Path(os.environ[key]) / "Mozilla Firefox" / "firefox.exe"
-            for key in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
-            if key in os.environ
-            and (Path(os.environ[key]) / "Mozilla Firefox" / "firefox.exe").exists()
-        ),
-        None,
-    )
+    # Startup, tray clicks and requests to reopen a running instance all
+    # come here. Let Windows resolve the current HTTP association each time.
     try:
-        if firefox:
-            subprocess.Popen([str(firefox), url])
+        if os.name == "nt":
+            os.startfile(url)
             return
-    except OSError:
-        pass
-    try:
         if webbrowser.open(url):
             return
     except (OSError, webbrowser.Error):
         pass
-    desktop.message("JobForge is running. Open http://localhost:3000 in your browser.")
+    desktop.message(f"JobForge is running. Open {url} in your browser.")
 
 
 # Own the lock for the lifetime of the server. A second launch requests the existing instance

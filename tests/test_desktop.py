@@ -140,6 +140,43 @@ def test_batch_stop_does_not_require_tray_confirmation(tmp_path, monkeypatch):
     assert server.should_exit and not watcher.is_alive()
 
 
+def test_windows_uses_default_http_handler(tmp_path, monkeypatch):
+    # Simulate Firefox being installed alongside a different default browser.
+    # The launcher should only pass the local URL to the Windows shell.
+    firefox = tmp_path / "Mozilla Firefox" / "firefox.exe"
+    firefox.parent.mkdir()
+    firefox.touch()
+    shell = Mock()
+    monkeypatch.setattr(
+        launch,
+        "os",
+        SimpleNamespace(name="nt", environ={"ProgramFiles": str(tmp_path)}, startfile=shell),
+    )
+    monkeypatch.setattr(launch, "subprocess", SimpleNamespace(Popen=Mock()))
+    monkeypatch.setattr(launch.webbrowser, "open", Mock())
+    monkeypatch.setattr(desktop, "message", Mock())
+    launch.open_browser()
+    shell.assert_called_once_with("http://localhost:3000")
+    launch.subprocess.Popen.assert_not_called()
+    launch.webbrowser.open.assert_not_called()
+    desktop.message.assert_not_called()
+
+    # A missing HTTP association should leave the server available.
+    shell.side_effect = OSError("No registered handler")
+    launch.open_browser()
+    assert launch.url in desktop.message.call_args.args[0]
+    launch.webbrowser.open.assert_not_called()
+
+
+def test_non_windows_default_browser(monkeypatch):
+    monkeypatch.setattr(launch, "os", SimpleNamespace(name="posix"))
+    monkeypatch.setattr(launch.webbrowser, "open", Mock(return_value=True))
+    monkeypatch.setattr(desktop, "message", Mock())
+    launch.open_browser()
+    launch.webbrowser.open.assert_called_once_with(launch.url)
+    desktop.message.assert_not_called()
+
+
 def test_reopen_existing_instance(tmp_path, monkeypatch):
     opened = tmp_path / ".open"
     monkeypatch.setattr(launch, "HOME", tmp_path)
