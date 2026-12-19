@@ -1,5 +1,6 @@
 // Federal and private searches share a screen. A source request collects listings while
 // discovery.searchJobs filters the ones already in memory.
+import { Signals, Pay, collapse } from "./Openings";
 import { JobBatch, JobCheck } from "./JobBatch";
 import { Availability } from "./ExpirationControls";
 import { FederalApplication } from "./FederalApplication";
@@ -110,7 +111,8 @@ export function SearchPortal({
   }
   const [nationwide, wide] = useState(false);
   const [next, showNext] = useState<Record<string, string>>({});
-  const { results, counts } = useMemo(() => {
+  const [group, groupSet] = useState(true);
+  const { results: allResults, counts } = useMemo(() => {
     const counts: Record<string, number> = {};
     const results = searchJobs(state.jobs, fed, f, map, counts);
     if (
@@ -125,6 +127,7 @@ export function SearchPortal({
     }
     return { results, counts };
   }, [state.jobs, fed, f, map, state.settings.homeState, nationwide]);
+  const results = group ? collapse(allResults) : allResults;
   const proposals = results
     .filter((j) => eligible(j) && j.report!.score >= minimum)
     .sort(rank)
@@ -685,6 +688,19 @@ export function SearchPortal({
             {results.length} {fed ? "federal" : "private"}{" "}
             {results.length === 1 ? "job" : "jobs"}
           </h2>
+          {!hosted && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={group}
+                onChange={(e) => groupSet(e.target.checked)}
+              />
+              Group duplicate listings
+              {group && allResults.length > results.length
+                ? " · " + (allResults.length - results.length) + " grouped"
+                : ""}
+            </label>
+          )}
           {choice(
             "sort",
             "Sort by",
@@ -714,6 +730,7 @@ export function SearchPortal({
                 </span>
                 <span>
                   <b>{j.title}</b>
+                  <Signals job={j} />
                   <AdzunaStatus job={j} />
                   <FederalApplication job={j} compact />
                   <Availability job={j} />
@@ -758,7 +775,7 @@ export function SearchPortal({
                 </span>
               </button>
               <span className="listingPay">
-                {j.salary || "Pay unlisted"}
+                <Pay job={j} />
                 {j.source === "Adzuna" && (
                   <a
                     className="adzuna"

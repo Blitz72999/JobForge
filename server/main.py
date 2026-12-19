@@ -22,6 +22,7 @@ from sqlalchemy import delete, func, select
 
 from . import (
     ai,
+    catalog,
     description_queue,
     desktop,
     enrichment,
@@ -37,8 +38,8 @@ from .aggregators import credentials as read_keys
 from .db import ROOT, Record, Session, add, audit, get, latest, migrate, rows
 from .export import export
 from .federal import matrix
-from .jobs import STATUSES, Job, Settings, ingest, match, same
-from .materials import Options, answer, compose, ordered
+from .jobs import STATUSES, Job, Settings, clear_scores, ingest, same
+from .materials import Options, answer, compose, default_tone, ordered
 from .profile import Input, Profile, ResumeSections, parse_resume, structured, suggested_updates
 from .workflow import (
     change,
@@ -231,24 +232,20 @@ def activity(
 # Build the view consumed by main.tsx. Scores and availability depend on today's date, the
 # latest profile and settings, so compute them when reading jobs.
 @app.get("/api/state")
-def state(db=DB):
+def state(db=DB, request: Request = None):
     s = settings(db)
     p = latest(db, "profile")
-    jobs = [
-        dict(
-            j.public(),
-            localOptions=[],
-            # Long alternatives belong in the on-demand review panel only.
-            employerCheck={
-                k: v for k, v in j.body.get("employerCheck", {}).items() if k != "options"
-            },
-            report=match(j.body, p, s),
-            federal=federal(j.body),
-            expiry=expiration.availability(j.body, j.stamp, s),
-        )
-        for j in rows(db, "job")
-    ]
+    # Older callers still get the complete snapshot. Desktop clients opt
+    # into incremental pages as their library grows.
+    token = request.headers.get("X-JobForge-Catalog") if request else None
+    sync = (
+        catalog.plan(db, token, p, s)
+        if token is not None and (token or catalog.current(db) > 100)
+        else None
+    )
+    jobs = [] if sync else [catalog.listing(j.public(), j.stamp, p, s) for j in rows(db, "job")]
     return dict(
+        catalog=sync,
         demo=DEMO,
         desktop={"startup": desktop.enabled()} if desktop_stop() is not None else None,
         preview=bool(PREVIEW),
@@ -436,7 +433,26 @@ def install_model(model: Literal["qwen2.5:7b", "qwen2.5:3b"]):
 # when expiration labels may need refreshing.
 def job_version(db):
     last = db.scalar(select(func.max(Record.id)).where(Record.kind == "activity"))
-    return f"{date.today()}-{last or 0}"
+    return f"{date.today()}-{last or 0}-{catalog.current(db)}"
+
+
+# Usage includes failed attempts and tests. Yield counts begin with this
+# release, independent of subsequent cleanup or job status changes.
+@app.get("/api/source-analytics")
+def source_analytics(db=DB):
+    from datetime import timedelta
+
+    start = str(date.today() - timedelta(days=30))
+    return dict(
+        start=start,
+        usage={name: usage(db, name) for name in ("JSearch", "Adzuna")},
+        runs=[r.body for r in rows(db, "source_stats") if r.body["date"] >= start],
+    )
+
+
+@app.get("/api/catalog")
+def catalog_changes(after: int = Query(ge=0), until: int = Query(ge=0), key: str = "", db=DB):
+    return catalog.page(db, after, until, key)
 
 
 @app.get("/api/latest-job")
@@ -740,7 +756,11 @@ def prepare(
     drafts = []
     for kind in ("Federal resume" if fed else "Resume", "Cover letter"):
         if replace or kind not in r.body["drafts"]:
-            opt = Options(kind=kind, mode=mode, tone="Formal federal" if fed else "Professional")
+            opt = Options(
+                kind=kind,
+                mode=mode,
+                tone=default_tone(config, fed) if kind == "Cover letter" else "Professional",
+            )
             drafts.append(dict(compose(version.body, r.body, config, opt), profileId=version.id))
     for draft in drafts:
         save_draft(db, r, draft)
@@ -792,6 +812,42 @@ def analyze(id: int, db=DB):
 @app.post("/api/jobs/{id}/generate")
 def draft(id: int, opt: Options, retryOllama: bool = False, db=DB):
     generate(db, get(db, "job", id), opt, retry_ollama=retryOllama)
+
+
+class Paragraph(Options):
+    index: int = Field(ge=0, le=2)
+    previous: str = Field(min_length=1, max_length=1500)
+
+
+@app.post("/api/jobs/{id}/paragraph")
+def suggest_paragraph(id: int, option: Paragraph, db=DB):
+    # This route only proposes text. Approval, revisions and the original
+    # letter remain unchanged until the user explicitly saves in Studio.
+    row = get(db, "job", id)
+    old = row.body.get("drafts", {}).get("Cover letter")
+    version = rows(db, "profile", 1).first()
+    config = settings(db)
+    if (
+        option.kind != "Cover letter"
+        or not old
+        or not version
+        or old.get("profileId") != version.id
+        or not config["model"]
+    ):
+        raise HTTPException(
+            409,
+            "Select a local model and generate a letter from your current verified profile first.",
+        )
+    config["paragraphRequest"] = dict(number=option.index + 1, text=option.previous)
+    result = compose(profile(db), row.body, config, Options(kind="Cover letter", tone=option.tone))
+    if not result["generated"]:
+        raise HTTPException(
+            409, result.get("writingIssue") or "No checked alternative was available."
+        )
+    replacement = result["text"].split("\n\n")[-4 + option.index]
+    if replacement.strip() == option.previous.strip():
+        raise HTTPException(409, "Ollama returned the same wording. Your draft is unchanged.")
+    return dict(text=replacement, evidence=result["evidence"])
 
 
 class Revision(Options):
@@ -1085,6 +1141,7 @@ def erase(confirm: str, db=DB):
     if confirm != "DELETE":
         raise HTTPException(400, "Type DELETE")
     db.execute(delete(Record))
+    clear_scores()
     if DEMO:
         add(db, "demo", {"seeded": True})
     with ai.lock:

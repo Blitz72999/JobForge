@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 import zipcodes
 from pydantic import Field, PrivateAttr, model_validator
 
-from . import adzuna_fields
+from . import adzuna_fields, fit, openings
 from .db import add, audit, rows
 from .profile import Input
 from .qualifications import (
@@ -23,7 +23,7 @@ from .qualifications import (
     scored_requirement,
     verification_flags,
 )
-from .skills import detect, listed, matching_skills
+from .skills import detect, listed
 
 STATUSES = [
     "Discovered",
@@ -102,6 +102,11 @@ class Settings(Input):
     AdzunaMinute: CreditLimit = 50
     AdzunaCustomLimits: AdzunaLimits | None = None
     AdzunaProLimits: AdzunaLimits | None = None
+    # User-entered monthly amounts are estimates in the selected currency.
+    JSearchCost: float = Field(0, ge=0, le=100000)
+    AdzunaCost: float = Field(0, ge=0, le=100000)
+    JSearchCurrency: Literal["USD", "GBP", "EUR"] = "USD"
+    AdzunaCurrency: Literal["USD", "GBP", "EUR"] = "GBP"
     jobNotifications: bool = True
     notifyPrivate: bool = True
     notifyFederal: bool = True
@@ -133,6 +138,16 @@ class Settings(Input):
     boardVersion: int = 2
     boards: str = STARTER_BOARDS
     interval: int = Field(12, ge=1, le=168)
+    advancedReview: bool = True
+    letterTone: Literal[
+        "Automatic",
+        "Professional",
+        "Conversational",
+        "Confident",
+        "Technical",
+        "Formal federal",
+        "Concise",
+    ] = "Automatic"
     model: str = ""
     temperature: float = Field(0.1, ge=0, le=1)
     context: int = Field(4096, ge=2048, le=16384)
@@ -165,6 +180,7 @@ class Settings(Input):
 # Represents data about the posting. Application state such as bookmarks, notes and drafts is
 # attached when the job is ingested.
 class Job(Input):
+    _search_term: str = PrivateAttr(default="")
     _board_hints: str = PrivateAttr(default="")
     _provided: set[str] = PrivateAttr(default_factory=set)
     country: str = ""
@@ -269,7 +285,7 @@ class Job(Input):
             if m:
                 self.mode = m[0].title().replace("Onsite", "On-site")
         for k, pattern in {
-            "salary": r"\$\s?\d[\d,]*(?:\.\d+)?[kK]?(?:\s*(?:-|–|to)\s*\$?\d[\d,]*(?:\.\d+)?[kK]?)?",
+            "salary": openings.PAY,
             "series": r"(?:\bseries\s*[:#-]? ?|\bGS-)(\d{4})\b",
             "employment": r"\b(?:full[- ]time|part[- ]time|contract|internship)\b",
             "requisition": r"(?:announcement|requisition|job) (?:id|number)[:# ]+([\w-]+)",
@@ -341,27 +357,33 @@ def key(s):
 # Compare stable identifiers first where available. Cross-provider copies can have different
 # URLs and requisition systems.
 def same(a, b):
-    def url(x):
-        return x["url"].split("?")[0].rstrip("/").lower()
-
-    if a["url"] and a["url"] == b["url"]:
-        return True
     if key(a["company"]) != key(b["company"]):
         return False
-    if a["source"].split(" · ")[0] != b["source"].split(" · ")[0] and any(
-        j["source"].startswith(("Adzuna", "JSearch")) for j in (a, b)
-    ):
-        if (
-            a["location"]
-            and key(a["location"]) == key(b["location"])
-            and key(a["title"]) == key(b["title"])
-        ):
-            return True
-    if a["requisition"] and b["requisition"]:
-        return key(a["requisition"]) == key(b["requisition"])
-    return (a["url"] and url(a) == url(b) and "?" not in a["url"]) or (
-        key(a["title"]) == key(b["title"]) and key(a["location"]) == key(b["location"])
-    )
+    if a.get("sector") and b.get("sector") and a["sector"] != b["sector"]:
+        return False
+    if a.get("country") and b.get("country") and a["country"].lower() != b["country"].lower():
+        return False
+    shared = openings.provider(a) == openings.provider(b)
+    ids = bool(a["requisition"] and b["requisition"])
+    if ids and shared:
+        return a["requisition"].casefold() == b["requisition"].casefold()
+    if a["url"] and openings.canonical_url(a["url"]) == openings.canonical_url(b["url"]):
+        # Generic careers portals sometimes give every opening the same URL.
+        return key(a["title"]) == key(b["title"]) and (
+            not a["location"] or not b["location"] or key(a["location"]) == key(b["location"])
+        )
+    if key(a["title"]) != key(b["title"]) or key(a["location"]) != key(b["location"]):
+        return False
+    if not shared and (ids or a.get("description") or b.get("description")):
+        # Two aggregators sometimes return only a title, company and city.
+        # Keep the unverified secondary link for review, never borrow facts.
+        sparse = {openings.provider(a), openings.provider(b)} == {"Adzuna", "JSearch"} and not (
+            a.get("description") and b.get("description")
+        )
+        return bool(a["location"]) and (sparse or openings.shared_text(a, b))
+    if shared and a["url"] and b["url"] and not ids:
+        return openings.shared_text(a, b)
+    return not ids
 
 
 # Narrow the list of possible duplicates before invoking same(). The index only lives for the
@@ -379,7 +401,7 @@ class JobIndex:
     def keys(j):
         company = key(j["company"])
         if j["url"]:
-            yield ("url", j["url"])
+            yield ("url", openings.canonical_url(j["url"]))
             yield ("path", company, j["url"].split("?")[0].rstrip("/").lower())
         if j["requisition"]:
             yield ("id", company, key(j["requisition"]))
@@ -416,6 +438,8 @@ def ingest(db, job, existing=None):
     candidates = existing.candidates(j) if isinstance(existing, JobIndex) else existing
     for other in candidates if candidates is not None else rows(db, "job"):
         if same(j, other.body):
+            if existing is not None:
+                openings.remember(other, j)
             return other, False
     row = add(
         db,
@@ -477,11 +501,8 @@ def nearby(j, s):
 
 
 def salary(j):
-    ns = re.findall(r"\d+(?:\.\d+)?k?", j["salary"].lower().replace(",", ""))
-    if not ns:
-        return None
-    n = max(float(x.rstrip("k")) * (1000 if x.endswith("k") else 1) for x in ns)
-    return n if n >= 1000 else None
+    pay = openings.annual_pay(j)
+    return pay["high"] if pay else None
 
 
 # Classify the posting for IT discovery independently of the user's resume or recommendation
@@ -586,12 +607,70 @@ def evidence(p):
 # Compare explicit skills and qualification prose separately. Renormalize weights over
 # available criteria. Review flags influence the recommendation without a direct points
 # penalty.
+# Key the bounded process cache on the actual score inputs. Changing
+# notes, bookmarks or drafts never invalidates thousands of other scores.
+JOB_KEYS = "skills required preferred specialized experience education citizenship clearance eligibility location mode sector series grade source".split()
+PROFILE_KEYS = (
+    "summary skills education certifications experience projects federal achievements".split()
+)
+POLICY_KEYS = "minimum remote extras radius base threshold".split()
+
+
+@functools.lru_cache(4)
+def shared_roles(serialized):
+    # Keep a single copy of the same employment history across cache
+    # entries. Thousands of rows can reference the same verified profile.
+    return serialized
+
+
 def match(j, p, s):
     if not p:
         return None
-    proof = evidence(p).casefold()
-    verified = matching_skills(p.get("skills", ""))
+    return _cached(
+        tuple(j.get(k, "") for k in JOB_KEYS),
+        tuple(p.get(k, "") for k in PROFILE_KEYS),
+        shared_roles(json.dumps(p.get("roles", []), sort_keys=True)),
+        tuple(s[k] for k in POLICY_KEYS),
+        tuple(s["weights"].items()),
+        salary(j),
+        fit.clock(),
+        bool(j.get("fullDescription")),
+        len(j.get("description", "")) >= 500,
+    )
+
+
+def clear_scores():
+    _cached.cache_clear()
+    fit.inventory.cache_clear()
+    shared_roles.cache_clear()
+    proof_index.cache_clear()
+
+
+@functools.lru_cache(4)
+def proof_index(profile, roles):
+    p = dict(zip(PROFILE_KEYS, profile))
+    proof = (evidence(p) + "\n" + p["achievements"]).casefold()
+    for role in json.loads(roles):
+        proof += "\n" + (role.get("title", "") + " " + role.get("description", "")).casefold()
+    return proof, tokens(proof)
+
+
+@functools.lru_cache(6000)
+def _cached(job, profile, roles, policy, weights, maxpay, today, full, detailed):
+    j = dict(zip(JOB_KEYS, job))
+    p = dict(zip(PROFILE_KEYS, profile))
+    s = dict(zip(POLICY_KEYS, policy))
+    s["weights"] = dict(weights)
+    proof, proof_terms = proof_index(profile, roles)
+    verified, quotes, periods = fit.inventory(
+        p["skills"], p["experience"], p["projects"], p["federal"], p["achievements"], roles, today
+    )
     needed = listed(j["skills"])
+    durations = []
+    # Preferred-only technologies belong in Preferred, not in a second
+    # mandatory-skills bucket. Explicit requirements still take precedence.
+    preferred = set(detect(j["preferred"])) - set(detect(j["required"] + " " + j["specialized"]))
+    core = [name for name in needed if name not in preferred]
     scores = {}
     missing = []
     seen_missing = set()
@@ -599,7 +678,7 @@ def match(j, p, s):
     flags = verification_flags(j)
     for label in ["Required", "Preferred", "Skills", "Experience", "Education"]:
         if label == "Skills":
-            reqs = needed
+            reqs = core
         elif label == "Required":
             reqs = required
         else:
@@ -607,24 +686,49 @@ def match(j, p, s):
             if label == "Experience" and not reqs:
                 reqs = [x for x in required if experience_line(x)]
         if label != "Skills":
-            reqs = [x for x in reqs if scored_requirement(x)]
+            # Eligibility confirmations remain review items, outside the score.
+            reqs = [
+                x
+                for x in reqs
+                if scored_requirement(x)
+                and not re.search(
+                    r"\b(?:citizenship|citizen|security clearance|eligible for (?:appointment|employment)|work authorization)\b",
+                    x,
+                    re.I,
+                )
+            ]
         if not reqs:
             continue
         values = []
         for x in reqs:
             comparison = identity(x)
-            v = (
-                int(x.casefold() in verified)
-                if label == "Skills"
-                else (1 if comparison in proof else overlap(comparison, proof))
-            )
+            if label == "Skills":
+                v = int(x.casefold() in verified)
+            else:
+                words = tokens(comparison)
+                v = 1 if comparison in proof else len(words & proof_terms) / max(1, len(words))
+                tech = detect(x)
+                if tech:
+                    support = sum(name.casefold() in verified for name in tech) / len(tech)
+                    v = max(v, support * (1 if len(words) <= 4 else 0.7))
+                if (
+                    label in ("Required", "Experience")
+                    and not j["series"]
+                    and j["sector"] != "Federal"
+                    and j["source"] != "USAJOBS"
+                ):
+                    estimate = fit.duration(x, periods)
+                    if estimate:
+                        if estimate not in durations:
+                            durations.append(estimate)
+                        v = min(v, estimate["months"] / estimate["required"])
             values.append(v)
             if v < 0.65 and comparison not in seen_missing:
                 seen_missing.add(comparison)
                 missing.append(label + " · " + x)
         scores[label] = round(100 * sum(values) / len(values))
-    if salary(j) is not None:
-        scores["Salary"] = 100 if salary(j) >= s["minimum"] else 0
+    if maxpay is not None:
+        scores["Salary"] = 100 if maxpay >= s["minimum"] else 0
     near = nearby(j, s)
     if near is not None:
         scores["Location"] = 100 if near else 0
@@ -667,5 +771,16 @@ def match(j, p, s):
         recommendation=rec,
         transferable=[x for x in needed if x.casefold() in verified],
         skillGaps=[x for x in needed if x.casefold() not in verified],
-        explanation="Weighted evidence and keyword overlap. Unspecified criteria are excluded. Check dates, proficiency and eligibility yourself. This estimate is not an employer ATS score.",
+        evidenceLinks=[
+            dict(skill=name, **quotes[name.casefold()])
+            for name in needed
+            if name.casefold() in quotes
+        ],
+        durations=durations,
+        confidence="Limited"
+        if j["source"] == "Adzuna" and not full or not (core or required)
+        else "High"
+        if detailed and core and required
+        else "Moderate",
+        explanation="Weighted qualification and skill coverage. Unspecified criteria and eligibility checks are excluded. Confirm inferred skills and dates before applying.",
     )

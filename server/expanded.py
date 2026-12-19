@@ -353,6 +353,9 @@ class ExpandedSearch:
                     self.page_cap = 1
                     self.fallback = True
             for job in batch:
+                # Credit only the first search that returned a posting in
+                # this refresh. Do not send a second request for attribution.
+                job._search_term = scope["term"]
                 self.jobs.setdefault(job.requisition or job.url, job)
             if more and not batch and step.get("empty"):
                 more = False

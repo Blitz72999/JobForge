@@ -7,12 +7,12 @@ from threading import Event, Lock, Thread
 
 from fastapi import HTTPException
 from pydantic import Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from . import desktop, expiration, workflow
 from .db import Record, Session, add, audit, latest, now, rows
 from .jobs import STATE_NAMES, STATUSES, match
-from .materials import Options, compose
+from .materials import Options, compose, default_tone
 from .profile import Input
 
 wake = Event()
@@ -174,8 +174,12 @@ def candidates(db):
     if not p.get("verified"):
         return []
     query = select(Record).where(Record.kind == "job")
-    if not automatic(s):
-        query = query.where(Record.body["prepareRequested"].as_boolean().is_(True))
+    # A manual-only scan is usually empty. Use indexed IDs rather than
+    # parsing the JSON body and draft history of every saved job.
+    requested = "SELECT job FROM job_changes WHERE requested=1"
+    if automatic(s):
+        requested += " UNION SELECT job FROM job_changes WHERE status IN ('Discovered','Shortlisted','Preparing','Ready for review')"
+    query = query.where(Record.id.in_(text(requested)))
     work = []
     for row in db.scalars(query.execution_options(yield_per=100)):
         manual = bool(row.body.get("prepareRequested"))
@@ -237,7 +241,9 @@ def prepare(identity, stop):
             if stop.is_set():
                 return
             opt = Options(
-                kind=kind, mode=s["prepareMode"], tone="Formal federal" if fed else "Professional"
+                kind=kind,
+                mode=s["prepareMode"],
+                tone=default_tone(s, fed) if kind == "Cover letter" else "Professional",
             )
             drafts.append(dict(compose(profile.body, job, s, opt), profileId=profile.id))
     except Exception:

@@ -5,6 +5,7 @@ from datetime import date
 from threading import Event, Lock, RLock, Thread
 
 from fastapi import HTTPException
+from sqlalchemy import select, text
 
 from . import adzuna_fields, desktop, enrichment, expiration
 from .aggregators import (
@@ -16,7 +17,7 @@ from .aggregators import (
     recent_first,
     save_progress,
 )
-from .db import Session, add, audit, latest, now, rows
+from .db import Record, Session, add, audit, latest, now, rows
 from .expanded import ExpandedSearch
 from .feeds import IncompleteSearch, fetch, smart_details
 from .job_management import corrected, missing, reparse
@@ -29,6 +30,7 @@ from .jobs import (
     Settings,
     ingest,
     it_role,
+    key,
     match,
 )
 from .materials import compose
@@ -257,8 +259,31 @@ def repair_federal(row, job):
             row.body = dict(old, **changes, manualFields=sorted(manual), analysis=None)
 
 
-# Resolve enabled sources and choose a paging strategy per source. Fetch outside the write
-# transaction, then persist jobs and search progress together.
+def import_rows(db, jobs, board):
+    # Read only company strings from the small change table. Large JSON
+    # bodies are needed only for plausible matches and the current board's
+    # inventory. Chunk IDs to stay below SQLite parameter limits.
+    names = {key(j.company) for j in jobs}
+    ids = [
+        i
+        for i, company, source in db.execute(
+            text("SELECT job,company,provider FROM job_changes WHERE provider IS NOT NULL")
+        )
+        if (board and source == board) or key(company or "") in names
+    ]
+    return sorted(
+        (
+            row
+            for start in range(0, len(ids), 800)
+            for row in db.scalars(
+                select(Record).where(Record.id.in_(ids[start : start + 800]), Record.kind == "job")
+            )
+        ),
+        key=lambda r: -r.id,
+    )
+
+
+# Fetch outside the write transaction, then persist jobs and search progress together.
 def _discover(s, keyword, scheduled, sector, series, location, nationwide, restart):
     new = 0
     new_federal = 0
@@ -369,7 +394,10 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
                     detail = " · " + plan_hint(line, plan) + detail
                     if plan.get("pending", {}).get("done"):
                         detail += " · US next" if plan["local"] else " · end of results"
-            records = list(rows(db, "job")) if jobs or board else []
+            records = (
+                import_rows(db, jobs, line.split()[0] if board else "") if jobs or board else []
+            )
+            terms = {}
             if board:
                 expiration.observe(records, line, inventory, complete)
             existing = JobIndex(records) if jobs else None
@@ -386,6 +414,12 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
                     continue
                 eligible += 1
                 r, created = ingest(db, job, existing)
+                term = job._search_term or keyword or (s["apiQuery"] if metered else "")
+                bucket = terms.setdefault(term, {"seen": 0, "added": 0})
+                bucket["seen"] += 1
+                bucket["added"] += int(created)
+                if created and term:
+                    r.body = dict(r.body, discoveryTerm=term)
                 if created and board and job.source == line.split()[0]:
                     r.body = dict(r.body, listingBoard=line, boardSeen=date.today().isoformat())
                 if not created:
@@ -411,6 +445,13 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
                 new += 1
                 if federal(j):
                     new_federal += 1
+            # Store counts, never the provider payload or request URL.
+            if eligible:
+                add(
+                    db,
+                    "source_stats",
+                    dict(provider=line.split()[0], date=date.today().isoformat(), terms=terms),
+                )
         name = line.split()[0] + " " + BOARD_NAMES[line] if line in BOARD_NAMES else line
         added = new - before
         if expired:

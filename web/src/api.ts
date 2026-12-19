@@ -20,6 +20,7 @@ export type Job = Data & {
   report: Data | null;
 };
 export interface State {
+  catalog?: { after: number; until: number; key: string; reset: boolean };
   jobVersion?: string;
   jobs: Job[];
   revisions?: Data[];
@@ -42,6 +43,7 @@ export async function request(
   body?: any,
   method?: string,
   file = false,
+  cursor?: string,
 ) {
   if (hosted)
     return (await import("./browserStore")).localRequest(path, body, method);
@@ -50,6 +52,7 @@ export async function request(
     method: method ?? (body !== undefined ? "POST" : "GET"),
     headers: {
       "X-JobForge": "1",
+      ...(cursor !== undefined ? { "X-JobForge-Catalog": cursor } : {}),
       ...(!form && body !== undefined
         ? { "Content-Type": "application/json" }
         : {}),

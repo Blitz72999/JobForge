@@ -175,6 +175,9 @@ export function experience(j: Job) {
   return j.level || experienceEstimate(j).level;
 }
 export function pay(j: Job) {
+  // The desktop supplies the same normalized range used by its scorer.
+  if ("annualPay" in j)
+    return j.annualPay ? [j.annualPay.low, j.annualPay.high] : [];
   if (/hour|per hr|\/hr|weekly|monthly/i.test(j.salary)) return [];
   const amounts = (
     j.salary

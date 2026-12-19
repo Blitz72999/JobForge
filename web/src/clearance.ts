@@ -21,7 +21,17 @@ function requiredLine(line: string) {
     b = level.exec(text);
   return !!a && !!b && Math.abs(a.index - b.index) < 95;
 }
+// A job gets a new object when the server sends its next version. Reuse
+// the check across renders without keeping old descriptions alive.
+const clearanceByJob = new WeakMap<Data, boolean>();
 export function needsClearance(j: Data) {
+  const previous = clearanceByJob.get(j);
+  if (previous !== undefined) return previous;
+  const needed = scanClearance(j);
+  clearanceByJob.set(j, needed);
+  return needed;
+}
+function scanClearance(j: Data) {
   const body = String(j.description || "");
   // Avoid rescanning fragments extracted from a preferred section or from
   // a longer "active OR able to obtain" sentence without the qualifier.

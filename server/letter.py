@@ -95,8 +95,8 @@ def employer(profile, fact):
     return found[0] if len(found) == 1 else ""
 
 
-def letter(p, j, tone, heading, focus, facts):
-    federal = tone == "Formal federal"
+def letter(p, j, tone, heading, focus, facts, *, federal=False):
+    federal = federal or tone == "Formal federal"
     brief = tone == "Concise"
     casual = tone == "Conversational"
     # Soften all-caps job titles without changing acronyms or official headings.
@@ -110,6 +110,8 @@ def letter(p, j, tone, heading, focus, facts):
     opening = (
         f"I found the {target} on {source}." if source else f"I am interested in the {target}."
     )
+    if tone == "Confident":
+        opening = f"I’m applying for the {target}" + (f" I saw on {source}." if source else ".")
     if casual:
         opening = opening.replace("I found", "I came across").replace("I am", "I’m")
     context = " ".join(
@@ -246,6 +248,8 @@ def letter(p, j, tone, heading, focus, facts):
         close = invitation + " to discuss how I could " + topic[3] + ". " + thanks
     else:
         close = thanks
+    if tone == "Confident" and topic:
+        close = "I welcome the chance to discuss how I can " + topic[3] + ". " + thanks
     paragraphs = [
         *(["Re — " + heading] if federal else []),
         COPY["greetings"][tone].replace("{company}", j["company"]),

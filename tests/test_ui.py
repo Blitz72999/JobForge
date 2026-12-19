@@ -1550,3 +1550,77 @@ def test_firefox_desktop_pairing_controls(url):
         expect(page.get_by_label("Firefox pairing key")).to_have_count(0)
         expect(page.get_by_text("Generate pairing key", exact=True)).to_be_visible()
         b.close()
+
+
+def test_catalog_and_source_value(url, tmp_path):
+    # Start with more than one catalog page. Identical text on separate
+    # provider IDs must preserve both records across UI status changes.
+    from datetime import date, timedelta
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from server.db import add
+    from server.jobs import Job, ingest
+
+    engine = create_engine("sqlite:///" + str(tmp_path / "jobforge.db"))
+    with Session(engine) as db, db.begin():
+        for i in range(252):
+            job = Job(
+                title="Network Engineer" if i < 2 else f"IT Specialist {i}",
+                company="Fixture",
+                source="Lever" if i == 1 else "JSearch · Indeed",
+                requisition=str(i),
+                country="US",
+                location="Boston, MA",
+                salary="$40 per hour",
+                description="Manage the regional network and provide technical support to offices in the area. Support Linux, DNS and network incident response.",
+                posted=str(date.today() - timedelta(days=10 if i == 0 else 0)),
+            )
+            ingest(db, job, [])
+        add(
+            db,
+            "source_stats",
+            dict(
+                provider="JSearch",
+                date=str(date.today()),
+                terms={"network": {"seen": 2, "added": 1}},
+            ),
+        )
+    with sync_playwright() as play:
+        b = play.chromium.launch(executable_path=shutil.which("chromium"))
+        page = b.new_page(viewport={"width": 1440, "height": 940})
+        page.set_default_timeout(6500)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(e))
+        pages = []
+        page.on(
+            "request", lambda req: pages.append(req.url) if "/api/catalog?" in req.url else None
+        )
+        page.goto(url)
+        nav = page.locator("aside")
+        nav.get_by_text("Source Analytics", exact=True).click()
+        expect(page.get_by_text("JSearch · network", exact=True)).to_be_visible()
+        assert len(pages) == 2
+        page.get_by_label("JSearch monthly price").fill("25.10")
+        page.get_by_text("Save prices", exact=True).click()
+        expect(page.get_by_text("$0.10", exact=True).first).to_be_visible()
+        assert len(pages) == 2
+        nav.get_by_text("Private Jobs", exact=True).click()
+        page.get_by_label("Search jobs", exact=True).first.fill("Network Engineer")
+        expect(page.locator(".listing")).to_have_count(1)
+        expect(page.locator(".listing")).to_contain_text("$83,200")
+        expect(page.locator(".listing")).to_contain_text("Possible repost")
+        page.get_by_label("Group duplicate listings").uncheck()
+        expect(page.locator(".listing")).to_have_count(2)
+        page.locator(".listingMain").first.click()
+        page.get_by_text("2 listings · Possible repost", exact=True).first.click()
+        expect(page.get_by_text("Review saved copy", exact=True)).to_be_visible()
+        page.keyboard.press("Escape")
+        page.locator("header").get_by_role("button", name="Settings").click()
+        page.get_by_label("Default cover letter style").select_option("Confident")
+        page.get_by_label("Second Ollama editing pass").uncheck()
+        page.get_by_text("Save settings", exact=True).last.click()
+        page.get_by_text("Settings saved", exact=True).wait_for()
+        assert not errors
+        b.close()

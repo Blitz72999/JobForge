@@ -233,6 +233,9 @@ class Profile(Input):
     skills: str = ""
     education: str = ""
     projects: str = ""
+    # Additional verified outcomes are available to the writer, but are
+    # never copied wholesale into the master employment section.
+    achievements: str = ""
     certifications: str = ""
     clearance: str = ""
     authorization: str = ""

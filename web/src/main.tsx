@@ -1,6 +1,8 @@
 // React starts here. App owns the current page, selected record and shared workspace. Follow
 // the context object into each screen to see which actions it can request.
 // Both desktop and hosted builds show the same release as the UI package.
+import { linkOpenings, collapse } from "./Openings";
+import { SourceAnalytics } from "./SourceAnalytics";
 import { version } from "../package.json";
 import { JobBatch, JobCheck, StatusActions } from "./JobBatch";
 import { useNotices } from "./useNotices";
@@ -22,6 +24,7 @@ import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/inter";
 import {
+  ChartColumn,
   LayoutDashboard,
   Compass,
   Star,
@@ -112,6 +115,10 @@ const groups = [
     icons: [Gear, Puzzle, Settings2, Database, History],
   },
 ];
+if (!hosted) {
+  groups[0].pages.push("Source Analytics");
+  groups[0].icons.push(ChartColumn);
+}
 if (hosted) {
   groups[1].pages.pop();
   groups[1].icons.pop();
@@ -126,6 +133,8 @@ const subtitles: Record<string, string> = {
   Overview: hosted
     ? "Your saved jobs and applications. Use Add job to paste a posting. Choose Private Jobs to refresh employer feeds."
     : "Here’s what’s happening with your job search.",
+  "Source Analytics":
+    "Compare saved openings, applications and the value of paid searches.",
   "Master Resume":
     "Review your information before it’s used in application materials.",
   "Private Jobs":
@@ -243,9 +252,55 @@ function App() {
   );
   // Read one consistent snapshot after each change. Suggested values fill display gaps while
   // saved corrections take precedence.
+  // Commit a new cursor only after every page succeeds. Keep the old
+  // view available during refresh and discard responses from older runs.
+  const library = React.useRef({
+    token: "",
+    items: new Map<number, Job>(),
+    run: 0,
+  });
   const refresh = async () => {
-    const incoming: State = await request("state");
-    set({ ...incoming, jobs: incoming.jobs.map(suggestFields) });
+    const cache = library.current;
+    const generation = ++cache.run;
+    const incoming: State = await request(
+      "state",
+      undefined,
+      undefined,
+      false,
+      cache.token,
+    );
+    const plan = incoming.catalog;
+    if (generation !== cache.run) return;
+    if (!plan) {
+      set({
+        ...incoming,
+        jobs: linkOpenings(incoming.jobs.map(suggestFields)),
+      });
+      return;
+    }
+    // Settings and activity changes commonly have no changed job rows.
+    // Preserve list identity to avoid regrouping and invalidating selectors.
+    if (!plan.reset && plan.after === plan.until) {
+      set((previous) => ({ ...incoming, jobs: previous?.jobs || [] }));
+      return;
+    }
+    const items = plan.reset ? new Map<number, Job>() : new Map(cache.items);
+    let after = plan.after;
+    while (after < plan.until) {
+      const changes = await request(
+        "catalog?after=" + after + "&until=" + plan.until + "&key=" + plan.key,
+      );
+      if (generation !== cache.run) return;
+      for (const id of changes.removed) items.delete(id);
+      for (const job of changes.jobs) items.set(job.id, suggestFields(job));
+      after = changes.after;
+    }
+    cache.items = items;
+    cache.token = plan.key + "." + after;
+    set({
+      ...incoming,
+      jobs: linkOpenings([...items.values()].sort((a, b) => b.id - a.id)),
+    });
   };
   // Wrap screen actions in shared busy, success and error handling. Read-only actions can opt
   // out of reloading the workspace.
@@ -454,7 +509,7 @@ function App() {
       (!saved || j.saved) &&
       (page !== "Federal Jobs" || j.federal),
   );
-  const filtered = candidates
+  const found = candidates
     .filter(
       (j) => page !== "Recommended Jobs" || recommended(j, settings.threshold),
     )
@@ -465,6 +520,7 @@ function App() {
           ? (a, b) => a.company.localeCompare(b.company)
           : (a, b) => b.id - a.id,
     );
+  const filtered = page === "Recommended Jobs" ? collapse(found) : found;
   const add = () => setDialog("Add job");
   function Nav() {
     return (
@@ -745,7 +801,14 @@ function App() {
               save={save}
             />
           ) : page === "Overview" ? (
-            <Overview {...discovery} allJobs={jobs} save={save} />
+            <Overview
+              {...discovery}
+              state={{ ...state, jobs: collapse(visible) }}
+              allJobs={jobs}
+              save={save}
+            />
+          ) : page === "Source Analytics" ? (
+            <SourceAnalytics state={state} run={run} />
           ) : page === "Master Resume" ? (
             <Profile {...context} job={job} />
           ) : page === "Answer Library" ? (

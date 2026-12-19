@@ -1,5 +1,6 @@
 // Dashboard components turn the current workspace into job lists, charts and application
 // stages. Job actions lead back to the shared selection in App.
+import { Signals, Pay } from "./Openings";
 import { JobBatch, JobCheck } from "./JobBatch";
 import { Availability } from "./ExpirationControls";
 import { FederalApplication } from "./FederalApplication";
@@ -147,7 +148,8 @@ export function JobList({
                 )}
               </span>
               <span className="pay">
-                {tracker ? j.status : j.salary || "Not listed"}
+                {tracker ? j.status : <Pay job={j} empty="Not listed" />}
+                <Signals job={j} />
               </span>
               <span>
                 {j.report?.score != null ? (

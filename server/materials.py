@@ -1,6 +1,7 @@
 # Combines verified facts, a selected job and document options. Studio and package generation
 # share compose(), while workflow handles persistence.
 import re
+import time
 from functools import lru_cache
 from typing import Literal
 
@@ -19,9 +20,9 @@ from .writer import write
 class Options(Input):
     kind: Literal["Resume", "Federal resume", "Cover letter"] = "Resume"
     mode: Literal["Conservative", "Balanced", "Aggressive"] = "Balanced"
-    tone: Literal["Professional", "Concise", "Technical", "Formal federal", "Conversational"] = (
-        "Professional"
-    )
+    tone: Literal[
+        "Professional", "Concise", "Technical", "Formal federal", "Conversational", "Confident"
+    ] = "Professional"
     template: Literal["Classic", "Modern", "Master"] = "Master"
     pages: int = Field(2, ge=1, le=5)
 
@@ -30,6 +31,13 @@ class Options(Input):
         if self.kind == "Cover letter" and self.template == "Master":
             self.template = "Modern"
         return self
+
+
+# Manual packages and the unattended queue share the same saved preference.
+# A studio selection can override the tone without overwriting this setting.
+def default_tone(settings, fed):
+    tone = settings.get("letterTone", "Automatic")
+    return ("Formal federal" if fed else "Professional") if tone == "Automatic" else tone
 
 
 def lines(text):
@@ -45,6 +53,7 @@ def ordered(p, j, s, question=""):
             for k in [
                 "experience",
                 "projects",
+                "achievements",
                 "summary",
                 "certifications",
                 "education",
@@ -151,6 +160,7 @@ def work(text, score, mode):
 # Choose the local writing path from document kind and tailoring mode. Return editable text,
 # evidence and warnings to the caller before any revision is saved.
 def compose(p, j, s, opt, *, retry_ollama=False):
+    start = time.monotonic()
     diagnostics = {}
     writing = bool(s.get("model")) and (opt.kind == "Cover letter" or opt.mode != "Conservative")
     facts, score, method = ordered(p, j, dict(s, model="") if writing else s)
@@ -173,6 +183,8 @@ def compose(p, j, s, opt, *, retry_ollama=False):
     skills = sorted(listed(p["skills"]), key=score, reverse=True)
     requested_keys = {x.casefold() for x in requested}
     skill_keys = {x.casefold() for x in skills}
+    # Preserve the selected letter layout. Automatic chooses the federal
+    # style for agency jobs. A per-letter style override remains explicit.
     fed = opt.kind == "Federal resume" or (
         opt.kind == "Cover letter" and opt.tone == "Formal federal"
     )
@@ -204,12 +216,18 @@ def compose(p, j, s, opt, *, retry_ollama=False):
         history = set(
             lines(
                 "\n".join(
-                    [p["experience"], p["projects"], p["summary"], p["federal"] if fed else ""]
+                    [
+                        p["experience"],
+                        p["projects"],
+                        p.get("achievements", ""),
+                        p["summary"],
+                        p["federal"] if fed else "",
+                    ]
                 )
             )
         )
         paragraphs, facts = letter(
-            p, j, opt.tone, heading, focus, [f for f in facts if f in history]
+            p, j, opt.tone, heading, focus, [f for f in facts if f in history], federal=fed
         )
         if writing:
             # A template's grammar and keyword rules are not a complete
@@ -269,6 +287,8 @@ def compose(p, j, s, opt, *, retry_ollama=False):
         )
     return dict(
         text="\n\n".join(filter(None, [contact, *paragraphs])),
+        elapsedSeconds=round(time.monotonic() - start, 1),
+        writingModel=s.get("model", "") if writing else "",
         method=method,
         unsupported=unsupported,
         evidence=facts if result else facts[:6],

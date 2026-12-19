@@ -56,7 +56,8 @@ def test_federal():
 
 
 @pytest.mark.parametrize(
-    "tone", ["Professional", "Concise", "Technical", "Formal federal", "Conversational"]
+    "tone",
+    ["Professional", "Concise", "Technical", "Formal federal", "Conversational", "Confident"],
 )
 def test_letter_prose(tone):
     candidate = dict(

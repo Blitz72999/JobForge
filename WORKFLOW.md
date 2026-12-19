@@ -19,6 +19,12 @@ On Windows, the screen sends a request to Python on your computer. Python reads 
 3. [web/src/suggestFields.ts](web/src/suggestFields.ts) `suggestFields` fills gaps for display. [web/src/Overview.tsx](web/src/Overview.tsx) `Overview` turns the snapshot into lists, charts and application stages.
 4. [web/src/Editors.tsx](web/src/Editors.tsx) `ActivityLogs` separately requests GET /api/activity. [server/main.py](server/main.py) `activity` returns just the requested page.
 
+### Refresh a large desktop library
+
+1. [migrations/versions/catalog.py](migrations/versions/catalog.py) upgrades the previous schema, backfills the job index and tracks inserts, updates and deletions within the same SQLite transaction. Deleting a job retains only its ID and change position in that index.
+2. [server/catalog.py](server/catalog.py) `plan` checks the profile, relevant preferences, calendar day and client cursor. GET /api/catalog calls `page` for at most 250 changes at a time. Each page uses a common upper bound.
+3. [web/src/main.tsx](web/src/main.tsx) `refresh` commits the new cursor after all pages arrive. It discards stale responses and reuses unchanged jobs. [web/src/clearance.ts](web/src/clearance.ts) caches the visibility check by job object. Full snapshot callers still use GET /api/state.
+
 ## Upload a resume and verify skills
 
 1. [web/src/Editors.tsx](web/src/Editors.tsx) `Profile` sends the file to POST /api/import. [server/main.py](server/main.py) `upload` stores the original separately from the editable draft.
@@ -50,6 +56,12 @@ On Windows, the screen sends a request to Python on your computer. Python reads 
 3. [server/workflow.py](server/workflow.py) `_discover` records source summaries and calls [server/desktop.py](server/desktop.py) `notify_jobs` with private and federal counts when appropriate.
 4. [web/src/JobManagement.tsx](web/src/JobManagement.tsx) `perform` requests a preview or a confirmed action. POST /api/job-management/review leads to [server/job_management.py](server/job_management.py) `review` for stored jobs.
 
+## Compare openings, compensation and source results
+
+1. [server/workflow.py](server/workflow.py) `import_rows` uses the lightweight index to narrow the import batch before reading job bodies. [server/jobs.py](server/jobs.py) `same` checks provider references, normalized URLs and corroborating text. [server/openings.py](server/openings.py) `remember` saves alternate links and possible repost dates. The Adzuna confidence checks still control automatic excerpt replacement.
+2. [server/catalog.py](server/catalog.py) `listing` attaches an opening comparison key and the estimate from [server/openings.py](server/openings.py) `annual_pay`. [web/src/Openings.tsx](web/src/Openings.tsx) `linkOpenings` connects stored copies and `collapse` selects a visible representative after filters. The tracker retains individual records.
+3. [server/expanded.py](server/expanded.py) `consume` tags each result with its first search term. [server/workflow.py](server/workflow.py) `_discover` stores yield counts for each source. GET /api/source-analytics in [server/main.py](server/main.py) returns those counts and local reservations. [web/src/SourceAnalytics.tsx](web/src/SourceAnalytics.tsx) `summary` combines them with retained job outcomes. Saving prices uses POST /api/settings.
+
 ## Retrieve and review employer descriptions
 
 1. [server/main.py](server/main.py) `lifespan` starts [server/description_queue.py](server/description_queue.py) `start` alongside scheduled searches. Its `startup_compare` runs the enabled local comparison against saved inventory before background requests. Its `batch` prioritizes available employer routes and groups dated copies with matching employer references. It selects eligible Adzuna excerpts from SQLite and skips paused, protected, expired and cooling-down items. If several sources are cooling down, the earliest available route can resume first. The dashboard counts each eligible job once per host, so the host totals can overlap.
@@ -61,7 +73,7 @@ On Windows, the screen sends a request to Python on your computer. Python reads 
 
 ## Understand a match percentage
 
-1. [server/jobs.py](server/jobs.py) `match` compares job skills with [server/skills.py](server/skills.py) `matching_skills` from the saved skills field. Other requirements use broader resume evidence.
+1. [server/jobs.py](server/jobs.py) `match` compares job skills with [server/skills.py](server/skills.py) `matching_skills` from the saved skills field. [server/fit.py](server/fit.py) `inventory` extracts supporting lines and sets of employment months. `duration` compares unambiguous private requirements with those months. The bounded score cache also includes the current month, relevant settings and salary estimate.
 2. [server/qualifications.py](server/qualifications.py) `required_rows` groups requirements. `scored_requirement` decides what counts, while `verification_flags` collects items for applicant review.
 3. [server/jobs.py](server/jobs.py) `match` weights categories with available scores, including pay and location when known. A confirmation flag can change the recommendation without subtracting percentage points.
 4. [web/src/Editors.tsx](web/src/Editors.tsx) `JobDetails` displays the report. For federal jobs [server/main.py](server/main.py) `federal_review` calls [server/federal.py](server/federal.py) `matrix` to show evidence by requirement.
@@ -75,6 +87,11 @@ On Windows, the screen sends a request to Python on your computer. Python reads 
 4. Both paths use [server/materials.py](server/materials.py) `compose`. Its `ordered` helper uses [server/ai.py](server/ai.py) `rank` and [server/semantic.py](server/semantic.py) `encode` to prioritize relevant resume passages. Model2Vec compares text.
 5. When enabled, [server/writer.py](server/writer.py) `write` requests local model prose and checks it. [server/tailoring.py](server/tailoring.py) `suggest` proposes bullet edits. [server/letter.py](server/letter.py) `letter` and [web/src/letter.ts](web/src/letter.ts) share [server/letter.json](server/letter.json). Topic rows contain a posting pattern, evidence pattern, reason for interest, and proposed action. Shared source names, audience patterns and measures inform the opening and the choice of achievements. Both templates rank evidence against shared duty patterns and select at most two distinct examples. The third paragraph closes the letter. On a missed template match or explicit letter retry, `select_work` asks Ollama for IDs among verified work and project excerpts. Only selected examples reach the writing prompt. The validator checks citations, the opening and the three-paragraph structure. `ready_models` in [server/ai.py](server/ai.py) can restart an offline Windows service through `start_service` before model verification. A failed explicit retry exits before saving. Both template writers look for a unique employer heading and retain the selected original excerpts for review. `WritingStatus` displays the recorded method and safe failure reason. The header and Settings use the version from [web/package.json](web/package.json).
 6. [server/workflow.py](server/workflow.py) `save_draft` records the result against the job. Review it in [web/src/Editors.tsx](web/src/Editors.tsx) `PackageReview` before using it.
+
+### Review local writing
+
+1. [server/materials.py](server/materials.py) `default_tone` supplies the package preference. [server/writer.py](server/writer.py) `evidence` includes verified achievements. `refine` uses a second local request after validation and preserves the first draft on failed checks. [server/workflow.py](server/workflow.py) `save_draft` stores the method, elapsed time and review result with the revision.
+2. [web/src/DraftReview.tsx](web/src/DraftReview.tsx) compares the editor text with supported skills. POST /api/jobs/{id}/paragraph calls [server/main.py](server/main.py) `suggest_paragraph` to return one checked alternative. Accepting it changes only the editor until the user saves.
 
 ## Edit, export and track an application
 

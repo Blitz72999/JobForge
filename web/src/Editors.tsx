@@ -1,5 +1,7 @@
 // Forms for profile, job, document and settings changes. Most mutations pass a request to App's
 // run helper, which refreshes the shared state after success.
+import { DraftReview } from "./DraftReview";
+import { Sources, Pay } from "./Openings";
 import { version } from "../package.json";
 import { SkillReview, reviewSource } from "./SkillReview";
 import { skillSuggestions } from "./skillSuggestions";
@@ -313,6 +315,27 @@ export function Profile({ state, run, job, open }: Context & { job?: Job }) {
             }}
             fields="name:Full name *|email:Email|phone:Phone|location:Address or location|links:Professional links:full|summary:Professional summary:area|experience:Employment history and accomplishments:area|skills:Technical skills (comma separated):area|education:Education:area|projects:Projects:area|certifications:Certifications:area|salary:Salary expectations|availability:Availability|authorization:Work authorization|clearance:Clearance|eligibility:Federal eligibility and preferences:area|federal:Federal employment details (employer, dates, hours per week, series, grade and supervisor):area"
           />
+          {!hosted && (
+            <details className="inset">
+              <summary>Achievement library</summary>
+              <p>
+                Keep one verified action and result per line. Include the
+                employer and actual impact. JobForge can use relevant examples
+                in summaries and letters after you save a verified version.
+              </p>
+              <label>
+                Additional accomplishments
+                <textarea
+                  rows={5}
+                  value={v.achievements || ""}
+                  onChange={(e) => {
+                    set({ ...v, achievements: e.target.value });
+                    O(false);
+                  }}
+                />
+              </label>
+            </details>
+          )}
           {!hosted && (
             <details
               open={showRecords}
@@ -810,7 +833,13 @@ function jobFieldsForEdit(j: Job) {
 }
 
 // Bring the listing, match explanation and actions together for the job selected in App.
-export function JobDetails({ job: j, state, go, run }: Context & { job: Job }) {
+export function JobDetails({
+  job: j,
+  state,
+  go,
+  run,
+  open,
+}: Context & { job: Job }) {
   const [v, set] = useState<Data>({
     status: j.status,
     notes: j.notes,
@@ -849,11 +878,13 @@ export function JobDetails({ job: j, state, go, run }: Context & { job: Job }) {
               ? "Federal · " + [j.series, j.grade].filter(Boolean).join(" · ")
               : "Private sector"}
           </small>
-          <p>
-            {[j.company, j.location, j.mode, j.salary]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
+          <p>{[j.company, j.location, j.mode].filter(Boolean).join(" · ")}</p>
+          {j.salary && (
+            <p>
+              <Pay job={j} detail />
+            </p>
+          )}
+          <Sources job={j} open={open} />
         </div>
         <button
           className="icon"
@@ -963,6 +994,44 @@ export function JobDetails({ job: j, state, go, run }: Context & { job: Job }) {
             </button>
           </div>
           <p>{r.explanation}</p>
+          {r.confidence && (
+            <p>
+              <b>{r.confidence} posting detail</b> · Confidence reflects the
+              available requirements. Actual hiring decisions depend on the
+              employer.
+            </p>
+          )}
+          {!!r.evidenceLinks?.length && (
+            <details className="inset">
+              <summary>
+                Skills supported by your experience · {r.evidenceLinks.length}
+              </summary>
+              <p>
+                These inferences count toward this estimate. Check the excerpts
+                before adding a skill to your master resume.
+              </p>
+              {r.evidenceLinks.map((a: Data) => (
+                <p key={a.skill}>
+                  <strong className="mint">{a.skill}</strong> · {a.section}
+                  <br />
+                  {a.text}
+                </p>
+              ))}
+              <button
+                className="link"
+                onClick={() => go("Master Resume", j.id)}
+              >
+                Review master resume
+              </button>
+            </details>
+          )}
+          {r.durations?.map((d: Data, i: number) => (
+            <p key={i}>
+              {d.skill} · Roles mentioning this skill span {d.months} distinct
+              months against {d.required} requested. Overlapping months count
+              once. Check actual time using the skill.
+            </p>
+          ))}
           <div className="tags">
             {Object.entries(r.scores).map(([k, v]) => (
               <span key={k}>
@@ -1272,6 +1341,20 @@ function WritingStatus({ draft: d }: { draft: Data }) {
         {badge}
       </span>
       <span>{d.method}</span>
+      {d.elapsedSeconds != null && (
+        <small>
+          Generated in {d.elapsedSeconds}s
+          {d.writingModel && !d.generated
+            ? " · Attempted " + d.writingModel
+            : ""}
+        </small>
+      )}
+      {d.reviewStatus && (
+        <small>
+          {d.reviewStatus}
+          {d.edited ? " · Applies to original generation only" : ""}
+        </small>
+      )}
       {d.broaderReview && d.generated && (
         <small>
           Ollama reviewed broader experience. Check how the examples relate to
@@ -1401,7 +1484,15 @@ export function Studio({
   );
   const d = j?.drafts[kind];
   const [v, set] = useState<Data>({
-    tone: j?.federal ? "Formal federal" : "Professional",
+    tone:
+      !hosted &&
+      letter &&
+      state.settings.letterTone &&
+      state.settings.letterTone !== "Automatic"
+        ? state.settings.letterTone
+        : j?.federal
+          ? "Formal federal"
+          : "Professional",
     mode: "Balanced",
     template: letter ? "Modern" : "Master",
     pages: 2,
@@ -1548,6 +1639,7 @@ export function Studio({
                 "Technical",
                 "Formal federal",
                 "Conversational",
+                ...(!hosted ? ["Confident"] : []),
               ]}
               value={v.tone}
               set={(tone) => set({ ...v, tone })}
@@ -1623,6 +1715,24 @@ export function Studio({
         {d ? (
           <>
             <WritingStatus draft={d} />
+            {!hosted && (
+              <DraftReview
+                key={d.updated}
+                text={text}
+                update={W}
+                options={v}
+                run={run}
+                job={j}
+                letter={letter}
+                canRewrite={
+                  !!(
+                    letter &&
+                    state.settings.model &&
+                    d.profileId === state.profiles[0]?.id
+                  )
+                }
+              />
+            )}
             {!hosted &&
               !d.generated &&
               (letter || v.mode !== "Conservative") &&
@@ -3349,6 +3459,39 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
           daily limit in Recommended Jobs. Partial Adzuna descriptions are
           excluded. Advanced assisted also enables reviewed Firefox autofill.
           You always submit manually.
+        </p>
+        <h2>Document writing</h2>
+        <Select
+          label="Default cover letter style"
+          value={v.letterTone || "Automatic"}
+          set={(letterTone) => set({ ...v, letterTone })}
+          values={[
+            "Automatic",
+            "Professional",
+            "Conversational",
+            "Confident",
+            "Technical",
+            "Concise",
+            "Formal federal",
+          ]}
+        />
+        <p>
+          Automatic uses professional wording for private positions and formal
+          wording for federal positions. Change individual letters in Cover
+          Letter Studio. Existing drafts keep their style.
+        </p>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={v.advancedReview ?? true}
+            onChange={(e) => set({ ...v, advancedReview: e.target.checked })}
+          />
+          Second Ollama editing pass
+        </label>
+        <p>
+          Refine new cover letters and resume summaries against the posting and
+          verified examples. Uses another local model call when Ollama is
+          enabled. Review all claims before sharing.
         </p>
         <h2>Match weights</h2>
         <Fields

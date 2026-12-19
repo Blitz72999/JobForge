@@ -4,6 +4,30 @@ A personal, single-user IT job search and application workspace. Start with veri
 
 [Follow the application workflows](WORKFLOW.md) or open **WORKFLOW.html** from the project folder to search the file index, direct calls and desktop API routes. Run `python scripts/workflow_map.py` to refresh the offline guide from the staged file list and current source.
 
+## Windows desktop update 1.33.0
+
+**Before upgrading**, stop JobForge and copy the whole data folder somewhere private. Pull main in GitHub Desktop, run START_JOBFORGE.bat and let the first launch build the local index. Existing job IDs, files, notes, approvals and applications stay in place. For rollback, use the older release with the pre-upgrade data copy.
+
+### Faster refreshes
+
+A larger library loads in pages of 250. The first load still retrieves all jobs for local search. Later refreshes request changes only. A new profile, scoring preferences, expiration rules or a new day can cause a full refresh. JobForge stores a bounded match cache in memory. The new database index is local. No search credits are used to rebuild it.
+
+### Reviewing duplicate listings and pay
+
+- In **Private Jobs** and **Federal Jobs**, **Group duplicate listings** is on by default. Turn it off to view individually stored records. JobForge prefers full descriptions and employer boards among matching results. Open job details and expand the listing count to see other source links. Alternate links recorded during imports stay under their saved job. Older discarded copies can reappear when a feed returns them again.
+- **Possible repost** flags a posting date that moved forward at least seven days or a similar saved opening with an earlier date. New IDs from one provider stay separate. Dates and reused descriptions can be misleading. Check the requisition and your application history.
+- Annual filters, pay sorting and salary matching use annualized estimates for recognizable US dollar ranges. The displayed source amount stays intact. Full-time assumptions use 2,080 hours, 260 days, 52 weeks, 26 two-week periods or 12 months per year. Check part-time hours, unpaid leave and contract duration yourself.
+- In **Source Analytics**, compare openings, description coverage, threshold matches and application outcomes. The earliest retained source gets credit for a group. A full label requires nonempty text without a known partial flag and cannot guarantee that every requirement was supplied. Interview rates use recorded interviews divided by applied jobs.
+- Optional monthly prices and currencies provide cost estimates over the last 31 days. Clearing a price disables that estimate. Prices never change a subscription. Local reservations can include tests and failures. Search yield tracks eligible IT postings checked after provider batch deduplication. New keyword and repeat counts start with this update. The first importing search gets credit. Older attribution cannot be reconstructed.
+
+### Match evidence and local writing
+
+- Job details show inferred skills and their supporting excerpts. They affect the estimate without editing your master resume. Explicit product coverage stays directional. Roles with complete month dates can support a private single-skill duration check. It counts overlapping months once, excludes ambiguous requirements and never establishes grade eligibility. Role length can overstate time actually using a skill.
+- Add separate examples in **Master Resume → Achievement library** and save a verified version. Include real actions and outcomes only. New summaries and letters can use those examples without appending a new section to your master layout.
+- In **Settings → Workflow → Document writing**, choose a default letter style. Automatic uses Professional for private jobs and Formal federal for federal jobs. A studio override takes precedence. Formal federal includes the announcement reference. Existing drafts retain their style.
+- **Second Ollama editing pass** starts enabled. With a configured local model, this adds one model request to refine a checked summary or three-paragraph letter. If the edit fails checks, JobForge keeps the first valid version. Conservative resumes keep their original wording. Model checks cannot establish every claim. Review the evidence, employer and scope before approving.
+- In the studio, expand **Writing review** to check word count, repeated openings and literal skill coverage. For a current letter with a local model, choose a paragraph and **Suggest with Ollama**. Inspect the evidence, choose **Use in editor**, then **Save draft**. The other paragraphs and signature stay in place. The suggestion by itself does not alter the saved letter.
+
 ## Browser workspace
 
 The private site stores files, profile versions, jobs and drafts in IndexedDB on this device. Use a trusted browser profile. Site storage can be erased by the browser. There is no sync with Windows or other devices. In **Settings** you can export a JSON record of the workspace without original files, download the Windows package or erase browser data. Keep copies of your originals and exports. Browser data and exports contain personal information.
