@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-import zipcodes
 from pydantic import Field, PrivateAttr, model_validator
 
 from . import adzuna_fields, fit, openings
@@ -466,38 +465,101 @@ def ingest(db, job, existing=None):
     return row, True
 
 
-@functools.lru_cache(512)
+@functools.lru_cache(1)
+def atlas():
+    # One local index for thousands of comparisons. Use the same first
+    # ZIP per city as the browser and reject ambiguous city-only lookups.
+    points, regions = {}, {}
+    path = Path(__file__).parents[1] / "web" / "dist" / "locations.json"
+    for zipcode, city, state, lat, lng in json.loads(path.read_text(encoding="utf8")):
+        point = math.radians(lat), math.radians(lng)
+        name = key(city)
+        points[zipcode] = point
+        points.setdefault(name + state.lower(), point)
+        if regions.setdefault(name, state) != state:
+            points[name] = None
+        else:
+            points.setdefault(name, point)
+    return points
+
+
+REGIONS = {name.casefold(): code for code, name in STATE_NAMES.items()}
+
+
+def locality(place):
+    value = re.sub(r"\b(?:hybrid|on[- ]?site|remote)\b|[()]", "", place, flags=re.I)
+    value = re.sub(
+        r",?\s*\b(?:United States(?: of America)?|USA|US)$", "", value.strip(), flags=re.I
+    )
+    value = value.strip(" ,-")
+    parts = [x.strip() for x in value.split(",")]
+    if len(parts) > 1:
+        parts[-1] = REGIONS.get(parts[-1].casefold(), parts[-1])
+    return ", ".join(parts)
+
+
+@functools.lru_cache(4096)
 def coords(place):
-    parts = place.split(",")
-    kw = {"city": parts[0].strip().title()}
-    if len(parts) > 1 and len(parts[1].strip()) == 2:
-        kw["state"] = parts[1].strip().upper()
-    choices = zipcodes.filter_by(**kw)
-    if choices and len({x["state"] for x in choices}) == 1:
-        return tuple(math.radians(float(choices[0][n])) for n in ["lat", "long"])
+    zipcode = re.search(r"\b\d{5}\b", place)
+    name = key(locality(place))
+    if name in ("nyc", "newyorkcity", "newyorkcityny"):
+        name = "newyorkny"
+    return atlas().get(zipcode[0] if zipcode else name)
 
 
-# Evaluate the saved commute preference when location evidence is available. Unknown distances
-# should not silently become a zero-mile commute.
+REMOTE_EXCLUSION = re.compile(
+    r"\b(?:non[- ]remote|not (?:a )?remote|no remote (?:work|option|positions?)|remote (?:work )?(?:is )?(?:not allowed|not available|not permitted|not authorized)|remote job\s*:?\s*no)\b",
+    re.I,
+)
+
+
 def nearby(j, s):
+    # Only positive location evidence qualifies for recommendations. Missing
+    # or ambiguous cities stay searchable without getting free location points.
     loc = j["location"]
     if j["mode"].lower() == "remote":
-        loc = re.sub(r"\b(remote|fully)\b", "", loc, flags=re.IGNORECASE).strip(" -(),")
-        return s["remote"] and (
-            not loc
-            or bool(
-                re.search(r"\b(us|u\.s|usa|united states|remote|worldwide)\b", loc, re.IGNORECASE)
-            )
-            or bool(coords(loc))
+        return bool(s["remote"]) and not REMOTE_EXCLUSION.search(
+            j.get("title", "") + " " + loc + " " + j.get("description", "")[:1200]
         )
     if not loc:
         return None
-    if any(key(x) in key(loc) for x in items(s["extras"])) or key(loc) == key(s["base"]):
-        return True
-    a, b = coords(s["base"]), coords(loc)
-    if not a or not b:
-        return None
-    return 3959 * math.hypot(a[0] - b[0], (a[1] - b[1]) * math.cos(a[0])) <= s["radius"]
+    base = locality(s["base"])
+    origin = coords(base) if base else None
+    extras = {key(x) for x in items(s["extras"]) if len(key(x)) > 2}
+    measured = False
+    for part in re.split(r"[;|•\n]", loc):
+        city = locality(part)
+        if not city:
+            continue
+        if (
+            (base and key(city) == key(base))
+            or key(city) in extras
+            or key(city.split(",")[0]) in extras
+        ):
+            return True
+        if (
+            not base
+            and s.get("homeState")
+            and city.split(", ")[-1].upper()
+            in (s["homeState"], STATE_NAMES[s["homeState"]].upper())
+        ):
+            return True
+        dest = coords(city)
+        if origin and dest:
+            measured = True
+            a, b = origin, dest
+            miles = 7918 * math.asin(
+                min(
+                    1,
+                    math.hypot(
+                        math.sin((a[0] - b[0]) / 2),
+                        math.sqrt(math.cos(a[0]) * math.cos(b[0])) * math.sin((a[1] - b[1]) / 2),
+                    ),
+                )
+            )
+            if miles <= s["radius"]:
+                return True
+    return False if measured else None
 
 
 def salary(j):
@@ -609,11 +671,11 @@ def evidence(p):
 # penalty.
 # Key the bounded process cache on the actual score inputs. Changing
 # notes, bookmarks or drafts never invalidates thousands of other scores.
-JOB_KEYS = "skills required preferred specialized experience education citizenship clearance eligibility location mode sector series grade source".split()
+JOB_KEYS = "title skills required preferred specialized experience education citizenship clearance eligibility location mode sector series grade source".split()
 PROFILE_KEYS = (
     "summary skills education certifications experience projects federal achievements".split()
 )
-POLICY_KEYS = "minimum remote extras radius base threshold".split()
+POLICY_KEYS = "minimum remote extras radius base threshold homeState".split()
 
 
 @functools.lru_cache(4)
@@ -636,12 +698,19 @@ def match(j, p, s):
         fit.clock(),
         bool(j.get("fullDescription")),
         len(j.get("description", "")) >= 500,
+        # Do not retain thousands of full descriptions just to distinguish
+        # a negated remote-work statement from a genuine remote opening.
+        bool(
+            j.get("mode", "").lower() == "remote"
+            and REMOTE_EXCLUSION.search(j.get("description", "")[:1200])
+        ),
     )
 
 
 def clear_scores():
     _cached.cache_clear()
     fit.inventory.cache_clear()
+    fit.competencies.cache_clear()
     shared_roles.cache_clear()
     proof_index.cache_clear()
 
@@ -656,7 +725,7 @@ def proof_index(profile, roles):
 
 
 @functools.lru_cache(6000)
-def _cached(job, profile, roles, policy, weights, maxpay, today, full, detailed):
+def _cached(job, profile, roles, policy, weights, maxpay, today, full, detailed, remote_excluded):
     j = dict(zip(JOB_KEYS, job))
     p = dict(zip(PROFILE_KEYS, profile))
     s = dict(zip(POLICY_KEYS, policy))
@@ -665,12 +734,16 @@ def _cached(job, profile, roles, policy, weights, maxpay, today, full, detailed)
     verified, quotes, periods = fit.inventory(
         p["skills"], p["experience"], p["projects"], p["federal"], p["achievements"], roles, today
     )
-    needed = listed(j["skills"])
+    specialties = fit.specialties(j["title"], j["required"] + "\n" + j["specialized"])
+    gaps = [x for x in specialties if x.casefold() not in verified]
+    needed = list(dict.fromkeys(listed(j["skills"]) + specialties))
+    supported = {}
+    equivalent = set()
     durations = []
     # Preferred-only technologies belong in Preferred, not in a second
     # mandatory-skills bucket. Explicit requirements still take precedence.
     preferred = set(detect(j["preferred"])) - set(detect(j["required"] + " " + j["specialized"]))
-    core = [name for name in needed if name not in preferred]
+    core = [name for name in needed if name not in preferred or name in specialties]
     scores = {}
     missing = []
     seen_missing = set()
@@ -711,6 +784,25 @@ def _cached(job, profile, roles, policy, weights, maxpay, today, full, detailed)
                 if tech:
                     support = sum(name.casefold() in verified for name in tech) / len(tech)
                     v = max(v, support * (1 if len(words) <= 4 else 0.7))
+            # Score paraphrases against the verified evidence inventory.
+            # A general action cannot fill a gap in a named technology.
+            parts = fit.competencies(x)
+            if parts:
+                proven = [name for name in parts if name.casefold() in verified]
+                for name in proven:
+                    supported[name] = True
+                ratio = len(proven) / len(parts)
+                tools = detect(x)
+                if tools:
+                    ratio = min(ratio, sum(t.casefold() in verified for t in tools) / len(tools))
+                if label == "Skills" and ratio == 1:
+                    equivalent.add(x)
+                v = max(v, 0.85 * ratio)
+                # A technology name by itself cannot establish all the
+                # duties in a compound requirement.
+                if len(parts) > 1 and len(proven) < len(parts) and comparison not in proof:
+                    v = min(v, max(0.35, ratio))
+            if label != "Skills":
                 if (
                     label in ("Required", "Experience")
                     and not j["series"]
@@ -729,7 +821,7 @@ def _cached(job, profile, roles, policy, weights, maxpay, today, full, detailed)
         scores[label] = round(100 * sum(values) / len(values))
     if maxpay is not None:
         scores["Salary"] = 100 if maxpay >= s["minimum"] else 0
-    near = nearby(j, s)
+    near = False if remote_excluded else nearby(j, s)
     if near is not None:
         scores["Location"] = 100 if near else 0
     if (
@@ -763,17 +855,24 @@ def _cached(job, profile, roles, policy, weights, maxpay, today, full, detailed)
             "threshold"
         ] - 20 and score < s["threshold"]:
             rec = "Skip"
+    # Generic matches (pay, proximity, shared tools) must not turn a
+    # missing core specialty into a recommendation at a low threshold.
+    if gaps:
+        score = min(score, 25) if score is not None else None
+        rec = "Skip"
     return dict(
+        nearby=near is True,
+        criticalGaps=gaps,
         score=score,
         scores=scores,
         missing=missing,
         flags=flags,
         recommendation=rec,
-        transferable=[x for x in needed if x.casefold() in verified],
-        skillGaps=[x for x in needed if x.casefold() not in verified],
+        transferable=[x for x in needed if x.casefold() in verified or x in equivalent],
+        skillGaps=[x for x in needed if x.casefold() not in verified and x not in equivalent],
         evidenceLinks=[
             dict(skill=name, **quotes[name.casefold()])
-            for name in needed
+            for name in dict.fromkeys([*needed, *supported])
             if name.casefold() in quotes
         ],
         durations=durations,

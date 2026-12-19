@@ -28,6 +28,7 @@ ROLES = {
     "web/public/locations.json": "Location coordinates used for distance and state lookups.",
     "web/public/semantic/vocab.json": "Token index shared by the local text encoders.",
     "web/public/semantic/weights.bin": "Model2Vec vector data indexed by vocabulary token.",
+    "server/competencies.json": "Shared competency patterns and technical specialties for evidence scoring.",
     "server/boards.json": "Employer board identifiers and display names for discovery.",
     "server/letter.json": "Shared phrases and word choices for template cover letters.",
     "server/match_rules.json": "Qualification patterns used by the Python and browser parsers.",

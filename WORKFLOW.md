@@ -43,6 +43,12 @@ On Windows, the screen sends a request to Python on your computer. Python reads 
 4. [server/feeds.py](server/feeds.py) `fetch` dispatches employer boards and USAJOBS. `usa_search` uses `usa_pages` for federal results. `normalize` translates provider fields into JobForge records. `federal_text` assembles labeled sections and separates submission instructions from qualifications. `repair_federal` updates returning listings while retaining corrections. [web/src/FederalApplication.tsx](web/src/FederalApplication.tsx) flags submission wording in search and expands instructions in job details. `federal_categories` reads USAJOBS schedule and offering codes and names. [server/workflow.py](server/workflow.py) `repair_federal` refreshes structured fields on matching announcements while preserving edits. [web/src/discovery.ts](web/src/discovery.ts) `experienceEstimate` labels GS, GG, IC and NH estimates separately from GS filtering.
 5. To narrow existing results, [web/src/discovery.ts](web/src/discovery.ts) `searchJobs` compares filters locally. Changing these filters costs no search credits.
 
+## Check where a posting belongs
+
+- [server/aggregators.py](server/aggregators.py) `convert` keeps JSearch attribution and identifies USAJobs by publisher or official application host. [migrations/versions/jsearch_sector.py](migrations/versions/jsearch_sector.py) applies the correction once to saved feed records without overriding edited sectors.
+- [server/feeds.py](server/feeds.py) `complete_text` combines separate sections with the introduction. [server/employer_pages.py](server/employer_pages.py) checks public structured and visible posting content. [server/workflow.py](server/workflow.py) `repair_description` accepts longer text for the same unchanged JSearch or Lever posting.
+- [extension/content.js](extension/content.js) `combinedPosting` supplements the first description with labeled sections. A deliberate selection takes precedence. The user reviews the capture before using it.
+
 ## Follow JSearch and Adzuna credits
 
 1. [web/src/Editors.tsx](web/src/Editors.tsx) `JSearchLimits` and `AdzunaLimits` set local budgets. [web/src/SearchCredits.tsx](web/src/SearchCredits.tsx) displays usage. The provider controls the actual subscription.
@@ -74,6 +80,8 @@ On Windows, the screen sends a request to Python on your computer. Python reads 
 6. [web/src/api.ts](web/src/api.ts) `recommended` excludes incomplete Adzuna listings from Overview and Recommended Jobs. Full descriptions must still meet the threshold.
 
 ## Understand a match percentage
+
+[server/competencies.json](server/competencies.json) supplies the action patterns and specialty list to [server/fit.py](server/fit.py) and [web/src/localMatch.ts](web/src/localMatch.ts). Evidence from separate lines can support distinct parts of a requirement. Unverified core specialties cap the score at 25%. The report includes the missing specialties and local-area decision. [web/src/main.tsx](web/src/main.tsx) `RecommendationArea` saves the same preferences used by [server/jobs.py](server/jobs.py) `nearby` and [web/src/discovery.ts](web/src/discovery.ts) `nearby`. [web/src/api.ts](web/src/api.ts) `recommended` filters the displayed recommendations and [server/preparation.py](server/preparation.py) `score` limits automatic drafting.
 
 1. [server/jobs.py](server/jobs.py) `match` compares job skills with [server/skills.py](server/skills.py) `matching_skills` from the saved skills field. [server/fit.py](server/fit.py) `inventory` extracts supporting lines and sets of employment months. `duration` compares unambiguous private requirements with those months. The bounded score cache also includes the current month, relevant settings and salary estimate.
 2. [server/qualifications.py](server/qualifications.py) `required_rows` groups requirements. `scored_requirement` decides what counts, while `verification_flags` collects items for applicant review.

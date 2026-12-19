@@ -255,3 +255,9 @@ All 17 desktop and update tests passed. Windows shell calls were simulated on Li
 Desktop and browser imports share a heading vocabulary. They handle common decorated or split labels, inline sections, Word tables and text PDFs with distinct column headings. A draft can compare and selectively apply sections from its linked original without altering the saved version. Unassigned lines remain available for review.
 
 15 desktop checks and two browser checks passed with synthetic fixtures. They cover section boundaries, unknown text, table and column order, wrapped lines, school and role records, profile versions, draft exports and selective replacement. No original failing file was available for this report. Image-only scans still require OCR. Rotated pages, floating text boxes, overlapping columns, ambiguous dates and unlabeled content may require manual review. Native Windows operation was not tested.
+
+## Posting coverage, local recommendations and evidence in 1.35.0
+
+57 focused fixture checks passed on Linux. They cover the SQLite sector upgrade, JSearch and employer data, Ashby response boundaries, desktop and standalone browser workflows, Firefox content script behavior in Chromium, match evidence, local filters, and automatic preparation. No live account, native Windows or Firefox testing was performed. The user's own database was not modified.
+
+HTTP 403 responses still prevent collection from restricted sources. Dynamic layouts and unlabeled sections can require a manual selection. Distance uses an approximate local ZIP index. Confirm remote residency rules, mandatory technologies, alternatives and grade equivalence against the employer's full posting. The reviewed profile stays unchanged.

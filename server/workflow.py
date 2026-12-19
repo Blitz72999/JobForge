@@ -171,6 +171,29 @@ def discovered_boards(db):
     return []
 
 
+def repair_description(row, job):
+    # On a repeat feed hit extend the same posting only when the prior
+    # description survives intact. Never replace user edits or application data.
+    old = row.body
+    if old.get("manualEntry") or old["source"] != job.source or "description" in corrected(old):
+        return
+    if not (
+        (job.requisition and job.requisition == old.get("requisition"))
+        or (job.url and job.url == old.get("url"))
+    ):
+        return
+    if len(job.description) <= len(old["description"]) or old["description"] not in job.description:
+        return
+    changes = reparse(old, job.description)
+    if (
+        job.required
+        and "required" not in corrected(old)
+        and old.get("required", "") in job.required
+    ):
+        changes["required"] = job.required
+    row.body = dict(old, **changes)
+
+
 def repair_federal(row, job):
     # A repeat search is the first opportunity to recover codes discarded
     # by older imports. Limit updates to this announcement and preserve
@@ -437,6 +460,8 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
                         duplicate_postings.append(j)
                     if job.source == r.body["source"] == "Adzuna":
                         adzuna_fields.backfill(r, job)
+                    if job.source.split(" · ")[0] in {"Lever", "JSearch"}:
+                        repair_description(r, job)
                     if job.source == r.body["source"] == "USAJOBS":
                         repair_federal(r, job)
                     continue

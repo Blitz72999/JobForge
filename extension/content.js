@@ -82,6 +82,100 @@
       .replace(/\s+/g, " ")
       .trim()
       .toLowerCase();
+  // Parse provider markup in an inert template. Never copy application
+  // fields, scripts or navigation into the job description.
+  function postingText(value) {
+    if (typeof value !== "string") return "";
+    const template = document.createElement("template");
+    template.innerHTML = value.replace(
+      /<\/(?:li|p|div|h[1-6])>|<br\s*\/?>/gi,
+      "$&\n",
+    );
+    template.content
+      .querySelectorAll(
+        "script,style,noscript,form,input,textarea,select,button,nav,aside,footer,[hidden],[aria-hidden=true]",
+      )
+      .forEach((x) => x.remove());
+    return template.content.textContent
+      .split("\n")
+      .map((x) => x.trim())
+      .filter(Boolean)
+      .join("\n");
+  }
+  // A structured description may contain only the introduction. Collect
+  // adjacent, visibly labeled sections on the same posting, stopping at
+  // the next heading, form or unrelated panel.
+  function postingSections() {
+    const sections = [];
+    const headings = "h2,h3,h4,h5,h6,[role=heading],strong,b";
+    const labels =
+      /^(?:(?:job|key|essential|primary|main|minimum|required|basic|desired|preferred|technical|additional|core|education|position) )?(?:description|responsibilities|duties|duties and responsibilities|skills|skills and abilities|qualifications|requirements|education|experience|benefits|how to apply|required documents|how you will be evaluated|what you.ll do|what you.ll need)$/i;
+    const root =
+      document.querySelector("main,article,[role=main]") || document.body;
+    for (const h of root.querySelectorAll(headings)) {
+      if (
+        !h.getClientRects().length ||
+        h.closest("nav,aside,form,footer,[hidden],[aria-hidden=true]")
+      )
+        continue;
+      const label = h.innerText.trim().replace(/[ :：]+$/, "");
+      if (!labels.test(label)) continue;
+      let start = h;
+      // A styled label is often the only child in a paragraph or wrapper.
+      while (
+        start.parentElement !== root &&
+        start.parentElement &&
+        !start.nextElementSibling &&
+        tidy(start.parentElement.innerText) === tidy(label)
+      )
+        start = start.parentElement;
+      const parts = [];
+      for (let n = start.nextElementSibling; n; n = n.nextElementSibling) {
+        if (
+          n.matches(
+            "form,aside,footer,nav,button,input,textarea,select,h1," + headings,
+          ) ||
+          n.querySelector("form,h1,h2,h3,h4,h5,h6,[role=heading]")
+        )
+          break;
+        if (
+          n.querySelector("strong,b") &&
+          labels.test(tidy(n.querySelector("strong,b").innerText))
+        )
+          break;
+        if (n.getClientRects().length) parts.push(postingText(n.innerHTML));
+        if (parts.length >= 80) break;
+      }
+      if (parts.length) sections.push([label, parts]);
+    }
+    return sections;
+  }
+
+  function combinedPosting(job, details) {
+    let body = details;
+    let known = tidy(body);
+    const groups = [
+      ["Responsibilities", job.responsibilities],
+      ["Qualifications", job.qualifications],
+      ["Skills", job.skills],
+      ["Experience", job.experienceRequirements],
+      ["Education", job.educationRequirements],
+      ["Benefits", job.jobBenefits],
+    ].map(([label, value]) => [label, [value].flat().map(postingText)]);
+    for (const [label, parts] of [...groups, ...postingSections()]) {
+      const extra = [];
+      for (const part of parts) {
+        for (const line of part.split("\n")) {
+          const key = tidy(line);
+          if (!key || known.includes(key)) continue;
+          extra.push(line);
+          known += " " + key;
+        }
+      }
+      if (extra.length) body += "\n\n" + label + "\n" + extra.join("\n");
+    }
+    return body.trim();
+  }
   const platformFields = {
     Workday: [
       '[data-automation-id^="formField"]',
@@ -492,11 +586,6 @@
       // Only send ordinary string metadata through the strict desktop API.
       // Structured postings sometimes expose names and dates as objects.
       const addr = [job.jobLocation].flat()[0]?.address;
-      const text = document.createElement("template");
-      text.innerHTML = String(job.description || "").replace(
-        /<\/(?:li|p|div|h[1-6])>|<br\s*\/?>/gi,
-        "\n",
-      );
       const qualifications =
         source === "USAJOBS"
           ? read(
@@ -504,11 +593,14 @@
             )
           : "";
       const details = (
-        text.content.textContent ||
+        postingText(job.description) ||
         read(embeddedDescription) ||
-        read(description) ||
-        read("main") ||
-        read("article, [role=main], .job-description, #job-description") ||
+        postingText(document.querySelector(description)?.innerHTML) ||
+        postingText(
+          document.querySelector(
+            "main, article, [role=main], .job-description, #job-description",
+          )?.innerHTML,
+        ) ||
         window.getSelection()?.toString() ||
         ""
       ).trim();
@@ -522,20 +614,9 @@
       const pay = range
         ? [salary.currency, range, amount.unitText].filter(Boolean).join(" ")
         : "";
-      const extra = [
-        job.qualifications,
-        job.skills,
-        job.experienceRequirements,
-        job.educationRequirements,
-      ]
-        .flat()
-        .filter((x) => typeof x === "string")
-        .join("\n");
       const selected = window.getSelection()?.toString().trim() || "";
       const useSelection = selected.length > 30;
-      const body = useSelection
-        ? selected
-        : [details, extra].filter(Boolean).join("\n");
+      const body = useSelection ? selected : combinedPosting(job, details);
       return Promise.resolve({
         source,
         url: location.href,

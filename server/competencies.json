@@ -1,0 +1,29 @@
+{
+  "specialties": ["COBOL", "Fortran", "ABAP", "RPGLE", "Java", "Python", "C#", "C++", "Rust", "TypeScript", "JavaScript", "React", "Kubernetes", "Terraform", "Splunk", "ServiceNow", "Oracle", "Salesforce", "SAP", "Mainframe", "DB2", "CICS", "JCL", "PL/SQL"],
+  "systems": "\\b(?:systems?|servers?|software|hardware|applications?|computers?|workstations?|desktops?|devices?|laptops?|networks?|endpoints?|windows|linux|macos|routers?|switches|firewalls?|operating systems?|printers?|vpn|active directory|microsoft 365)\\b",
+  "rules": {
+    "Oral Communication": {
+      "need": "\\b(?:oral(?:ly)?|verbally|verbal|spoken|speaking)\\b.{0,40}\\b(?:communication|communicate|writing|written|presentation)\\b|\\bcommunicat(?:e|ing|ion)\\b.{0,35}\\b(?:orally|verbally|in person|by phone)\\b|\\b(?:oral communication|public speaking)\\b",
+      "proof": "\\b(?:oral communication|verbal communication|public speaking|communicat(?:e|ed|ing) (?:orally|verbally)|(?:gave|delivered|conducted|led) (?:[\\w-]+ ){0,4}(?:presentations?|briefings?|workshops?|training sessions?)|(?:briefed|presented to|trained|instructed) (?:[\\w-]+ ){0,4}(?:teams?|clients?|users?|employees|customers?|management|staff|interns?|leadership)|(?:assisted|supported|helped|answered|handled|provided|resolved).{0,65}(?:in person|by phone|via phone|over the phone|phone calls?))\\b"
+    },
+    "Written Communication": {
+      "need": "\\b(?:written communication|technical writing|in writing|writing skills?|written and (?:oral|verbal)|(?:oral|verbal)(?:ly)? and written)\\b",
+      "proof": "\\b(?:written communication|technical writing|communicat(?:e|ed|ing) in writing|(?:wrote|written|authored|drafted|created|prepared|developed|maintained|published)\\b.{0,60}\\b(?:reports?|procedures?|guides?|documentation|manuals?|articles?|instructions?|sops?|briefs?)|documented (?:[\\w-]+ ){0,5}(?:issues?|resolutions?|procedures?|incidents?|steps?|standards?|requests?|solutions?))\\b"
+    },
+    "System Installation": {
+      "need": "\\b(?:install(?:s|ed|ing|ation|ations)?|deploy(?:ing|ment)?)\\b",
+      "proof": "\\b(?:install(?:ed|ing|ation|ations)?|deployed|set up|imaged|provisioned)\\b",
+      "system": true
+    },
+    "System Configuration": {
+      "need": "\\bconfigur(?:e|ed|es|ing|ation|ations)\\b",
+      "proof": "\\bconfigur(?:e|ed|ing|ation|ations)\\b",
+      "system": true
+    },
+    "System Support": {
+      "need": "\\b(?:support(?:ing|ed|s)?|troubleshoot(?:ing)?)\\b",
+      "proof": "\\b(?:support(?:ed|ing)?|troubleshot|troubleshoot(?:ing)?|maintained|repaired|resolved)\\b",
+      "system": true
+    }
+  }
+}

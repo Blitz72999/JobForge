@@ -13,7 +13,8 @@ import { discoverySource, letter } from "./letter";
 import catalog from "../../server/skills.json";
 import { type Data, type Job } from "./api";
 import { encoder, dot } from "./semantic";
-import { pay } from "./discovery";
+import rules from "../../server/competencies.json";
+import { pay, nearby, type Atlas } from "./discovery";
 const aliases = new Map<string, string>();
 Object.entries(catalog).forEach(([name, other]) =>
   [name, ...other].forEach((x) => aliases.set(x.toLowerCase(), name)),
@@ -135,7 +136,28 @@ export function normalize(input: Data) {
 }
 // Assemble the match score and explanation together so the same evidence appears in the job
 // details.
-export function report(j: Job, p: Data, s: Data) {
+const system = new RegExp(rules.systems, "i");
+const components = Object.entries(rules.rules).map(([name, rule]) => ({
+  name,
+  need: new RegExp(rule.need, "i"),
+  proof: new RegExp(rule.proof, "i"),
+  technical: "system" in rule && rule.system,
+}));
+const negative =
+  /\b(no|never|without|lack(?:s|ing)?|not|interested in|learning|studying|planning to|seeking|aspiring|want to)\b/i;
+function competencies(line: string, proof = false) {
+  if (proof && negative.test(line)) return [];
+  return components
+    .filter(
+      (c) =>
+        (proof ? c.proof : c.need).test(line) &&
+        (!c.technical || system.test(line)),
+    )
+    .map((c) => c.name);
+}
+// Use only verified skill names and work statements. Keep supporting
+// excerpts for review without changing any saved profile fields.
+export function report(j: Job, p: Data, s: Data, map: Atlas) {
   if (!p) return null;
   const proof = [
     "summary",
@@ -150,14 +172,67 @@ export function report(j: Job, p: Data, s: Data) {
     .join("\n")
     .toLowerCase();
   const keys = matchingSkills(p.skills);
-  const required = items(j.skills),
-    transferable = required.filter((x) => keys.has(x.toLowerCase())),
-    skillGaps = required.filter((x) => !transferable.includes(x));
+  const quotes = new Map<string, string>();
+  for (const line of lines(
+    [
+      ...items(p.skills),
+      p.experience,
+      p.projects,
+      p.federal,
+      p.achievements,
+    ].join("\n"),
+  )) {
+    if (negative.test(line)) continue;
+    for (const name of [...detect(line), ...competencies(line, true)]) {
+      if (!keys.has(name.toLowerCase()))
+        quotes.set(name.toLowerCase(), line.slice(0, 400));
+      keys.add(name.toLowerCase());
+    }
+  }
+  const central = [];
+  if (
+    /\b(?:developers?|engineers?|programmers?|architects?|administrators?|specialists?|analysts?|consultants?|admins?)\b/i.test(
+      j.title,
+    ) &&
+    !/(?:\bor\b|preferred|optional)/i.test(j.title)
+  )
+    central.push(...detect(j.title));
+  for (const row of lines([j.required, j.specialized].join("\n"))) {
+    if (
+      /\b(?:must|required|mandatory|minimum)\b/i.test(row) &&
+      !/\b(?:or|preferred|optional|desirable|plus|learning|not|without)\b/i.test(
+        row,
+      )
+    )
+      central.push(...detect(row));
+  }
+  const specialties = unique(
+    central.filter((x) => rules.specialties.includes(x)),
+  );
+  const criticalGaps = specialties.filter((x) => !keys.has(x.toLowerCase()));
+  const required = unique([...items(j.skills), ...specialties]),
+    transferable = required.filter((x) => keys.has(x.toLowerCase()));
+  const supported = new Set(transferable);
+  // Treat a full competency phrase like the same wording in a requirement.
+  // Partial support can earn points but stays visible as missing evidence.
+  const values = required.map((name) => {
+    if (transferable.includes(name)) return 1;
+    const parts = competencies(name);
+    if (!parts.length || detect(name).some((x) => !keys.has(x.toLowerCase())))
+      return 0;
+    const hits = parts.filter((x) => keys.has(x.toLowerCase()));
+    hits.forEach((x) => supported.add(x));
+    if (hits.length === parts.length) transferable.push(name);
+    return (0.85 * hits.length) / parts.length;
+  });
+  const skillGaps = required.filter((x) => !transferable.includes(x));
   const scores: Record<string, number> = {},
     missing: string[] = [],
     flags: string[] = [];
   if (required.length)
-    scores.Skills = Math.round((100 * transferable.length) / required.length);
+    scores.Skills = Math.round(
+      (100 * values.reduce((a, b) => a + b, 0)) / required.length,
+    );
   const clauses = requiredRows(j);
   const seen = new Set<string>();
   for (const label of ["Required", "Preferred", "Education", "Experience"]) {
@@ -170,9 +245,27 @@ export function report(j: Job, p: Data, s: Data) {
     scores[label] = Math.round(
       req.reduce((sum, x) => {
         const comparison = identity(x);
-        const value = proof.includes(comparison)
-          ? 1
-          : overlap(comparison, proof);
+        let value = proof.includes(comparison) ? 1 : overlap(comparison, proof);
+        const parts = competencies(x);
+        if (parts.length) {
+          const proven = parts.filter((n) => keys.has(n.toLowerCase()));
+          proven.forEach((n) => supported.add(n));
+          const tools = detect(x);
+          const ratio = Math.min(
+            proven.length / parts.length,
+            tools.length
+              ? tools.filter((t) => keys.has(t.toLowerCase())).length /
+                  tools.length
+              : 1,
+          );
+          value = Math.max(value, 0.85 * ratio);
+          if (
+            parts.length > 1 &&
+            proven.length < parts.length &&
+            !proof.includes(comparison)
+          )
+            value = Math.min(value, Math.max(0.35, ratio));
+        }
         if (value < 0.65 && !seen.has(comparison)) {
           missing.push(label + " · " + x);
           seen.add(comparison);
@@ -193,25 +286,39 @@ export function report(j: Job, p: Data, s: Data) {
     );
   flags.push(...verificationFlags(j));
   const weight = Object.keys(scores).reduce((v, k) => v + s.weights[k], 0);
-  const score = weight
+  const rawScore = weight
     ? Math.round(
         Object.keys(scores).reduce((v, k) => v + scores[k] * s.weights[k], 0) /
           weight,
       )
     : null;
+  const score =
+    rawScore !== null && criticalGaps.length
+      ? Math.min(rawScore, 25)
+      : rawScore;
   return {
-    proseVersion: 3,
+    proseVersion: 4,
+    criticalGaps,
+    nearby: nearby(map, j, s),
+    evidenceLinks: [...supported]
+      .filter((n) => quotes.has(n.toLowerCase()))
+      .map((skill) => ({
+        skill,
+        section: "Verified profile",
+        text: quotes.get(skill.toLowerCase()),
+      })),
     score,
     scores,
     missing,
     flags,
     transferable,
     skillGaps,
-    recommendation:
-      score != null &&
-      score >= s.threshold &&
-      !flags.length &&
-      scores.Skills > 0
+    recommendation: criticalGaps.length
+      ? "Skip"
+      : score != null &&
+          score >= s.threshold &&
+          !flags.length &&
+          scores.Skills > 0
         ? "Apply"
         : "Review",
     explanation:
@@ -221,13 +328,29 @@ export function report(j: Job, p: Data, s: Data) {
 // Connect federal requirements with candidate evidence for line-by-line review.
 export function matrix(j: Job, p?: Data) {
   const history = lines([p?.experience, p?.federal].join("\n"));
+  const proof = new Map<string, string>();
+  for (const line of history)
+    for (const name of competencies(line, true))
+      if (!proof.has(name)) proof.set(name, line);
   return requiredRows(j)
     .filter(scoredRequirement)
     .map((requirement) => {
       const need = identity(requirement);
-      const best =
+      let best =
           history.sort((a, b) => overlap(need, b) - overlap(need, a))[0] || "",
         score = overlap(need, best);
+      const parts = competencies(requirement);
+      const hits = parts.filter((name) => proof.has(name));
+      if (
+        hits.length &&
+        detect(requirement).every((x) =>
+          detect(hits.map((n) => proof.get(n)).join(" ")).includes(x),
+        ) &&
+        (0.85 * hits.length) / parts.length > score
+      ) {
+        best = unique(hits.map((name) => proof.get(name)!)).join("\n");
+        score = (0.85 * hits.length) / parts.length;
+      }
       return {
         requirement,
         strength:

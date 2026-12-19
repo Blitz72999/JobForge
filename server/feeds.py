@@ -27,6 +27,30 @@ def plain(s):
     return "\n".join(line.strip() for line in doc.get_text().splitlines() if line.strip())[:48000]
 
 
+def complete_text(description, sections):
+    # Collect provider-supplied lists alongside the introduction. Some
+    # providers repeat the entire description in their highlight arrays.
+    body = plain(description)
+    seen = " ".join(body.casefold().split())
+    for label, values in sections:
+        if not isinstance(values, list):
+            values = [values]
+        lines = []
+        for value in values:
+            if not isinstance(value, str):
+                continue
+            line = plain(value)
+            normalized = " ".join(line.casefold().split())
+            if line and normalized not in seen:
+                seen += " " + normalized
+                lines.append(line)
+        if lines:
+            body += "\n\n" + label + "\n" + "\n".join(lines)
+        if len(body) >= 48000:
+            break
+    return body.strip()[:48000]
+
+
 def federal_text(descriptor, details):
     # Full USAJOBS records mix lists of duties, HTML paragraphs and optional
     # strings. Keep the announcement order and never render provider markup.
@@ -428,6 +452,8 @@ def normalize(provider, slug, data):
                         (a.get("description") or a.get("descriptionPlain") or "")
                         + "\n"
                         + "\n".join(x["text"] + "\n" + x["content"] for x in a.get("lists", []))
+                        + "\n"
+                        + (a.get("additional") or a.get("additionalPlain") or "")
                     ),
                     url=a["hostedUrl"],
                     employment=a["categories"].get("commitment", ""),

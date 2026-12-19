@@ -197,12 +197,20 @@ with Session.begin() as db:
     job.update(notes='Keep',status='Discovered',drafts={'Resume':{'text':'Original'}})
     r=add(db,'job',job)
     add(db,'file',{'name':'file.txt'},data=b'binary')
+    # A saved JSearch job must change lanes without losing application history.
+    federal=dict(job,source='JSearch · USAJobs',sector='Private',manualEntry=False)
+    item=add(db,'job',federal)
+    corrected=add(db,'job',dict(federal,manualFields=['sector']))
+    ids=(r.id,item.id,corrected.id)
 migrate()
 migrate()
 with Session.begin() as db:
     s=plan(db,'',{},Settings().model_dump())
     assert page(db,0,s['until'])['jobs'][0]['drafts']==job['drafts']
-    assert rows(db,'job').first().body==job
+    by_id={record.id:record.body for record in rows(db,'job')}
+    assert by_id[ids[0]]==job
+    assert by_id[ids[1]]==dict(federal,sector='Federal')
+    assert by_id[ids[2]]['sector']=='Private'
     assert rows(db,'file').first().data==b'binary'
 """,
         ],

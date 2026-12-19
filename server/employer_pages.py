@@ -14,7 +14,7 @@ from bs4 import BeautifulSoup
 
 from .enrichment import US, choose, place, reference, role
 from .enrichment_stats import CoolingDown, Restricted, cooldown
-from .feeds import plain
+from .feeds import complete_text
 from .jobs import key
 
 SITES = {
@@ -80,6 +80,11 @@ class PublicPages:
         if self.stopped(max(0, self.next_request - now)):
             raise Interrupted
         now = time.monotonic()
+        # Ashby returns one complete board with every description. Permit
+        # a bounded larger response only on its fixed public board endpoint.
+        limit = (
+            16 if host == "api.ashbyhq.com" and path.startswith("/posting-api/job-board/") else 5
+        )
         try:
             with httpx.stream(
                 "GET", url, headers={"User-Agent": AGENT}, timeout=8, follow_redirects=False
@@ -89,8 +94,8 @@ class PublicPages:
                 for chunk in response.iter_bytes():
                     if self.stopped(0):
                         raise Interrupted
-                    if len(body) + len(chunk) > 5_000_000:
-                        raise ValueError("Response exceeded 5 MB")
+                    if len(body) + len(chunk) > limit * 1_000_000:
+                        raise ValueError(f"Response exceeded {limit} MB")
                     if time.monotonic() - now > 35:
                         raise httpx.ReadTimeout("Response exceeded 35 seconds")
                     body.extend(chunk)
@@ -114,8 +119,11 @@ class PublicPages:
                 if isinstance(exc, httpx.HTTPError)
                 else "Invalid text encoding"
                 if isinstance(exc, UnicodeError)
-                else "Response exceeded 5 MB"
+                else f"Response exceeded {limit} MB"
             )
+            # A large board says nothing about another employer on this host.
+            if limit == 16 and isinstance(exc, ValueError) and not isinstance(exc, UnicodeError):
+                raise
             self.blocked[host] = time.monotonic() + 3600
             if self.remember:
                 self.remember(host, time.time() + 3600, reason)
@@ -209,6 +217,45 @@ def tokens(title):
     return re.findall(r"[\w+#]+", re.sub(r"\bsr\b", "senior", title.replace("_", " ")))
 
 
+def visible_sections(soup):
+    # Only attach visible sections from a single posting container. Shared
+    # pages, application forms, footers and related jobs are not evidence.
+    roots = soup.select('[itemtype$="/JobPosting"], .job-description, [itemprop="description"]')
+    if not roots:
+        return []
+    root = roots[0]
+    if any(root not in x.parents for x in roots[1:]):
+        return []
+    if root.get("itemprop") == "description" and root.parent.name in (
+        "article",
+        "main",
+        "section",
+        "div",
+    ):
+        root = root.parent
+    sections = []
+    for h in root.select("h2,h3,h4,h5,h6"):
+        name = h.get_text(" ", strip=True).rstrip(" :")
+        if not re.fullmatch(
+            r"(?:(?:key|primary|job|preferred|desired|required|basic|minimum|technical) )?(?:responsibilities|duties|skills|qualifications|requirements|experience|education|benefits)",
+            name,
+            re.I,
+        ):
+            continue
+        if h.find_parent(["aside", "form", "nav", "footer"]):
+            continue
+        values = []
+        for tag in h.find_next_siblings():
+            if tag.name not in ("p", "ul", "ol", "div", "section") or tag.select_one(
+                "form,input,textarea,button,select,h1,h2,h3,h4,h5,h6,aside,footer,nav"
+            ):
+                break
+            if not tag.has_attr("hidden") and tag.get("aria-hidden") != "true":
+                values.append(str(tag))
+        sections.append((name, values))
+    return sections
+
+
 def extract(company, html):
     # Parse public JobPosting data only. Leidos publishes its description and
     # requisition in dedicated visible elements rather than a JSON-LD block.
@@ -224,7 +271,7 @@ def extract(company, html):
             return dict(
                 title=field(".job-description__heading"),
                 locations=[field(".job-detail-location")],
-                description=plain(str(body)),
+                description=complete_text(str(body), visible_sections(soup)),
                 requisition=field(".job-detail-job-id"),
             )
         return None
@@ -272,7 +319,18 @@ def extract(company, html):
             return dict(
                 title=job["title"],
                 original=job.get("url") if isinstance(job.get("url"), str) else "",
-                description=plain(job["description"]),
+                description=complete_text(
+                    job.get("description"),
+                    [
+                        ("Responsibilities", job.get("responsibilities")),
+                        ("Qualifications", job.get("qualifications")),
+                        ("Required skills", job.get("skills")),
+                        ("Experience", job.get("experienceRequirements")),
+                        ("Education", job.get("educationRequirements")),
+                        ("Benefits", job.get("jobBenefits")),
+                        *visible_sections(soup),
+                    ],
+                ),
                 locations=locations,
                 requisition=str(ref or ""),
             )

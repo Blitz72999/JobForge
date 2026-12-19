@@ -156,6 +156,76 @@ const subtitles: Record<string, string> = {
     "Draft, edit and approve an introduction for each employer.",
   Settings: "Manage your preferences and local data.",
 };
+// Keep this form local to recommendations. Saving changes the existing
+// match preferences without altering API search areas or spending credits.
+function RecommendationArea({
+  settings,
+  run,
+}: {
+  settings: State["settings"];
+  run: Run;
+}) {
+  return (
+    <details className="matchRule">
+      <summary>Edit recommendation area</summary>
+      <form
+        className="inset"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const form = new FormData(event.currentTarget);
+          run(
+            () =>
+              request("settings", {
+                ...settings,
+                base: String(form.get("base")).trim(),
+                radius: Number(form.get("radius")),
+                extras: String(form.get("extras")).trim(),
+                remote: form.has("remote"),
+              }),
+            "Recommendation area saved",
+          );
+        }}
+      >
+        <div className="fields">
+          <label>
+            Home city and state or ZIP
+            <input name="base" defaultValue={settings.base} />
+          </label>
+          <label>
+            Radius in miles
+            <input
+              name="radius"
+              type="number"
+              min="0"
+              max="3000"
+              step="1"
+              required
+              defaultValue={settings.radius}
+            />
+          </label>
+          <label className="wide">
+            Additional cities (comma separated)
+            <input name="extras" defaultValue={settings.extras} />
+          </label>
+        </div>
+        <label className="check">
+          <input
+            name="remote"
+            type="checkbox"
+            defaultChecked={settings.remote}
+          />
+          Include remote jobs
+        </label>
+        <p>
+          Distances are approximate. Unknown locations stay in search. This also
+          updates your match preferences and leaves feed searches unchanged.
+        </p>
+        <button className="btn primary">Save area</button>
+      </form>
+    </details>
+  );
+}
+
 function MatchThreshold({
   settings,
   run,
@@ -958,8 +1028,15 @@ function App() {
                   {page === "Recommended Jobs" && (
                     <p className="matchRule">
                       <strong>{settings.threshold}% minimum match</strong> ·
-                      Based on your master resume and available posting details.
-                      This minimum also applies to Top matches
+                      {settings.base
+                        ? `Within ${settings.radius} miles of ${settings.base}`
+                        : settings.homeState
+                          ? `In ${settings.homeState}`
+                          : "No home city set"}
+                      {settings.extras && " and additional cities"}
+                      {settings.remote && ", plus remote jobs"}. Jobs with
+                      missing core specialties are excluded. These rules also
+                      apply to Top matches
                       {!hosted && " and document preparation"}.
                       {profile &&
                         !filtered.length &&
@@ -967,6 +1044,18 @@ function App() {
                           ? " Clear the search, stage or Saved filter to see more jobs."
                           : " Check your US only filter or lower the minimum above.")}
                     </p>
+                  )}
+                  {page === "Recommended Jobs" && (
+                    <RecommendationArea
+                      key={JSON.stringify([
+                        settings.base,
+                        settings.radius,
+                        settings.extras,
+                        settings.remote,
+                      ])}
+                      settings={settings}
+                      run={run}
+                    />
                   )}
                   {page === "Recommended Jobs" && !hosted && !state.demo && (
                     <Preparation

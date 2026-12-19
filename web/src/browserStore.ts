@@ -13,7 +13,7 @@ import { type Job, type Data, type State, day } from "./api";
 import { compose, normalize, report, matrix } from "./localMatch";
 import { readResume, download, exportDraft } from "./browserFiles";
 import { pullBoards } from "./publicFeeds";
-import { eligible } from "./discovery";
+import { eligible, locationIndex, type Atlas } from "./discovery";
 const db = new Promise<IDBDatabase>((resolve, reject) => {
   const request = indexedDB.open("JobForgePrivate", 1);
   request.onupgradeneeded = () => request.result.createObjectStore("records");
@@ -39,6 +39,7 @@ async function record(key: string, value?: unknown, clear = false) {
   });
 }
 let current: State;
+let places: Atlas = new Map();
 let lastCleanup = "";
 const stamp = () => new Date().toISOString();
 async function initial(): Promise<State> {
@@ -78,6 +79,7 @@ export async function localRequest(
   // a new profile affects browser scores.
   if (path === "state") {
     current = await loadWorkspace();
+    places = await locationIndex().catch(() => new Map());
     const today = day(new Date());
     if (current.settings.autoCleanup && today !== lastCleanup) {
       const result = clean(current);
@@ -92,9 +94,9 @@ export async function localRequest(
       lastCleanup = today;
     }
     // Refresh legacy reports in memory until the next workspace save.
-    if (current.jobs.some((j) => j.report && j.report.proseVersion !== 3)) {
+    if (current.jobs.some((j) => j.report && j.report.proseVersion !== 4)) {
       for (const j of current.jobs)
-        j.report = report(j, current.profiles[0], current.settings);
+        j.report = report(j, current.profiles[0], current.settings, places);
     }
     const { revisions, ...view } = current;
     const output = structuredClone(view);
@@ -133,7 +135,7 @@ export async function localRequest(
     j.report =
       state.demo && !j.sample
         ? null
-        : report(j, state.profiles[0], state.settings);
+        : report(j, state.profiles[0], state.settings, places);
     delete j.analysis;
   };
   function status(j: Job, next: string) {

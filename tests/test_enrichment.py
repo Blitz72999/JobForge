@@ -244,7 +244,9 @@ def test_new_adzuna_uses_saved_board_before_scheduled_drafts(monkeypatch, excerp
     )
     with Session.begin() as db:
         workflow.add(db, "settings", s)
-    monkeypatch.setattr(preparation, "match", lambda *a: dict(score=99, recommendation="Apply"))
+    monkeypatch.setattr(
+        preparation, "match", lambda *a: dict(score=99, recommendation="Apply", nearby=True)
+    )
     generated = []
 
     def compose(p, j, s, opt):
@@ -303,7 +305,9 @@ def test_partial_adzuna_skips_scheduled_drafts(monkeypatch, mode):
     monkeypatch.setattr(workflow, "private_search", lambda *a, **kw: ([posting()], 1, False))
     with Session.begin() as db:
         workflow.add(db, "settings", settings)
-    monkeypatch.setattr(preparation, "match", lambda *a: dict(score=100, recommendation="Apply"))
+    monkeypatch.setattr(
+        preparation, "match", lambda *a: dict(score=100, recommendation="Apply", nearby=True)
+    )
     monkeypatch.setattr(
         preparation, "compose", lambda *a: pytest.fail("Unexpected scheduled draft")
     )

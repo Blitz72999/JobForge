@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 
 from . import adzuna_fields
 from .db import Record, Session, add, latest
-from .feeds import IncompleteSearch, plain
+from .feeds import IncompleteSearch, complete_text, plain
 from .jobs import STATE_NAMES, Job
 
 KEYS = {
@@ -612,12 +612,42 @@ def convert(name, r):
         or r.get("job_google_link")
     )
     publisher = (r.get("job_publisher") or "").strip()[:80]
-    highlights = (r.get("job_highlights") or {}).get("Qualifications") or []
+    # JSearch is the discovery channel. The publisher and official
+    # application host identify federal openings even on a private refresh.
+    links = [
+        link,
+        *(o.get("apply_link") for o in r.get("apply_options") or [] if isinstance(o, dict)),
+    ]
+    federal = bool(re.fullmatch(r"usa\s*jobs(?:\.gov)?", publisher, re.I))
+    for candidate in links:
+        if isinstance(candidate, str) and re.match(
+            r"^https?://(?:[\w-]+\.)*usajobs\.gov(?:[/?#]|$)", candidate, re.I
+        ):
+            federal = True
+            link = candidate
+            break
+    highlights = r.get("job_highlights") or {}
+    highlights = (
+        {k.casefold(): v for k, v in highlights.items()} if isinstance(highlights, dict) else {}
+    )
+    sections = [
+        (name, highlights.get(name.lower()))
+        for name in (
+            "Responsibilities",
+            "Qualifications",
+            "Requirements",
+            "Skills",
+            "Preferred qualifications",
+            "Benefits",
+        )
+    ]
+    required = complete_text("", sections[1:3])
+
     salary = pay(r.get("job_min_salary"), r.get("job_max_salary"))
     job = Job(
         title=r["job_title"],
         company=r["employer_name"],
-        sector="Private",
+        sector="Federal" if federal else "Private",
         source=name + (" · " + publisher if publisher else ""),
         salary=r.get("job_salary_string")
         or ((salary + " " + (r.get("job_salary_period") or "")).strip() if salary else ""),
@@ -626,8 +656,8 @@ def convert(name, r):
         or r.get("job_country")
         or "",
         country=r.get("job_country") or "",
-        description=plain(r.get("job_description")),
-        required="\n".join(highlights) if isinstance(highlights, list) else str(highlights),
+        description=complete_text(r.get("job_description"), sections),
+        required=required,
         mode="Remote" if r.get("job_is_remote") else "",
         employment=r.get("job_employment_type") or "",
         posted=(r.get("job_posted_at_datetime_utc") or "")[:10],

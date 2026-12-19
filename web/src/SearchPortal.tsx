@@ -34,7 +34,7 @@ import {
   experience,
   eligible,
   searchJobs,
-  indexPlaces,
+  locationIndex,
   locate,
   type Filters,
   type Atlas,
@@ -43,7 +43,7 @@ import {
 const salaries = [
   50000, 60000, 75000, 90000, 100000, 125000, 150000, 175000, 200000, 250000,
 ];
-let atlas: Promise<Atlas>;
+
 export function SearchPortal({
   state,
   fed,
@@ -72,10 +72,7 @@ export function SearchPortal({
     [size, K] = useState(10),
     [minimum, T] = useState(state.settings.threshold);
   useEffect(() => {
-    atlas ??= fetch("/locations.json")
-      .then((r) => r.json())
-      .then(indexPlaces);
-    atlas
+    locationIndex()
       .then(A)
       .catch(() => B("Could not load the US location index. Reload to retry."));
   }, []);

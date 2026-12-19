@@ -20,7 +20,11 @@ def ready(monkeypatch):
             db,
             "settings",
             Settings(
-                autonomy="Semi-autonomous", prepareLimit=1, prepareMode="Conservative"
+                autonomy="Semi-autonomous",
+                prepareLimit=1,
+                prepareMode="Conservative",
+                base="Newark, NJ",
+                extras="Boston",
             ).model_dump(),
         )
         add(db, "profile", Profile(name="Example", verified=True, skills="Linux").model_dump())
@@ -163,7 +167,9 @@ def test_verified_and_threshold_changes(monkeypatch):
         add(db, "profile", Profile(name="Example", skills="Linux", verified=False).model_dump())
         assert not q.candidates(db)
         add(db, "profile", Profile(name="Example", skills="Linux", verified=True).model_dump())
-        monkeypatch.setattr(q, "match", lambda *a: dict(score=60, recommendation="Review"))
+        monkeypatch.setattr(
+            q, "match", lambda *a: dict(score=60, recommendation="Review", nearby=True)
+        )
         assert not q.candidates(db)
         add(db, "settings", dict(workflow.settings(db), threshold=60))
         assert len(q.candidates(db)) == 1

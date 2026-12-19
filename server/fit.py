@@ -4,6 +4,7 @@ import json
 import re
 from datetime import date
 from functools import lru_cache
+from pathlib import Path
 
 from .skills import detect, matching_skills
 
@@ -25,10 +26,52 @@ def month(value, today):
     return int(value[:4]) * 12 + int(value[-2:])
 
 
+# The browser and desktop use the same action patterns. Each component
+# needs its own evidence. Configuring a system never proves installation.
+RULES = json.loads(Path(__file__).with_name("competencies.json").read_text())
+SPECIALTIES = set(RULES["specialties"])
+SYSTEM = re.compile(RULES["systems"], re.I)
+COMPONENTS = {
+    name: (re.compile(rule["need"], re.I), re.compile(rule["proof"], re.I), rule.get("system"))
+    for name, rule in RULES["rules"].items()
+}
+
+
+@lru_cache(4096)
+def competencies(line, proof=False):
+    if proof and WORDS.search(line):
+        return ()
+    return tuple(
+        name
+        for name, (need, evidence, system) in COMPONENTS.items()
+        if (evidence if proof else need).search(line) and (not system or SYSTEM.search(line))
+    )
+
+
+def specialties(title, required):
+    # A named development specialty is central to the role. Don't make
+    # alternative languages or merely preferred experience hard requirements.
+    names = []
+    if re.search(
+        r"\b(?:developers?|engineers?|programmers?|architects?|administrators?|specialists?|analysts?|consultants?|admins?)\b",
+        title,
+        re.I,
+    ) and not re.search(r"\bor\b|preferred|optional", title, re.I):
+        names.extend(x for x in detect(title) if x in SPECIALTIES)
+    for line in required.splitlines():
+        if re.search(
+            r"\b(?:or|preferred|optional|desirable|plus|learning|not|without)\b", line, re.I
+        ):
+            continue
+        if re.search(r"\b(?:must|required|mandatory|minimum)\b", line, re.I):
+            names.extend(x for x in detect(line) if x in SPECIALTIES)
+    return list(dict.fromkeys(names))
+
+
 def coverage(line):
     if WORDS.search(line):
         return set()
-    names = detect(line)
+    names = detect(line) + list(competencies(line, True))
     # Only credit practical support activities when both action and
     # context are present. Product names alone are insufficient.
     if re.search(
@@ -62,6 +105,10 @@ def inventory(skills, experience, projects, federal, achievements, roles, today)
                 if start and end and start <= min(end, today):
                     periods.setdefault(name, set()).update(range(start, min(end, today) + 1))
 
+    # A comma-separated skills list must not turn unrelated neighboring
+    # entries (e.g. software and customer support) into one inferred action.
+    for skill in re.split(r"[,;|•]", skills):
+        collect("Verified skills", skill)
     for section, text in (
         ("Experience", experience),
         ("Projects", projects),

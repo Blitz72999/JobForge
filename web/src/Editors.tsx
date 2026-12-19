@@ -1016,6 +1016,17 @@ export function JobDetails({
               Analyze
             </button>
           </div>
+          {!!r.criticalGaps?.length && (
+            <p className="warn">
+              <strong>
+                Missing core evidence · {r.criticalGaps.join(", ")}
+              </strong>
+              <br />
+              The title or a mandatory requirement names this specialty. The
+              match is capped at 25% and excluded from recommendations. Review
+              your experience before adding any skill.
+            </p>
+          )}
           <p>{r.explanation}</p>
           {r.confidence && (
             <p>

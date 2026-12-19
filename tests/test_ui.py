@@ -1624,3 +1624,42 @@ def test_catalog_and_source_value(url, tmp_path):
         page.get_by_text("Settings saved", exact=True).wait_for()
         assert not errors
         b.close()
+
+
+def test_recommendation_area_and_specialty(url):
+    # Even at a zero threshold, another state and a missing core language
+    # must not be recommended. All openings remain in the search pages.
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=shutil.which("chromium"))
+        page = browser.new_page()
+        page.set_default_timeout(5500)
+        page.goto(url)
+        page.evaluate("""async ()=>{
+          const post=async (path,data)=>{
+            const r=await fetch("/api/"+path,{method:"POST",headers:{"Content-Type":"application/json","X-JobForge":"1"},body:JSON.stringify(data)});
+            if(!r.ok) throw Error(await r.text());
+          };
+          await post("profile",{name:"Test",verified:true,skills:"Linux, DNS"});
+          await post("settings",{threshold:0,base:"Peekskill, NY",radius:35,extras:""});
+          for(const [company,location,mode,title] of [
+            ["Near","White Plains, New York","Hybrid","IT Support"],
+            ["Far","Seattle, WA","On-site","IT Support"],
+            ["Online","Seattle, WA","Remote","IT Support"],
+            ["Missing language","Peekskill, NY","On-site","COBOL Developer"]])
+            await post("jobs",{title,company,location,mode,sector:"Private",skills:"Linux, DNS"});
+        }""")
+        page.reload()
+        page.get_by_text("Recommended Jobs", exact=True).first.click()
+        rows = page.locator(".jobRow")
+        expect(rows).to_have_count(2)
+        expect(rows.filter(has_text="Online")).to_have_count(1)
+        page.get_by_text("Edit recommendation area").click()
+        page.get_by_label("Include remote jobs").uncheck()
+        page.get_by_role("button", name="Save area").click()
+        expect(rows).to_have_count(1)
+        expect(rows).to_contain_text("Near")
+        page.get_by_text("Private Jobs", exact=True).first.click()
+        expect(page.locator(".listing")).to_have_count(4)
+        page.locator(".listingMain").filter(has_text="COBOL Developer").click()
+        expect(page.get_by_text("Missing core evidence · COBOL")).to_be_visible()
+        browser.close()

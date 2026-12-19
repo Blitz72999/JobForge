@@ -95,3 +95,28 @@ def test_popup_quick_import_and_fallback():
         page.get_by_text("Open in JobForge to tailor").click()
         page.wait_for_function("window.captured.company==='Other'")
         browser.close()
+
+
+def test_capture_sections_after_short_description():
+    # The employer puts its application form in the next column. Its
+    # contents and unrelated listings must stay outside the captured text.
+    with sync_playwright() as p:
+        b = launch(p)
+        page = b.new_page()
+        page.set_content("""
+            <main><h1>Computer Support</h1><h3>Description :</h3>
+            <div itemprop="description">Help desk support.</div>
+            <h3>Responsibilities :</h3><ul><li>Record every ticket.</li><li>Help customers by phone.</li></ul>
+            <h3>Desired Skills :</h3><ul><li>Independent work</li></ul>
+            <form>Private note<textarea>Private form</textarea></form>
+            <h3>Other openings</h3><p>Unrelated role</p></main>
+            <script type="application/ld+json">{"@type":"JobPosting","description":"Help desk support.",
+            "responsibilities":["Record every ticket."],"qualifications":"<p>Basic networking</p>"}</script>
+        """)
+        page.evaluate("window.browser={runtime:{onMessage:{addListener:f=>window.call=f}}}")
+        page.add_script_tag(path="extension/content.js")
+        text = page.evaluate("call({type:'posting'})")["description"]
+        assert "Independent work" in text and "Help customers by phone." in text
+        assert "Basic networking" in text and text.count("Record every ticket.") == 1
+        assert "Private" not in text and "Unrelated role" not in text
+        b.close()

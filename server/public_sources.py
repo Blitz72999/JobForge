@@ -176,7 +176,7 @@ def inventory(pages, line, ad):
     endpoint = {
         "Greenhouse": ("boards-api.greenhouse.io", f"/v1/boards/{slug}/jobs"),
         "Lever": ("api.lever.co", f"/v0/postings/{slug}?mode=json"),
-        "Ashby": ("api.ashbyhq.com", f"/posting-api/job-board/{slug}?includeCompensation=true"),
+        "Ashby": ("api.ashbyhq.com", f"/posting-api/job-board/{slug}"),
         "SmartRecruiters": ("api.smartrecruiters.com", f"/v1/companies/{slug}/postings?limit=100"),
     }[provider]
     data = json.loads(pages.read(*endpoint))

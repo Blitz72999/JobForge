@@ -4,6 +4,15 @@ A personal, single-user IT job search and application workspace. Start with veri
 
 [Follow the application workflows](WORKFLOW.md) or open **WORKFLOW.html** from the project folder to search the file index, direct calls and desktop API routes. Run `python scripts/workflow_map.py` to refresh the offline guide from the staged file list and current source.
 
+## Job quality and recommendations in 1.35.0
+
+- **Recommended Jobs → Edit recommendation area** sets your home city and state or ZIP, approximate radius, additional cities, and remote preference. If the home city is blank, a saved home state can supply the area. Hybrid jobs need a local match. Jobs with no usable location stay searchable. Top matches and automatic document preparation follow the same area rule. Feed collection remains independent.
+- Job details show evidence for oral and written communication, installation, configuration and support. Each component needs its own support. A paraphrase can earn up to 85% evidence credit. The estimate cannot establish federal eligibility, duration or grade equivalence.
+- **Missing core evidence** means a recognized specialty in a role title or mandatory qualification lacks supporting evidence. JobForge caps the estimate at 25% and excludes it from recommendations. This is a conservative review rule. Check the original, especially for alternative technologies.
+- An upgrade moves identifiable JSearch USAJobs imports to Federal Jobs. The source still identifies JSearch. Previously edited sectors are preserved. Agency or contractor names alone are insufficient for reclassification.
+- JSearch highlights, additional Lever sections and supported public postings can supply more than the introductory text. A later feed match can extend an unchanged JSearch or Lever description. In Firefox, reload the assistant and refresh the posting tab. For a full capture, leave text unselected. Selections over 30 characters still take precedence.
+- Public Ashby board checks now accept up to 16 MB. Adzuna HTTP 403 responses still pause that site. A higher hourly limit cannot recover inaccessible pages. Saved listing comparisons and supported public sources continue when available. No new paid lookups are required.
+
 ## Resume imports in 1.34.0
 
 New uploads recognize more headings, including spaced letters, split headings and inline labels. JobForge reads Word tables in document order and separates common two-column layouts with distinct headings. Check the extracted text against your original, especially for combined sections and unusual columns. Image-only PDFs need text recognition before import.

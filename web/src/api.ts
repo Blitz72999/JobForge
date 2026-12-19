@@ -108,6 +108,8 @@ export function recommended(j: Job, threshold: number) {
     !j.applied &&
     !["Applied", "Archived", "Rejected", "Withdrawn"].includes(j.status) &&
     j.report?.score != null &&
+    j.report.nearby === true &&
+    !j.report.criticalGaps?.length &&
     j.report.score >= threshold
   );
 }

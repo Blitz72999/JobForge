@@ -42,6 +42,7 @@ function fields(source: string, a: Data): Data {
         [
           a.description || a.descriptionPlain,
           ...(a.lists || []).map((v: Data) => v.text + "\n" + v.content),
+          a.additional || a.additionalPlain,
         ].join("\n"),
       ),
     };

@@ -1,6 +1,7 @@
 // Turn search controls into tests on stored job fields. These helpers run locally when filters
 // change, without consuming provider credits.
 import { oldPostingAge } from "./PostingAge";
+import { stateOptions } from "./usLocation";
 import series from "../../server/series.json";
 import travelCodes from "../../server/travel.json";
 import { day, rank, type Job } from "./api";
@@ -224,12 +225,77 @@ export function indexPlaces(rows: [string, string, string, number, number][]) {
   map.set("newyorkcity", map.get("newyorkny") || null);
   return map;
 }
+// Search and local scoring share one cached coordinate index. No address
+// or location query is sent outside the installed app.
+let pending: Promise<Atlas> | undefined;
+export function locationIndex() {
+  return (pending ??= fetch("/locations.json")
+    .then((r) => r.json())
+    .then(indexPlaces)
+    .catch((e) => {
+      pending = undefined;
+      throw e;
+    }));
+}
+const codes = new Map(
+  Object.entries(stateOptions).map(([code, name]) => [
+    name.toLowerCase(),
+    code,
+  ]),
+);
+function locality(place: string) {
+  const parts = place
+    .replace(/\b(?:hybrid|on[- ]?site|remote)\b|[()]/gi, "")
+    .trim()
+    .replace(/,?\s*\b(?:United States(?: of America)?|USA|US)$/i, "")
+    .replace(/^[ ,\-]+|[ ,\-]+$/g, "")
+    .split(",")
+    .map((x) => x.trim());
+  if (parts.length > 1)
+    parts[parts.length - 1] =
+      codes.get(parts.at(-1)!.toLowerCase()) || parts.at(-1)!;
+  return parts.join(", ");
+}
+export function nearby(map: Atlas, j: Job, s: Record<string, any>) {
+  if (j.mode?.toLowerCase() === "remote")
+    return (
+      !!s.remote &&
+      !/\b(?:non[- ]remote|not (?:a )?remote|no remote (?:work|option|positions?)|remote (?:work )?(?:is )?(?:not allowed|not available|not permitted|not authorized)|remote job\s*:?\s*no)\b/i.test(
+        [j.title, j.location, j.description?.slice(0, 1200)].join(" "),
+      )
+    );
+  const base = locality(s.base || "");
+  const origin = base && locate(map, base);
+  const extras = new Set(
+    (s.extras || "")
+      .split(/[,;\n•]/)
+      .map(tidy)
+      .filter((x: string) => x.length > 2),
+  );
+  return (j.location || "").split(/[;|•\n]/).some((part) => {
+    const city = locality(part);
+    if (!city) return false;
+    if (
+      (base && tidy(base) === tidy(city)) ||
+      extras.has(tidy(city)) ||
+      extras.has(tidy(city.split(",")[0]))
+    )
+      return true;
+    if (
+      !base &&
+      s.homeState &&
+      [s.homeState, stateOptions[s.homeState]?.toUpperCase()].includes(
+        city.split(", ").at(-1)!.toUpperCase(),
+      )
+    )
+      return true;
+    const dest = locate(map, city);
+    return !!(origin && dest && miles(origin, dest) <= s.radius);
+  });
+}
 export function locate(map: Atlas, place: string) {
   const zip = place.match(/\b\d{5}\b/)?.[0];
-  const clean = place
-    .replace(/,?\s*(?:United States|USA)$/i, "")
-    .replace(/,\s*New York$/i, ", NY")
-    .replace(/\b(hybrid|on.site|remote)\b/gi, "");
+  const clean = locality(place);
   return map.get(zip || tidy(clean));
 }
 export function miles(a: Point, b: Point) {

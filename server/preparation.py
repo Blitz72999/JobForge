@@ -143,6 +143,9 @@ def score(row, p, s, manual):
     report = match(job, p, s)
     if (
         report["score"] is not None
+        # Unattended work follows the same area rule as Recommended Jobs.
+        # Explicit user batches still use the normal review checks.
+        and (manual or report["nearby"])
         and report["score"] >= s["threshold"]
         and report["recommendation"] != "Skip"
     ):

@@ -30,6 +30,7 @@ def plan(db, token, p, s):
             "weights",
             "threshold",
             "base",
+            "homeState",
             "radius",
             "minimum",
             "remote",
