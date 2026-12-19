@@ -140,3 +140,33 @@ def test_reset_protects_work_and_usage(client):
             assert latest(db, kind) == {"test": True}
         assert not latest(db, "search_test") and not latest(db, "search_test_today")
         assert latest(db, "activity")["message"].startswith("Reset search progress")
+
+
+def test_delete_firefox_listing(client):
+    # Exercise the actual importer and simulate a draft arriving during confirmation.
+    auth = {"Authorization": "Bearer " + client.post("/api/pair").json()}
+    id = client.post(
+        "/api/ext/import",
+        headers=auth,
+        json={"title": "IT Support", "company": "Example", "description": "Original"},
+    ).json()
+    path = f"/api/jobs/{id}/delete"
+    preview = client.post(path + "-preview").json()
+    assert client.post(path, json=preview).status_code == 422
+    with Session.begin() as db:
+        add(db, "revision", {"job": id, "kind": "Resume"})
+        add(db, "answer", {"job": id, "question": "Specific"})
+        add(db, "answer", {"job": None, "question": "Shared"})
+        other, _ = ingest(db, Job(title="Other", company="Example", description="Another"), [])
+        add(db, "revision", {"job": other.id, "kind": "Resume"})
+    assert client.post(path, json=dict(confirm="DELETE", token=preview["token"])).status_code == 409
+    preview = client.post(path + "-preview").json()
+    assert preview["revisions"] == preview["answers"] == 1
+    assert client.post(path, json=dict(confirm="DELETE", token=preview["token"])).json() == {
+        "deleted": id
+    }
+    assert client.post(path + "-preview").status_code == 404
+    with Session.begin() as db:
+        assert [r.id for r in rows(db, "job")] == [other.id]
+        assert [r.body["job"] for r in rows(db, "revision")] == [other.id]
+        assert [r.body["question"] for r in rows(db, "answer")] == ["Shared"]

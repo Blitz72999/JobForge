@@ -752,7 +752,9 @@ export function JobDetails({
   go,
   run,
   open,
-}: Context & { job: Job }) {
+  onDeleted,
+}: Context & { job: Job; onDeleted: () => void }) {
+  const [deletion, reviewDeletion] = useState<Data | null>(null);
   const [v, set] = useState<Data>({
     status: j.status,
     notes: j.notes,
@@ -814,6 +816,66 @@ export function JobDetails({
           />
         </button>
       </div>
+      {/* Preview counts include saved versions outside the visible draft list. */}
+      {deletion ? (
+        <section className="panel" aria-label="Confirm listing deletion">
+          <h3>
+            Delete {deletion.title}{" "}
+            {deletion.company && "at " + deletion.company}?
+          </h3>
+          <p>
+            This permanently removes this listing, its tracking history (
+            {deletion.status}){deletion.notes ? ", notes" : ""} and linked work.
+            This cannot be undone.
+          </p>
+          <p>
+            Drafts · {deletion.drafts}　 Saved versions · {deletion.revisions}　
+            Job-specific answers · {deletion.answers}
+          </p>
+          <p>
+            Your master resume, shared answers and other listings stay intact.
+          </p>
+          <div className="row">
+            <button
+              type="button"
+              className="btn"
+              onClick={() => reviewDeletion(null)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn danger"
+              onClick={async () => {
+                const result = await run(
+                  () =>
+                    request(path + "/delete", {
+                      confirm: "DELETE",
+                      token: deletion.token,
+                    }),
+                  "Listing deleted",
+                );
+                if (result?.deleted === j.id) onDeleted();
+                else reviewDeletion(null);
+              }}
+            >
+              Delete permanently
+            </button>
+          </div>
+        </section>
+      ) : (
+        <button
+          type="button"
+          className="link danger"
+          onClick={async () => {
+            reviewDeletion(
+              await run(() => request(path + "/delete-preview", {}), "", false),
+            );
+          }}
+        >
+          <Trash2 size={15} /> Delete listing
+        </button>
+      )}
       <Availability job={j} details />
       <FederalApplication job={j} />
       {needsProfile ? (

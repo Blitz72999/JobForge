@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from pydantic import Field
 from sqlalchemy import delete, select, update
 
-from .db import Record, audit, rows
+from .db import Record, audit, get, rows
 from .jobs import Job
 from .legacy_fields import HOURS, TYPE
 from .profile import Input
@@ -240,3 +240,46 @@ def reset(db, confirmation=None):
     message = f"Reset search progress · {len(remove)} jobs removed · {kept} kept"
     audit(db, message)
     return dict(removed=len(remove), kept=kept, message=message)
+
+
+class DeleteListing(Input):
+    confirm: Literal["DELETE"]
+    token: str
+
+
+def delete_listing(db, id, confirmation=None):
+    # Only the explicit detail action may override automatic cleanup protections.
+    # Bind confirmation to the current job and its separate history records so a
+    # background draft or a newly saved answer forces a fresh review.
+    job = get(db, "job", id)
+    linked = list(
+        db.scalars(
+            select(Record)
+            .where(
+                Record.kind.in_(("revision", "answer")),
+                Record.body["job"].as_integer() == id,
+            )
+            .order_by(Record.id)
+        )
+    )
+    token = sha256(repr([r.public() for r in [job, *linked]]).encode()).hexdigest()
+    if confirmation is None:
+        return dict(
+            token=token,
+            title=job.body["title"],
+            company=job.body.get("company"),
+            status=job.body.get("status"),
+            drafts=len(job.body.get("drafts", {})),
+            revisions=sum(r.kind == "revision" for r in linked),
+            answers=sum(r.kind == "answer" for r in linked),
+            notes=bool(job.body.get("notes")),
+        )
+    if confirmation.token != token:
+        raise HTTPException(409, "Listing changed. Review deletion again.")
+    # Job-specific answers must never become global Firefox autofill suggestions.
+    # Shared answers and snapshots attached to other jobs remain intact.
+    for row in linked:
+        db.delete(row)
+    db.delete(job)
+    audit(db, "Job listing deleted")
+    return {"deleted": id}

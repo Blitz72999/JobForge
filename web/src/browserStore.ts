@@ -122,7 +122,8 @@ export async function localRequest(
       feeds ||
         path === "job-status" ||
         path === "documents" ||
-        path.startsWith("job-management/")
+        path.startsWith("job-management/") ||
+        /^jobs\/\d+\/delete/.test(path)
         ? await loadWorkspace()
         : current,
     ),
@@ -439,6 +440,31 @@ export async function localRequest(
     return write(id);
   }
   // Once a job ID resolves, handle edits and document actions against that specific posting.
+  // Mirror desktop confirmation against the latest browser workspace, including
+  // history stored outside the job. Never remove other members of a duplicate group.
+  if (kind === "jobs" && (op === "delete-preview" || op === "delete")) {
+    if (!job) throw Error("Listing unavailable.");
+    const revisions = (state.revisions ?? []).filter((r) => r.job === job.id);
+    const answers = state.answers.filter((a) => a.job === job.id);
+    const token = JSON.stringify([job, revisions, answers]);
+    if (op === "delete-preview")
+      return {
+        token,
+        title: job.title,
+        company: job.company,
+        status: job.status,
+        drafts: Object.keys(job.drafts).length,
+        revisions: revisions.length,
+        answers: answers.length,
+        notes: !!job.notes,
+      };
+    if (body?.confirm !== "DELETE" || body.token !== token)
+      throw Error("Listing changed. Review deletion again.");
+    state.jobs = state.jobs.filter((j) => j.id !== job.id);
+    state.revisions = (state.revisions ?? []).filter((r) => r.job !== job.id);
+    state.answers = state.answers.filter((a) => a.job !== job.id);
+    return write({ deleted: job.id }, ["Job listing deleted"]);
+  }
   if (job) {
     if (!op) {
       if (body.status) status(job, body.status);

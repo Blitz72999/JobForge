@@ -1536,3 +1536,35 @@ def test_retired_jobs_restore_in_settings(url, tmp_path):
         expect(page.locator(".listing")).to_contain_text("Legacy fixture")
         expect(page.locator(".listing")).to_contain_text("Check description")
         browser.close()
+
+
+def test_delete_listing(url):
+    # Follow a Firefox-style link, cancel once, then verify the saved catalog.
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=shutil.which("chromium"))
+        page = browser.new_page()
+        page.set_default_timeout(5000)
+        page.goto(url)
+        page.get_by_text("Get started", exact=True).first.wait_for()
+        job = page.evaluate("""async () => {
+          return (await fetch('/api/jobs',{method:'POST',
+            headers:{'X-JobForge':'1','Content-Type':'application/json'},
+            body:JSON.stringify({title:'Support specialist',company:'Example',description:'Original'})})).json();
+        }""")
+        page.goto(url + "/#job/" + str(job))
+        page.reload()
+        delete = page.get_by_role("button", name="Delete listing")
+        delete.click()
+        page.get_by_role("button", name="Cancel", exact=True).click()
+        delete.click()
+        page.get_by_role("button", name="Delete permanently").click()
+        expect(page.get_by_text("Listing deleted", exact=True)).to_be_visible()
+        assert "#job/" not in page.url
+        page.reload()
+        assert (
+            page.evaluate(
+                "async()=> (await (await fetch('/api/state',{headers:{'X-JobForge':'1'}})).json()).jobs"
+            )
+            == []
+        )
+        browser.close()

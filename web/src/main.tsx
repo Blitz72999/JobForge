@@ -1143,7 +1143,21 @@ function App() {
           ) : dialog === "Job actions" && modalJob ? (
             <JobActions {...context} job={modalJob} save={save} busy={!!busy} />
           ) : dialog === "Job details" && modalJob ? (
-            <JobDetails key={modalId} {...context} job={modalJob} />
+            <JobDetails
+              key={modalId}
+              {...context}
+              job={modalJob}
+              onDeleted={() => {
+                // Drop the extension deep link so reload cannot reopen a deleted listing.
+                if (location.hash === "#job/" + modalId)
+                  history.replaceState(
+                    null,
+                    "",
+                    location.pathname + location.search,
+                  );
+                setDialog("");
+              }}
+            />
           ) : dialog === "Search" ? (
             <>
               <input

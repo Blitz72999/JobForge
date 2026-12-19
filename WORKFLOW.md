@@ -139,3 +139,9 @@ On Windows, the screen sends a request to Python on your computer. Python reads 
 2. [web/src/browserStore.ts](web/src/browserStore.ts) `loadWorkspace` initializes browser data. `record` uses IndexedDB in that browser. This storage is independent of the desktop database.
 3. [web/src/publicFeeds.ts](web/src/publicFeeds.ts) `pullBoards` reads browser-accessible sources. [web/src/localMatch.ts](web/src/localMatch.ts) `report` and `compose` handle local scoring and drafting.
 4. [web/src/browserFiles.ts](web/src/browserFiles.ts) `readResume` and `exportDraft` handle files locally. Desktop features such as the tray, system keyring and background scheduler belong to the Windows process.
+
+## Delete one listing
+
+1. In web/src/Editors.tsx, JobDetails requests a deletion preview for the open job ID. Only this action can explicitly remove an import protected from bulk cleanup.
+2. In server/main.py, maintain serializes each step with discovery. In server/job_management.py, delete_listing checks that the confirmed job, revisions and job-specific answers still match the preview. It removes them together and records an activity entry. A changed record requires another review.
+3. web/src/main.tsx reloads the catalog and clears the deleted job's deep link. The browser-only version uses web/src/browserStore.ts to check the saved workspace and persist the same changes in IndexedDB.

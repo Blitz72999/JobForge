@@ -277,3 +277,15 @@ Verified the production web build and 87 focused checks across scoring, qualific
 Removed Adzuna discovery, account controls, request budgets, public-page retries and background enrichment. JSearch ignores Adzuna publishers and destinations without changing the upstream query identity. Existing employer feeds, USAJOBS, paired Firefox recovery and on-demand public checks remain available. Migration 004 archives untouched incomplete imports locally while preserving full and protected records. Settings can restore the original IDs. The archive is included in desktop backups and removed with a full workspace erase.
 
 95 focused checks passed across the upgrade, restore, catalog, provider limits and pagination, scheduling, matching, draft safeguards, public posting and Firefox recovery endpoints, settings and analytics. The Vite production build and Ruff checks passed. Testing used synthetic data and Chromium. Native Windows startup, live services and the user's desktop database were not tested. Local retirement does not change provider subscriptions or revoke external API keys.
+
+## Delete individual listings in 1.39.0
+
+Open the job and select **Delete listing**. Review the title, employer, status and linked work before choosing **Delete permanently**. This works for Firefox imports and other listings. Deletion removes tracking history, notes, drafts, saved versions and answers specific to that job. Shared answers, other jobs and your master resume stay intact. A future search or import can add the listing again.
+
+### Upgrade
+
+Stop JobForge, pull main in GitHub Desktop and run START_JOBFORGE.bat. The compiled interface is included. No database reset or extension reinstall is required.
+
+### Verification
+
+Five fixture checks passed covering Firefox imports and stale confirmations, cancel and delete through reload, catalog updates, bulk reset protections and field review. The production UI build and Ruff passed. Browser interaction was checked in Chromium. Native Windows, live Firefox and browser-only storage were not tested.

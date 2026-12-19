@@ -1151,5 +1151,16 @@ def release():
     return FileResponse(package, filename=package.name)
 
 
+# Use the same search lock and transaction as bulk maintenance, but target one ID.
+@app.post("/api/jobs/{id}/delete-preview")
+def preview_listing_deletion(id: int):
+    return maintain(job_management.delete_listing, id)
+
+
+@app.post("/api/jobs/{id}/delete")
+def delete_listing(id: int, request: job_management.DeleteListing):
+    return maintain(job_management.delete_listing, id, request)
+
+
 if (ROOT / "web/dist").exists():
     app.mount("/", StaticFiles(directory=ROOT / "web/dist", html=True))

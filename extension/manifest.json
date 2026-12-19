@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "JobForge Assistant",
-  "version": "1.38.0",
+  "version": "1.39.0",
   "description": "Import a posting or review autofill suggestions for this page.",
   "browser_specific_settings": {
     "gecko": {

@@ -4,6 +4,10 @@ A personal, single-user IT job search and application workspace. Start with veri
 
 [Follow the application workflows](WORKFLOW.md) or open **WORKFLOW.html** from the project folder to search the file index, direct calls and desktop API routes. Run `python scripts/workflow_map.py` to refresh the offline guide from the staged file list and current source.
 
+## Delete a listing in 1.39.0
+
+Open a job, including an accidental Firefox import. Choose **Delete listing**, review the linked work and select **Delete permanently** or **Cancel**. Deletion removes this listing, its tracking history, notes, drafts, saved versions and job-specific answers. Other listings, shared answers and your master resume stay intact. Later imports or searches can add the job again.
+
 ## Adzuna retirement in 1.38.0
 
 Stop JobForge, pull the update and run **START_JOBFORGE.bat**. The desktop upgrades the local database once at startup. A separate audit or job reset is unnecessary. For an extra backup, copy the database with JobForge stopped before updating.
