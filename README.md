@@ -4,6 +4,15 @@ A personal, single-user IT job search and application workspace. Start with veri
 
 [Follow the application workflows](WORKFLOW.md) or open **WORKFLOW.html** from the project folder to search the file index, direct calls and desktop API routes. Run `python scripts/workflow_map.py` to refresh the offline guide from the staged file list and current source.
 
+## Adzuna retirement in 1.38.0
+
+Stop JobForge, pull the update and run **START_JOBFORGE.bat**. The desktop upgrades the local database once at startup. A separate audit or job reset is unnecessary. For an extra backup, copy the database with JobForge stopped before updating.
+
+- Searches now use JSearch, USAJOBS and enabled employer feeds. The Adzuna search API, settings, usage meters, automatic comparisons and background description checks have been retired. JobForge no longer checks Adzuna pages. Windows Credential Manager entries are left untouched during the upgrade. Cancel any paid subscription separately with the provider.
+- The upgrade archives untouched, incomplete Adzuna imports locally. It keeps full descriptions, bookmarks, edits, notes, tracked applications, document history, linked answers, manually added postings and records with other providers attached. Existing JSearch credits and search positions stay in place.
+- If there are archived listings, **Settings → Job Management → Archived Adzuna listings → Restore archived listings** returns them all under their original IDs. Restoring does not restart any service. Backups include the archive in **retired_adzuna.json**. Clearing the entire workspace also clears the archive.
+- Source names can still appear on historical records. Continue using **Check public posting** and the paired Firefox extension for supported sites.
+
 ## Recover missing descriptions in 1.37.0
 
 - Start JobForge and open **Source Analytics → Check descriptions**. Filter by website to see saved jobs with a raw score above 75% and signs of incomplete text. This list excludes Adzuna. It includes scores based only on preferences. Raw percentages are diagnostic and do not establish qualification.
@@ -18,7 +27,6 @@ A personal, single-user IT job search and application workspace. Start with veri
 - **Source Analytics → Private jobs with a raw score of 100% by website** counts all stored private records before filters or grouping. Select a domain to inspect each job and its scored criteria. The domain comes from the application link and may differ from the publisher. A short description is a review signal. The warning beside a perfect score identifies missing evidence without changing your weights or scores.
 - JSearch now requests a USAJOBS publisher exclusion and skips recognized federal announcements returned anyway. Older JSearch positions start fresh once because the query parameters changed. Credits and usage limits stay in place. Old summaries remain available. When duplicate grouping is on, an exact official announcement URL number links a prior JSearch copy to its USAJOBS record.
 - For a one-time federal search, select **Federal Jobs → All five IT series → Search USAJOBS**. For automatic searches, open **Job Source Settings → Add all five USAJOBS IT series**, enable USAJOBS and automatic refresh, confirm your credentials and save settings. Only configured series are scheduled. Federal feeds use the official full-field API. Individual agencies can omit sections.
-- If Adzuna public pages return HTTP 403, uncheck **Settings → Job Management → Automatic sources → Include Adzuna public pages**. That switch saves immediately and keeps independent employer and local checks available. To pause the separate search API, disable Adzuna in Job Source Settings and save. Neither action cancels a subscription or deletes listings.
 
 ## Job quality and recommendations in 1.35.0
 
@@ -27,7 +35,6 @@ A personal, single-user IT job search and application workspace. Start with veri
 - **Missing core evidence** means a recognized specialty in a role title or mandatory qualification lacks supporting evidence. JobForge caps the estimate at 25% and excludes it from recommendations. This is a conservative review rule. Check the original, especially for alternative technologies.
 - An upgrade moves identifiable JSearch USAJobs imports to Federal Jobs. The source still identifies JSearch. Previously edited sectors are preserved. Agency or contractor names alone are insufficient for reclassification.
 - JSearch highlights, additional Lever sections and supported public postings can supply more than the introductory text. A later feed match can extend an unchanged JSearch or Lever description. In Firefox, reload the assistant and refresh the posting tab. For a full capture, leave text unselected. Selections over 30 characters still take precedence.
-- Public Ashby board checks now accept up to 16 MB. Adzuna HTTP 403 responses still pause that site. A higher hourly limit cannot recover inaccessible pages. Saved listing comparisons and supported public sources continue when available. No new paid lookups are required.
 
 ## Resume imports in 1.34.0
 
@@ -69,7 +76,7 @@ Start with **Master Resume** to verify your information. The site lets you filte
 
 ## Bulk job status and the notification bell
 
-In **Application Queue**, use **Select partial** to replace your selection with incomplete Adzuna jobs in the current results, including those beyond Show more. Choose **Discovered** to return them to discovery and clear their Saved bookmarks. Choose **Archived** to remove them from the queue while preserving their current bookmarks. Select **Update status**, review the affected jobs and confirm. Drafts, original job records and submitted copies stay intact.
+In **Application Queue**, use **Select partial** to replace your selection with incomplete jobs in the current results, including those beyond Show more. Choose **Discovered** to return them to discovery and clear their Saved bookmarks. Choose **Archived** to remove them from the queue while preserving their current bookmarks. Select **Update status**, review the affected jobs and confirm. Drafts, original job records and submitted copies stay intact.
 
 You can also check jobs individually, select the rows shown, or select all filtered results. Each list has its own selection. Narrowing the filters removes hidden jobs from that selection. The same controls are available in Overview, Private Jobs, Federal Jobs, the federal shortlist preview, Recommended Jobs, both tracker layouts, search, notifications and the job pickers. **Applied** records an application you already submitted and saves a snapshot. It never sends an application.
 
@@ -110,7 +117,7 @@ JobForge recalculates reports when you load your jobs. Common headings and admin
 **Back up the data folder while JobForge is stopped before upgrading. Automatic cleanup is enabled by default.** In **Settings → Job expiration**, change the time limits, disable automatic removal, hide possibly expired jobs or preview a manual cleanup. Save any changes before previewing. Cleanup permanently removes only untouched imports. Saved jobs, manual entries, edits, notes, application history and linked documents are protected. API usage and search progress are preserved.
 
 - The **Availability** filter normally shows active and possibly expired jobs. Choose Expired to see retained closures. Application Tracker includes retained records.
-- A closing date keeps the posting active through that day. A confirmed closure becomes eligible for cleanup after 30 days. Two complete refreshes of the same employer board without the listing confirm delisting. A returning listing clears the missing status. An incomplete or failed refresh cannot establish absence. Missing search results on USAJOBS, JSearch or Adzuna never prove closure.
+- A closing date keeps the posting active through that day. A confirmed closure becomes eligible for cleanup after 30 days. Two complete refreshes of the same employer board without the listing confirm delisting. A returning listing clears the missing status. An incomplete or failed refresh cannot establish absence. Missing search results on USAJOBS or JSearch never prove closure.
 - Without a confirmed date or delisting, the default warning starts on day 31 and estimated removal on day 61. The age uses the posting date or import date and restarts when an employer board confirms the listing. For earlier employer imports the import date counts as a confirmation. A single missed board refresh waits for a second check.
 - Windows checks at startup, daily while running and after searches. The private browser workspace checks when loaded and after feed refreshes. No extra feed requests are made for cleanup.
 
@@ -157,57 +164,22 @@ The Windows tray sends one summary after each manual or scheduled refresh that i
 
 You can close the browser tab and leave JobForge running in the tray. If alerts are missing, check **Activity Logs** for new imports and **Windows Settings → System → Notifications** for banner permissions and Do not disturb.
 
-## Adzuna description queue in 1.18.0
-
-Open **Settings → Job Management** in the Windows app. Employer checks start automatically while JobForge is running, including for existing eligible Adzuna jobs. **Pause employer checks** persists across restarts. Scheduled job searches, local comparisons and automatic drafting have separate controls.
-
-### Adzuna description enrichment in 1.26.0
-
-- **Enrich all incomplete jobs** wakes the durable queue and runs local comparison if enabled. **Enrich Adzuna jobs** runs a local-only comparison on demand. Existing partial listings qualify without reimporting. The panel shows totals, reviewable alternatives, verified feeds and recent usage.
-- In **Settings → Job Management → Adzuna description enrichment**, set **Background checks per hour** to a whole number from 1 to 1,000 and click **Save hourly limit**. Version 1.24.1 defaults to 360 on new and upgraded installations. The queue adjusts its timing automatically, starting up to 12 jobs every two minutes at 360 with up to three simultaneous checks. Earlier checks still count for 60 minutes. Lowering the limit below current usage pauses new checks until space opens. Requests to each site are serialized and paced. Temporary network and server errors retry after at least one hour. JobForge honors longer Retry-After delays. **Retry failed jobs** reopens exhausted items after the third cooldown.
-- Select **Retry scheduled** or a reason to see affected jobs, attempted sources, attempts and timing. Restricted and missing pages wait for another source. Uncertain matches need review. Earlier checks may lack a recorded reason or HTTP status.
-- The waiting count identifies jobs that depend entirely on an Adzuna public page. A 403 means the site denied access. Increasing the hourly limit cannot resolve it. With discovery enabled, additional employer board links from ordinary JSearch results can reveal other routes. Greenhouse enrichment checks a compact index before requesting matching details.
-- Expand **Source health** to see how many jobs are ready or cooling down per site, remaining minutes and the last successful automatic enrichment recorded since 1.26.0. An idle host may still lack a usable listing. The worker prioritizes available employer routes and tries independent sources before falling back to eligible Adzuna pages. Jobs waiting solely on blocked sites share the site deadline.
-- Discovery includes 16 candidate board routes and recognizes embedded Greenhouse links. Candidates are checked for matching employers only. A verified job match is required to learn a new feed. Live routes can change or deny access.
-- Identical dated excerpts for the same employer, title, city and state can share a successful lookup when the donor confirms the same employer reference. Each copy is rechecked for edits and eligibility. A failed lookup applies only to the checked listing.
-- Expand **Source performance** to compare checks and successful enrichments since upgrading. A single job can use multiple sources. Pausing, restarting and changing sources retain the hourly count.
-- **Automatic sources** controls local comparison at startup and after private searches, official board checks, permitted public pages and discovery. Switches save immediately. Pausing the worker leaves ordinary feed refreshes and local comparisons independent.
-- Public page checks use the Leidos, MV Transportation and Sedgwick indexes, candidate Workday sitemaps for Capital One, Mastercard, Walmart, Boeing and RTX and clean US Adzuna detail paths built from numeric posting IDs. JobForge checks robots rules and structured JobPosting data. It never opens affiliate links, forwards tracking parameters or signs in. A recognized redirect can identify an employer board without opening the destination. Sites receive requests from your computer for public posting IDs or board names. No resume or paid API credentials are sent.
-- Supported links on saved listings or public posting pages can identify Greenhouse, Lever, Ashby and SmartRecruiters boards. An employer and job match with supporting evidence verifies a board for future private refreshes. Existing provider pauses still apply. Disabling discovery stops automatic inclusion of learned feeds without changing your configured list. New board searches use their normal IT filters.
-- Coverage depends on accessible sources. Blocked pages, incompatible links, unavailable feeds, ambiguous openings and missing location evidence may leave descriptions partial. The SmartRecruiters background lookup checks the first 100 listings. A verified board's normal feed refresh uses standard pagination.
-- **Review possible matches** groups identical excerpts and uncertain alternatives. Verify the employer and duties, then confirm only the locations that represent the same opening. You can paste a full description once for several postings.
-- Existing drafts stay unchanged. A partial match can reach 100% on limited evidence. Incomplete Adzuna jobs stay out of automatic drafting. When the full description arrives, the background queue rechecks the new match score. Review the complete requirements and regenerate drafts as needed. Choose **Settings → Workflow → Autonomy → Assisted** and save to keep drafting on demand. Advanced Firefox assistance also requires Advanced assisted mode.
-
-## Local Adzuna enrichment
-
-On Windows, click the **Settings** gear at the top right and choose **Job Management → Enrich Adzuna jobs**. This checks existing Adzuna excerpts against JSearch, Greenhouse, Lever, Ashby and SmartRecruiters postings already stored on your computer. No API calls, credentials or credits are required for this check. When enabled, it also runs after manual and scheduled private feed refreshes, including results that would otherwise be discarded as duplicates. The searches themselves use your normal provider budgets.
-
-JobForge compares the employer and job title, checks location, and looks for supporting evidence in requisition numbers, matching text and posting dates. Open an Adzuna job to see the result.
-
-- **Full description** means JobForge found a substantially longer matching posting or you supplied the description. For an automatic match, the details show the source and original excerpt. Even a longer listing may omit requirements. Confirm the details with the employer.
-- **Partial description** means the excerpt is still in use. A suitable longer listing may become available on a future refresh.
-- **Needs review** means the match was uncertain or the longer text could not be processed. The description stays unchanged. You can still paste the full posting yourself.
-
-An automatic match refreshes inferred fields and the match rating against your profile. It keeps the Adzuna link and ID, structured source fields, corrections, bookmarks, notes, drafts and application history. Manually entered jobs, user-edited descriptions, completed applications and archived postings are skipped. Previously discarded text cannot be recovered unless the listing appears again. There is no need to reset the database.
-
 ## Recommended job preparation in 1.24.0
 
 On Windows open **Recommended Jobs → Document preparation**. Save the minimum match separately. Select a tailoring mode and daily job limit (default 10), check **Automatically prepare recommended jobs** and click **Save preparation settings**. Enabling from Manual or Assisted switches to Semi-autonomous. Existing Semi-autonomous and Advanced assisted installations start enabled on upgrade, including for older eligible jobs. Uncheck and save to stop unattended preparation.
 
-- JobForge checks saved jobs on startup and after imports, profile updates, enrichment or other workspace changes. A verified resume, sufficient match score and an open, pre-application status are required. Incomplete Adzuna postings, submitted applications, expired listings and Skip recommendations are excluded.
+- JobForge checks saved jobs on startup and after imports, profile updates, description recovery or other workspace changes. A verified resume, sufficient match score and an open, pre-application status are required. Incomplete postings, submitted applications, expired listings and Skip recommendations are excluded.
 - Automatic runs prioritize the highest scores and use the saved US and active-clearance exclusions (both initially on) and the preference to hide possibly expired listings. The location and clearance checks are estimates. Search text, bookmarks and temporary stage filters only narrow manual batches.
 - **Prepare all eligible jobs** requests missing documents across all pages of the current filtered results after confirmation. This works even with automation off. Manual requests run first and bypass the automatic limit. They persist across restarts. Changing automation settings does not cancel explicit manual requests.
 - One job counts once even when it needs both documents. The limit resets at local midnight. Pending and processing show current work. Completed and failed counts cover today’s background runs. Failed jobs can be retried manually. The worker revisits eligible automatic failures the next day.
 - The worker saves missing documents from the same verified profile, leaves existing drafts unchanged and moves completed packages to **Ready for review**. The in-app bell and enabled Windows alerts report completion. Removing a current draft prevents automatic recreation for that job. Use explicit preparation to replace missing documents.
 - Leave JobForge running in the tray. No extra paid searches are required. The worker uses the configured local model or template fallback. Always review both documents and submit applications yourself.
 
-## Recommended Jobs and Adzuna in 1.10.3
+## Recommended Jobs
 
-**Recommended Jobs** ranks already imported private and federal positions against your master resume and available job details. It uses the same cutoff as **Top matches**. The default minimum is 75%. Change it directly on **Recommended Jobs** with **Minimum match (%) → Save threshold**. Partial and unconfirmed Adzuna listings stay in Private Jobs and are excluded from Recommended Jobs and Top matches until completed. Unscored, applied, archived, rejected and withdrawn jobs are excluded. US only, search, stage and Saved can narrow the list further. A job marked Review can still meet the score threshold. Check qualifications, dates and eligibility before applying. Changing the threshold does not limit feed imports.
+**Recommended Jobs** ranks already imported private and federal positions against your master resume and available job details. It uses the same cutoff as **Top matches**. The default minimum is 75%. Change it directly on **Recommended Jobs** with **Minimum match (%) → Save threshold**. Incomplete private listings stay in Private Jobs and are excluded from Recommended Jobs and Top matches until completed. Unscored, applied, archived, rejected and withdrawn jobs are excluded. US only, search, stage and Saved can narrow the list further. A job marked Review can still meet the score threshold. Check qualifications, dates and eligibility before applying. Changing the threshold does not limit feed imports.
 
-Adzuna's US search API can truncate descriptions at 500 characters. Check the original posting before relying on a match score. In the Windows job details, click **Open listing via Adzuna**, copy the employer's full description, choose **Add full description**, paste it and select **Save and re-extract fields**. JobForge recalculates the match locally, retains the original excerpt, and keeps your saved corrections, notes and drafts. Existing drafts are not regenerated. A job that drops below the cutoff stays in **Private Jobs** and **Application Tracker**.
-
-Click **Settings → Job Management → Re-evaluate all jobs** to recheck existing titles and stored text without spending search credits. Future imports separate contract type and hours, use structured location details where available and exclude predicted salary. Normal refreshes can fill missing source fields on unedited listings with the same Adzuna ID. Missing text cannot be recovered by local re-evaluation.
+Use **Settings → Job Management → Re-evaluate all jobs** to recheck stored text without spending search credits. Re-evaluation cannot recover text that the publisher omitted.
 
 ## Federal experience and qualification evidence in 1.10.2
 
@@ -219,7 +191,7 @@ The matrix keeps competency numbers with their text. **Missing evidence** groups
 
 Open **Settings → Job Management** from your profile. To refresh a field after an extraction update, choose **Re-evaluate all jobs**. JobForge rechecks locally stored descriptions including IT specialty, experience level, appointment, travel, telework and relocation. It preserves your corrections and structured source values. **Re-evaluate missing fields** focuses on blanks, N/A and unknowns. Both refresh match ratings against your current profile without calling job providers. If a description lacks evidence, existing meaningful values remain. Unspecified travel still displays the default. Each pass reports how many jobs were checked, changed and skipped.
 
-**Reset job database** previews how many jobs would be removed and kept. **Confirm reset** permanently removes untouched feed imports. JobForge retains saved or manually added jobs, edits, notes, application history, documents, answers, profiles and settings. On Windows it clears JSearch and Adzuna search progress and preserves credentials, credit usage and scheduling. The next manual or scheduled search starts over and can spend credits and rediscover old jobs. Back up your data first. The browser and Windows app keep separate workspaces.
+**Reset job database** previews how many jobs would be removed and kept. **Confirm reset** permanently removes untouched feed imports. JobForge retains saved or manually added jobs, edits, notes, application history, documents, answers, profiles and settings. On Windows it clears JSearch progress and preserves credentials, credit usage and scheduling. The next manual or scheduled search starts over and can spend credits and rediscover old jobs. Back up your data first. The browser and Windows app keep separate workspaces.
 
 In **Private Jobs** or **Federal Jobs**, check **Hide jobs over 1 week old**. Each search page remembers its own choice for the tab. Postings exactly seven days old and postings without a valid date stay visible. Use **Reset** on the search page to clear filters. Filtering leaves the Application Tracker and imports unchanged.
 
@@ -250,11 +222,11 @@ The Master template uses a centered contact line followed directly by the profes
 ## Optional search APIs on Windows
 
 1. Open **Job Source Settings**. You can pause individual board providers while retaining their configured boards. Federal searches use the official USAJOBS key and account email. Public employer boards use the slugs listed above.
-2. For JSearch, register directly at [OpenWeb Ninja](https://www.openwebninja.com/api/jsearch) and enter that service’s API key. The direct endpoint uses its own credentials. Google for Jobs coverage may include LinkedIn, Indeed, Glassdoor or ZipRecruiter and varies by location and listing. For [Adzuna](https://developer.adzuna.com/overview), enter an app ID and app key. Choose **Save credentials** on each card. Windows Credential Manager stores secrets separately from workspace backups.
-3. Check **Include** for the desired providers and click **Save settings**. In **Private Jobs**, enter a keyword and location and press **Refresh feeds**. Blank inputs use the saved defaults. **Prioritize today’s JSearch postings** starts on. JSearch requests up to five recent pages at a time, then uses remaining credits for one all-dates request. [OpenWeb Ninja](https://openwebninja.s3.us-east-1.amazonaws.com/portal/openapi/jsearch.yaml) allows up to ten jobs per page and charges one credit per page returned. The five-page default requests up to 50 jobs. To request up to 200, select 20 JSearch pages and ensure at least 20 credits remain under both limits and your provider plan. [Adzuna](https://developer.adzuna.com/activedocs) uses a separate results-per-request setting, initially 50. JobForge accepts 1–500 as a local setting. The API can return fewer or reject larger values. Turn off recent priority to restore the older JSearch modes. The single-request option applies to a provider only when both expanded search and recent priority are off. Search results are still filtered locally. Reset filters if your provider returned related roles with different wording. Verify current details on the original posting. Adzuna descriptions can be excerpts.
-4. Scheduled private API calls require both automatic refresh and the separate private API schedule checkbox. Both new providers start disabled. Limits apply per provider and local database. Defaults are 5 daily and 180 per 31 calendar days. JobForge reserves JSearch credits for all pages requested, even if a response is short or fails. Adzuna counts one unit per request. A single five-page JSearch batch can use the full default daily allowance. Manual and scheduled searches share these limits. Refreshes continue from the saved JSearch cursor or Adzuna page. Earlier pages still import if a later page fails. Set zero to pause. Provider limits, billable units, reset dates and charges may differ. Set provider-side spending limits where available. Deleting the workspace resets local counters. Credentials can be removed individually.
+2. For JSearch, register directly at [OpenWeb Ninja](https://www.openwebninja.com/api/jsearch) and enter that service’s API key. The direct endpoint uses its own credentials. Google for Jobs coverage may include LinkedIn, Indeed, Glassdoor or ZipRecruiter and varies by location and listing. Choose **Save JSearch credentials**. Windows Credential Manager stores the key separately from backups.
+3. Check **Include JSearch in private searches** and click **Save settings**. In **Private Jobs**, enter a keyword and location and press **Refresh feeds**. Blank inputs use the saved defaults. **Prioritize today’s JSearch postings** starts on. JSearch requests up to five recent pages at a time, then uses remaining credits for one all-dates request. [OpenWeb Ninja](https://openwebninja.s3.us-east-1.amazonaws.com/portal/openapi/jsearch.yaml) allows up to ten jobs per page and charges one credit per page returned. The five-page default requests up to 50 jobs. To request up to 200, select 20 JSearch pages and ensure at least 20 credits remain under both limits and your provider plan. Turn off recent priority and expanded search to use the standard single-request option.
+4. Scheduled JSearch requires automatic refresh and **Include JSearch in automatic refreshes when enabled**. The desktop reserves credits before requesting pages. Failed or short responses still count toward local budgets. Manual and scheduled searches share these limits.
 5. Hosted browser storage remains separate. Use the installed app for key-based sources. Never paste credentials into a posting, a search field or the public Sources list.
-6. In Job Source Settings, use **Test JSearch** or **Test Adzuna** after saving credentials. Each test uses one request with saved defaults and imports nothing. A connected response gives readable postings before IT and duplicate checks. Activity shows source names, counts and errors. A direct OpenWeb Ninja key is required for JSearch.
+6. Use **Test JSearch** to check credentials. This uses one credit and imports nothing.
 
 ## Local inference and scheduling
 
@@ -357,22 +329,14 @@ Choose a home state at launch, skip, or use **Use my location** and confirm the 
 
 In **Private Jobs** on Windows, leave Location empty to search your home state first. Each enabled search API moves to US results on the next refresh after it signals the end of local results. A typed location takes priority. Without a home state the saved default location still applies. Choose **United States now** to go directly to nationwide results. The area control shows the next step for each service.
 
-Manual and scheduled refreshes share the same position for matching provider, keyword and area. Changing Adzuna page size uses a separate position. Tests use credits but leave progress untouched. Positions are kept in the local database and excluded from exported backups. The first search after upgrading may revisit listings because earlier releases did not save progress. A service can reorder jobs, overlap state and US results or expire a cursor. JobForge skips duplicates and pauses on detected repeated pages or rejected cursors. Once results end, use **Restart search** to check for new jobs at the beginning of the selected area. This uses normal API credits.
+Manual and scheduled refreshes share the same position for matching provider, keyword and area. Tests use credits but leave progress untouched. Positions are kept in the local database and excluded from exported backups. The first search after upgrading may revisit listings because earlier releases did not save progress. A service can reorder jobs, overlap state and US results or expire a cursor. JobForge skips duplicates and pauses on detected repeated pages or rejected cursors. Once results end, use **Restart search** to check for new jobs at the beginning of the selected area. This uses normal API credits.
 
 **Over 1 week old** appears after seven full calendar days from the posted date. Missing dates stay untagged. **Review extracted fields** suggests IT specialty, experience level, appointment, relocation, telework and travel from the listing. Unclear matches use N/A where available. Check the original listing before relying on defaults. You can correct suggestions without changing the source posting.
 
 
-### Adzuna diagnostics
-
-Version 1.23.0 requests date sorting without the rejected `sort_dir` parameter. The diagnostic fallback remains available.
-
-With Expanded Adzuna enabled, use **Private Jobs → Refresh feeds**. On the first HTTP 400 or 422 per refresh, JobForge tries the keyword alone, then adds page size, location if selected, the past-day filter and each sort field in turn where applicable. Find **Adzuna diagnostic** in Activity Logs. Each step shows the newly added parameter and outcome. Provider details are limited to recognized words from structured error fields. An error during a step is evidence to investigate, not proof of its cause.
-
-The sequence uses up to seven additional requests within the current allocation, including up to two smaller page sizes. A failed keyword-only probe stops the provider. If sorting fails, JobForge uses the last successful filtered response and keeps that order for the saved daily continuation. Rejected location or past-day filters skip affected searches and leave any independently enabled nationwide or all-dates searches available. Probe results outside the selected scope never advance that search. Normal expanded searching can still spend the remaining day's budget.
-
 ### Expanded search recovery in 1.22.0
 
-Expanded JSearch and Expanded Adzuna automatically retry temporary server errors and timeouts up to twice per batch, within the current allocation. Retries wait at least one second and then two seconds. JSearch can step down from 20 pages to 5 to 1. From 1.22.1, Adzuna tries smaller pages when the page-size diagnostic fails. A saved Adzuna position keeps its effective page size. If sizes change, JobForge aligns the next request to the same row offset. Live listings may shift while a search runs.
+Expanded JSearch automatically retries temporary server errors and timeouts up to twice per batch, within the current allocation. Retries wait at least one second and then two seconds. JSearch can step down from 20 pages to 5 to 1. Live listings may shift while a search runs.
 
 An isolated failed query yields to the next queued search. Two consecutive exhausted server or query failures pause that provider for this refresh. Credential, access and rate-limit errors stop that provider immediately. Standard searches and connection tests keep their existing request limits.
 
@@ -394,7 +358,7 @@ JobForge uses the lowest of the per-refresh page limit, daily credits remaining 
 
 **Credits to reserve for history** defaults to zero. At the default five-page daily cap, one recent batch may take the full allowance every day. Set the reserve to 1 for up to four recent pages and one historical page. A reserve equal to your available budget leaves no room for recent searches while history is available.
 
-Use [OpenWeb Ninja's JSearch plans](https://www.openwebninja.com/api/jsearch#pricing) or [Adzuna's developer portal](https://developer.adzuna.com/login) to check or upgrade provider limits. Raising local limits does not buy credits. A 20-page daily run can reserve 620 credits in 31 days. Check your provider's billing cycle and possible overage fees before enabling automatic refresh.
+Check [OpenWeb Ninja’s JSearch plans](https://www.openwebninja.com/api/jsearch#pricing) for available allowances, billing cycles and overage fees before enabling automatic refresh.
 
 ### Expanded JSearch in 1.4.0
 
@@ -420,22 +384,3 @@ Go to **Job Source Settings → JSearch → JSearch credit limits**. Select a bu
 | Custom | Your choice | Your choice | Restores the last custom pair when you switch back. Enter whole numbers. Zero in either field pauses JSearch. |
 
 These controls preserve existing usage and leave your subscription, provider credentials and scheduled search permissions unchanged. Free and Custom keep your Expanded JSearch setting. Check your [JSearch plan](https://www.openwebninja.com/api/jsearch#pricing) before raising limits. JobForge tracks its own rolling 31 days, which may differ from your provider's billing period. An existing installation keeps its saved limits until you change them.
-
-### Adzuna request buttons and expanded search in 1.7.0
-
-On Windows, open **Job Source Settings → Adzuna** and choose a budget. Check **Include Adzuna in private searches** and select **Save settings**. Selecting a button changes only JobForge's local limits. It does not purchase a plan, activate scheduling or erase usage. Check [your account](https://developer.adzuna.com/login) for actual limits and usage.
-
-| Button | Daily target | Total | What to expect |
-|---|---:|---:|---|
-| Free | 5 | 25 trial calls | For pending activation. Counts all recorded Adzuna calls in this workspace, including tests. No automatic reset. Starts in standard search mode. |
-| API Access · £8 | 160 | 5,000 per 31 days | Enables Expanded Adzuna. Paces below 500 per day, limits requests to 50 per minute and 2,000 per 7 days. Up to 4,960 calls over 31 days at the daily target. |
-| Pro · £30 | Editable | Editable | Enables Expanded Adzuna. Enter the minute, daily, weekly and monthly limits shown in your account. Starts paused until all four values are positive. |
-| Custom | Editable | Editable | Preserves existing daily and 31-day settings on upgrade. Starts with 50 per minute and 2,000 per week. Retains values separately from Pro. |
-
-**Overview** and **Private Jobs** show the remaining budget for each enabled provider. JobForge counts one Adzuna request per page, including errors and connection tests. Manual and scheduled searches share the same local usage records. Other apps, other workspaces and provider reset dates can make these estimates differ from your account. Set any editable limit to zero to pause.
-
-In **Private Jobs**, select **Refresh feeds**. Expanded Adzuna rotates the default keyword and up to 12 additional IT specialties. A typed keyword runs by itself. With a home state and no typed location, the first searches are local and then national. Choose **United States now** to skip the local search. A typed location restricts the search to that area.
-
-Expanded mode targets half of the available requests for postings from the past day, sorted newest first, and half for all dates. It reallocates unused requests to active searches. A refresh can spend the entire remaining daily budget. Allow several minutes for 160 requests. The recent search starts over each local day, while the all-dates search continues at its saved page. Results can shift between numbered pages. Duplicate checks and repeated-page detection reduce repeat imports. Use **Restart search** to revisit completed or paused searches.
-
-For shorter runs, turn off **Expanded Adzuna**, select **Prioritize Adzuna postings from the past day** and set a page limit from 1 to 20. You can reserve part of this budget for history. With both modes off, the standard single-request option applies. The default page requests 50 listings. The service may return fewer and descriptions may be excerpts.

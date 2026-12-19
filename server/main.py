@@ -23,9 +23,7 @@ from sqlalchemy import delete, func, select
 from . import (
     ai,
     catalog,
-    description_queue,
     desktop,
-    enrichment,
     expanded,
     expiration,
     job_management,
@@ -73,7 +71,6 @@ async def lifespan(app):
     stop = desktop_stop() or Event()
     worker = None if DEMO or PREVIEW else start_scheduler(stop)
     drafting = None if DEMO or PREVIEW else preparation.start(stop)
-    descriptions = None if DEMO or PREVIEW else description_queue.start(stop)
     try:
         yield
     finally:
@@ -82,8 +79,6 @@ async def lifespan(app):
         stop.set()
         if worker:
             worker.join()
-        if descriptions:
-            descriptions.join()
         if drafting:
             drafting.join()
 
@@ -247,6 +242,9 @@ def state(db=DB, request: Request = None):
     jobs = [] if sync else [catalog.listing(j.public(), j.stamp, p, s) for j in rows(db, "job")]
     return dict(
         catalog=sync,
+        retiredCount=db.scalar(
+            select(func.count()).select_from(Record).where(Record.kind == "retired_adzuna")
+        ),
         demo=DEMO,
         desktop={"startup": desktop.enabled()} if desktop_stop() is not None else None,
         preview=bool(PREVIEW),
@@ -372,18 +370,14 @@ def providers(db=DB):
 
 class ApiKey(Input):
     key: str = Field(min_length=1, max_length=512)
-    appId: str = Field("", max_length=256)
 
 
 @app.post("/api/providers/{name}")
-def save_provider(name: Literal["JSearch", "Adzuna"], data: ApiKey, db=DB):
+def save_provider(name: Literal["JSearch"], data: ApiKey, db=DB):
     if PREVIEW or os.name != "nt":
         raise HTTPException(403, "Use the Windows installation")
-    if name == "Adzuna" and not data.appId:
-        raise HTTPException(422, "Enter the Adzuna app ID")
     try:
-        for field, value in zip(KEYS[name], (data.key, data.appId)):
-            keyring.set_password("JobForge", field, value)
+        keyring.set_password("JobForge", KEYS[name][0], data.key)
     except Exception:
         raise HTTPException(422, "Credential Manager unavailable")
     audit(db, name + " credentials updated")
@@ -392,7 +386,7 @@ def save_provider(name: Literal["JSearch", "Adzuna"], data: ApiKey, db=DB):
 # A test uses the provider's real allowance. Keep its result separate from the normal search
 # and its saved position.
 @app.post("/api/providers/{name}/test")
-def test_provider(name: Literal["JSearch", "Adzuna"], db=DB):
+def test_provider(name: Literal["JSearch"], db=DB):
     if PREVIEW or os.name != "nt":
         raise HTTPException(403, "Use the Windows installation")
     try:
@@ -407,7 +401,7 @@ def test_provider(name: Literal["JSearch", "Adzuna"], db=DB):
 
 
 @app.delete("/api/providers/{name}")
-def remove_provider(name: Literal["JSearch", "Adzuna", "USAJOBS"], db=DB):
+def remove_provider(name: Literal["JSearch", "USAJOBS"], db=DB):
     if PREVIEW or os.name != "nt":
         raise HTTPException(403, "Use the Windows installation")
     for field in KEYS[name]:
@@ -458,7 +452,7 @@ def source_analytics(db=DB):
     start = str(date.today() - timedelta(days=30))
     return dict(
         start=start,
-        usage={name: usage(db, name) for name in ("JSearch", "Adzuna")},
+        usage={name: usage(db, name) for name in ("JSearch",)},
         runs=[r.body for r in rows(db, "source_stats") if r.body["date"] >= start],
     )
 
@@ -484,7 +478,7 @@ def progress():
 
 
 @app.get("/api/search/budget")
-def search_budget(name: Literal["JSearch", "Adzuna"] = "JSearch", db=DB):
+def search_budget(name: Literal["JSearch"] = "JSearch", db=DB):
     return expanded.budget(db, settings(db), name)
 
 
@@ -497,7 +491,7 @@ def next_search(
         name: expanded.hint(s, keyword, location, nationwide, name)
         if s[name + "Expanded"]
         else plan_hint(name, query_plan(name, s, keyword, location, nationwide))
-        for name in ("JSearch", "Adzuna")
+        for name in ("JSearch",)
         if s[name]
     }
 
@@ -515,7 +509,7 @@ def search(
     db=DB,
 ):
     s = settings(db)
-    if not s["boards"].strip() and not (s["JSearch"] or s["Adzuna"]) and sector != "Federal":
+    if not s["boards"].strip() and not s["JSearch"] and sector != "Federal":
         raise HTTPException(422, "Add a public board in Job sources.")
     return discover(
         s,
@@ -590,68 +584,11 @@ def maintain(action, *args):
         search_lock.release()
 
 
-@app.post("/api/jobs/{id}/description")
-def update_job_description(id: int, request: job_management.FullDescription):
-    return maintain(job_management.replace_adzuna_description, id, request)
-
-
-# Return only counts to the settings panel. Wake the background worker after
-# maintain has committed the new preference and released its search lock.
-@app.get("/api/job-management/descriptions")
-def description_status(db=DB):
-    return dict(**description_queue.summary(db), available=not (DEMO or PREVIEW))
-
-
-@app.get("/api/job-management/description-issues")
-def description_issues(state: str = "", reason: str = "", page: int = 1, db=DB):
-    return description_queue.issues(db, state, reason, max(1, page))
-
-
-# Groups are loaded on demand so polling queue counts never transfers long descriptions.
-@app.get("/api/job-management/description-groups")
-def description_groups(db=DB):
-    return description_queue.review_groups(db)
-
-
-@app.post("/api/job-management/description-groups")
-def apply_descriptions(request: description_queue.Approval):
-    return maintain(description_queue.approve, request)
-
-
-# Register the concrete limit path before the generic queue controls.
-@app.post("/api/job-management/descriptions/limit")
-def description_limit(request: description_queue.CheckLimit):
-    if DEMO or PREVIEW:
-        raise HTTPException(409, "Employer checks require the desktop workspace.")
-    result = maintain(description_queue.set_limit, request)
-    description_queue.wake.set()
-    return result
-
-
-@app.post("/api/job-management/descriptions/{action}")
-def description_control(
-    action: Literal[
-        "run",
-        "pause",
-        "resume",
-        "retry",
-        "local",
-        "public",
-        "adzuna_pages",
-        "boards_enabled",
-        "discover",
-    ],
-):
-    if DEMO or PREVIEW:
-        raise HTTPException(409, "Employer checks require the desktop workspace.")
-    message = maintain(description_queue.control, action)
-    description_queue.wake.set()
-    return dict(message=message)
-
-
-@app.post("/api/job-management/enrich")
-def enrich_adzuna():
-    return maintain(enrichment.enrich)
+# Restoration is local only. No provider, credentials, or searches are
+# reactivated. The catalog update trigger republishes the existing IDs.
+@app.post("/api/job-management/restore-legacy")
+def restore_legacy():
+    return maintain(job_management.restore_legacy)
 
 
 @app.post("/api/job-management/review")
@@ -751,7 +688,9 @@ def correct(id: int, job: Job, db=DB):
     manual.update(k for k, v in new.items() if v != r.body.get(k, ""))
     if new["source"] == "Adzuna" and new["description"] != r.body.get("description"):
         new["enrichment"] = job_management.manual_origin(r.body)
-        new["fullDescription"] = False
+        # Manual corrections use the normal editor now. The universal
+        # description checks still evaluate the replacement text.
+        new["fullDescription"] = True
     r.body = {
         **r.body,
         **new,
@@ -1167,7 +1106,16 @@ def ext_profile(job: int | None = None, db=DB):
 def backup(db=DB):
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        for k in ["job", "profile", "answer", "settings", "revision", "activity", "file"]:
+        for k in [
+            "job",
+            "retired_adzuna",
+            "profile",
+            "answer",
+            "settings",
+            "revision",
+            "activity",
+            "file",
+        ]:
             records = list(rows(db, k))
             z.writestr(k + ".json", json.dumps([r.public() for r in records], ensure_ascii=False))
             if k == "file":
@@ -1187,7 +1135,7 @@ def erase(confirm: str, db=DB):
     with ai.lock:
         ai.cache.clear()
     if os.name == "nt":
-        for k in sum(KEYS.values(), ()):
+        for k in sum(KEYS.values(), ("adzuna_key", "adzuna_id")):
             try:
                 keyring.delete_password("JobForge", k)
             except keyring.errors.PasswordDeleteError:

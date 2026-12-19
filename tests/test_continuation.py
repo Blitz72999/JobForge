@@ -73,38 +73,6 @@ def test_pause(config, monkeypatch, issue):
     assert "New York" not in calls[-1]["query"] and "cursor" not in calls[-1]
 
 
-def test_adzuna_positions(config, monkeypatch):
-    config.update(JSearch=False, Adzuna=True, AdzunaPageSize=1, AdzunaDaily=10)
-    calls = []
-
-    def get(url, params, **kw):
-        page = url.split("/")[-1]
-        calls.append((page, params.get("where")))
-        if len(calls) == 3:
-            return httpx.Response(503)
-        row = dict(
-            title="Security Analyst",
-            company={"display_name": "Org " + page},
-            redirect_url="https://example.org/jobs/" + page,
-            id=page,
-        )
-        return httpx.Response(200, json={"count": 2, "results": [row]})
-
-    monkeypatch.setattr(aggregators.httpx, "get", get)
-    assert workflow.discover(config)["count"] == 1
-    aggregators.private_search("Adzuna", config, "", "", test=True)
-    assert workflow.discover(config)["errors"]
-    assert workflow.discover(config)["count"] == 1
-    workflow.discover(config)
-    assert calls == [
-        ("1", "New York"),
-        ("1", "New York"),
-        ("2", "New York"),
-        ("2", "New York"),
-        ("1", None),
-    ]
-
-
 def test_nonconsecutive_repeated_batch(config, monkeypatch):
     calls = []
 

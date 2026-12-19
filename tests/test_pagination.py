@@ -17,15 +17,6 @@ def jrow(i):
     )
 
 
-def adrow(i):
-    return dict(
-        title="Network Engineer",
-        company={"display_name": "Example"},
-        id=i,
-        redirect_url=f"https://example.org/job/{i}",
-    )
-
-
 @pytest.fixture
 def query(monkeypatch):
     monkeypatch.setattr(aggregators.keyring, "get_password", lambda *_: "fixture-secret")
@@ -72,28 +63,12 @@ def test_cursor_loop_stops(query):
     assert "Repeated cursor" in r["errors"][0] and "hidden-cursor" not in str(r)
 
 
-def test_adzuna_last_page(query):
-    calls, r = query(
-        "Adzuna",
-        lambda i: httpx.Response(
-            200,
-            json=dict(results=[adrow(k) for k in range((i - 1) * 50, min(i * 50, 101))], count=101),
-        ),
-    )
-    assert [url.split("/")[-1] for url, _ in calls] == ["1", "2", "3"]
-    assert all(
-        p["where"] == "Boston" and p["what"] == "network" and p["results_per_page"] == 50
-        for _, p in calls
-    )
-    assert r["count"] == 101 and not r["errors"]
-
-
 def test_scheduled_depth(query):
     calls, r = query(
-        "Adzuna",
-        lambda i: httpx.Response(200, json=dict(results=[adrow(i)], count=900)),
+        "JSearch",
+        lambda i: httpx.Response(200, json=dict(data=[jrow(i)], cursor=str(i))),
         scheduled=True,
-        AdzunaPages=2,
+        JSearchPages=2,
     )
     assert len(calls) == r["count"] == 2 and "page limit reached" in r["reports"][0]
 
@@ -112,9 +87,9 @@ def test_quota_preserves_preceding_pages(query, limit):
 
 def test_late_failure(query):
     calls, r = query(
-        "Adzuna",
+        "JSearch",
         lambda i: (
-            httpx.Response(200, json=dict(results=[adrow(i)], count=95))
+            httpx.Response(200, json=dict(data=[jrow(i)], cursor="next"))
             if i == 1
             else httpx.Response(429, text="fixture-secret")
         ),
@@ -182,24 +157,22 @@ def test_one_call_per_provider_with_full_batches(monkeypatch):
                     "data": {"jobs": [jrow(i) for i in range(200)], "cursor": "more"},
                 },
             )
-        assert url.endswith("/search/1") and params["results_per_page"] == 50
-        return httpx.Response(200, json={"results": [adrow(i) for i in range(50)], "count": 400})
+        raise AssertionError("Unexpected provider")
 
     monkeypatch.setattr(aggregators.httpx, "get", request)
     s = Settings(
         boards="",
         JSearch=True,
         JSearchRecentFirst=False,
-        Adzuna=True,
         JSearchPages=20,
         JSearchDaily=20,
     ).model_dump()
     report = workflow.discover(s, sector="Private")
-    assert len(calls) == 2 and report["count"] == 250 and not report["errors"]
+    assert len(calls) == 1 and report["count"] == 200 and not report["errors"]
     assert all("1 request" in msg for msg in report["reports"])
     with Session() as db:
         assert aggregators.usage(db, "JSearch")["today"] == 20
-        assert aggregators.usage(db, "Adzuna")["today"] == 1
+        assert aggregators.usage(db, "Adzuna")["today"] == 0
 
 
 @pytest.mark.parametrize("limit", ["JSearchDaily", "JSearchPeriod"])
@@ -217,18 +190,6 @@ def test_batch_fits_remaining_budget(monkeypatch, limit):
     assert workflow.discover(s, sector="Private")["count"] == 1
     assert "limit" in workflow.discover(s, sector="Private")["errors"][0]
     assert calls == [1, 3]
-
-
-def test_one_call_custom_adzuna_page_size(query):
-    calls, r = query(
-        "Adzuna",
-        lambda i: httpx.Response(200, json=dict(results=[adrow(i)], count=950)),
-        scheduled=True,
-        singleApiRequest=True,
-        AdzunaPageSize=100,
-    )
-    assert len(calls) == 1 and calls[0][1]["results_per_page"] == 100
-    assert r["count"] == 1 and "more available" in r["reports"][0]
 
 
 def test_batch_failure_no_retries(query):

@@ -7,14 +7,14 @@ from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
-from .adzuna_fields import HOURS, TYPE
-from .db import Record, audit, get, rows
+from .db import Record, audit, rows
 from .jobs import Job
+from .legacy_fields import HOURS, TYPE
 from .profile import Input
 
-FEEDS = {"JSearch", "Adzuna", "USAJOBS", "Greenhouse", "Lever", "Ashby", "SmartRecruiters"}
+FEEDS = {"JSearch", "USAJOBS", "Greenhouse", "Lever", "Ashby", "SmartRecruiters"}
 SUGGESTED = ("category", "level", "appointment", "relocation", "telework", "travel")
 DERIVED = SUGGESTED + (
     "skills",
@@ -101,10 +101,6 @@ def protected(j):
     return keys
 
 
-class FullDescription(Input):
-    description: str = Field(min_length=1, max_length=50000)
-
-
 def reparse(j, description):
     """Replace inferred fields while keeping explicit corrections and feed metadata."""
     locked = protected(j)
@@ -117,33 +113,6 @@ def reparse(j, description):
 
 def manual_origin(j):
     return {"excerpt": j.get("enrichment", {}).get("excerpt", j["description"])}
-
-
-# Replace the excerpt used for analysis while preserving the user's work and the original
-# provider material.
-def replace_adzuna_description(db, id, request):
-    row = get(db, "job", id)
-    j = row.body
-    if j["source"] != "Adzuna":
-        raise HTTPException(422, "This action is for Adzuna postings.")
-    if request.description == j.get("description"):
-        raise HTTPException(422, "Paste the full posting before refreshing fields.")
-    manual = corrected(j) | {"description"}
-    try:
-        fields = reparse(j, request.description)
-    except ValueError as exc:
-        raise HTTPException(422, "Check the posting for an invalid date or field.") from exc
-    original = j.get("original") or {k: j.get(k, "") for k in Job.model_fields}
-    row.body = dict(
-        j,
-        **fields,
-        original=original,
-        manualFields=sorted(manual),
-        fullDescription=True,
-        enrichment=manual_origin(j),
-    )
-    audit(db, "Adzuna posting updated from the full description")
-    return {"updated": True}
 
 
 # Rebuild eligible fields through Job validation. The selected mode controls whether populated
@@ -195,6 +164,13 @@ def review(db, request):
     return dict(total=total, changed=changed, skipped=skipped, message=message)
 
 
+def restore_legacy(db):
+    restored = db.execute(update(Record).where(Record.kind == "retired_adzuna").values(kind="job"))
+    message = f"Restored {restored.rowcount} archived listings. Searches remain disabled."
+    audit(db, message)
+    return {"message": message}
+
+
 # Check both the job and separately stored answers or revisions. A job with no visible draft
 # can still contain work worth keeping.
 def removable(db, records):
@@ -216,9 +192,11 @@ def removable(db, records):
     for row in records:
         job = row.body
         source = job["source"].split(" · ")[0]
-        legacy_import = source in FEEDS and (
-            job.get("requisition") or source in {"JSearch", "Adzuna"}
-        )
+        # Retained and deliberately restored legacy listings can no longer
+        # be fetched again. Do not silently purge them on launch.
+        if source == "Adzuna":
+            continue
+        legacy_import = source in FEEDS and (job.get("requisition") or source == "JSearch")
         imported = not job.get("manualEntry", not legacy_import)
         if (
             imported

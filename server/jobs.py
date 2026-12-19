@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 from pydantic import Field, PrivateAttr, model_validator
 
-from . import adzuna_fields, description_quality, fit, openings
+from . import description_quality, fit, legacy_fields, openings
 from .db import add, audit, rows
 from .profile import Input
 from .qualifications import (
@@ -61,7 +61,6 @@ CreditLimit = Annotated[int, Field(ge=0, le=2**53 - 1)]
 
 
 IT_TOPICS = "cybersecurity\nIT operations\nIT service desk\nnetwork engineer\npenetration tester\nsecurity engineer\nsecurity operations analyst\nsystems administrator"
-AdzunaLimits = tuple[CreditLimit, CreditLimit, CreditLimit, CreditLimit]
 
 
 # These defaults also cover older settings records. Keep validation consistent with the
@@ -71,7 +70,6 @@ class Settings(Input):
         Field(default_factory=list)
     )
     JSearch: bool = False
-    Adzuna: bool = False
     scheduleApis: bool = False
     apiQuery: str = Field("information technology", min_length=1, max_length=150)
     homeState: str = ""
@@ -82,30 +80,15 @@ class Settings(Input):
     # Expanded runs have a daily budget and a separate cap per HTTP call.
     JSearchBatchPages: int = Field(20, ge=1, le=20)
     JSearchTopics: str = Field(IT_TOPICS, max_length=2000)
-    AdzunaTopics: str = Field(IT_TOPICS, max_length=2000)
-    AdzunaExpanded: bool = False
-    AdzunaRecentFirst: bool = False
-    AdzunaHistoryReserve: int = Field(0, ge=0, le=20)
     JSearchRecentFirst: bool = True
     JSearchHistoryReserve: int = Field(0, ge=0, le=20)
     JSearchPages: int = Field(5, ge=1, le=20)
-    AdzunaPageSize: int = Field(50, ge=1, le=500)
-    AdzunaPages: int = Field(5, ge=1, le=20)
     JSearchDaily: CreditLimit = 5
     JSearchPeriod: CreditLimit = 180
     JSearchCustomLimits: tuple[CreditLimit, CreditLimit] | None = None
-    AdzunaPlan: Literal["Free", "Access", "Pro", "Custom"] = "Custom"
-    AdzunaDaily: CreditLimit = 5
-    AdzunaPeriod: CreditLimit = 180
-    AdzunaWeek: CreditLimit = 2000
-    AdzunaMinute: CreditLimit = 50
-    AdzunaCustomLimits: AdzunaLimits | None = None
-    AdzunaProLimits: AdzunaLimits | None = None
     # User-entered monthly amounts are estimates in the selected currency.
     JSearchCost: float = Field(0, ge=0, le=100000)
-    AdzunaCost: float = Field(0, ge=0, le=100000)
     JSearchCurrency: Literal["USD", "GBP", "EUR"] = "USD"
-    AdzunaCurrency: Literal["USD", "GBP", "EUR"] = "GBP"
     jobNotifications: bool = True
     notifyPrivate: bool = True
     notifyFederal: bool = True
@@ -159,14 +142,9 @@ class Settings(Input):
             or not sum(self.weights.values())
         ):
             raise ValueError("Invalid weights")
-        for name in ("JSearch", "Adzuna"):
-            topics = [x for x in getattr(self, name + "Topics").splitlines() if x.strip()]
-            if len(topics) > 12 or any(len(x) > 150 for x in topics):
-                raise ValueError(f"Use up to 12 {name} topics of 150 characters each")
-        if self.AdzunaPlan in {"Free", "Access"}:
-            trial = self.AdzunaPlan == "Free"
-            self.AdzunaDaily, self.AdzunaPeriod = (5, 25) if trial else (160, 5000)
-            self.AdzunaWeek, self.AdzunaMinute = (25, 5) if trial else (2000, 50)
+        topics = [x for x in self.JSearchTopics.splitlines() if x.strip()]
+        if len(topics) > 12 or any(len(x) > 150 for x in topics):
+            raise ValueError("Use up to 12 JSearch topics of 150 characters each")
         if self.homeState and self.homeState not in STATE_NAMES:
             raise ValueError("Choose a US state")
         if len(self.boards.splitlines()) > 20:
@@ -180,7 +158,6 @@ class Settings(Input):
 # attached when the job is ingested.
 class Job(Input):
     _search_term: str = PrivateAttr(default="")
-    _board_hints: str = PrivateAttr(default="")
     _provided: set[str] = PrivateAttr(default_factory=set)
     country: str = ""
     sector: Literal["", "Private", "Federal"] = ""
@@ -256,8 +233,8 @@ class Job(Input):
                 )
         desc = self.description
         if self.source == "Adzuna":
-            adzuna_fields.enrich(self)
-            adzuna_fields.qualifications(self)
+            legacy_fields.enrich(self)
+            legacy_fields.qualifications(self)
             # Adzuna often puts the technology and work arrangement only in the title.
             desc = self.title + "\n" + desc
         # Federal qualifications often discuss credit for part-time service
@@ -362,7 +339,11 @@ def same(a, b):
         return False
     if a.get("country") and b.get("country") and a["country"].lower() != b["country"].lower():
         return False
+    # Keep retained Adzuna history separate so it cannot suppress fresh
+    # results from an active provider during deduplication.
     shared = openings.provider(a) == openings.provider(b)
+    if not shared and "Adzuna" in (openings.provider(a), openings.provider(b)):
+        return False
     ids = bool(a["requisition"] and b["requisition"])
     if ids and shared:
         return a["requisition"].casefold() == b["requisition"].casefold()
@@ -374,12 +355,8 @@ def same(a, b):
     if key(a["title"]) != key(b["title"]) or key(a["location"]) != key(b["location"]):
         return False
     if not shared and (ids or a.get("description") or b.get("description")):
-        # Two aggregators sometimes return only a title, company and city.
-        # Keep the unverified secondary link for review, never borrow facts.
-        sparse = {openings.provider(a), openings.provider(b)} == {"Adzuna", "JSearch"} and not (
-            a.get("description") and b.get("description")
-        )
-        return bool(a["location"]) and (sparse or openings.shared_text(a, b))
+        # A retired summary must never swallow a richer import from an active feed.
+        return bool(a["location"]) and openings.shared_text(a, b)
     if shared and a["url"] and b["url"] and not ids:
         return openings.shared_text(a, b)
     return not ids
@@ -445,7 +422,6 @@ def ingest(db, job, existing=None):
         "job",
         dict(
             j,
-            **({"boardHints": job._board_hints} if job._board_hints else {}),
             manualEntry=existing is None,
             sourceFields=sorted(job._provided),
             status="Discovered",

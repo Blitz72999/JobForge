@@ -14,9 +14,9 @@ from fastapi import HTTPException
 from pydantic import Field
 from sqlalchemy import text
 
-from . import adzuna_fields, description_quality, description_queue, enrichment, job_management
-from .db import Record, Session, audit, get, latest, now
-from .employer_pages import AGENT, PublicPages
+from . import description_quality, job_management, legacy_fields
+from .db import Record, Session, add, audit, get, latest, now
+from .employer_pages import AGENT, PublicPages, role
 from .feeds import complete_text
 from .profile import Input
 from .workflow import mutex
@@ -128,8 +128,8 @@ def apply(db, row, page, method):
         dict(j, description=body, fullDescription=True)
     ):
         return False
-    org, title = enrichment.role(j)
-    other, new_title = enrichment.role(page.model_dump())
+    org, title = role(j)
+    other, new_title = role(page.model_dump())
     overlap = " ".join(old.casefold().split())[:110]
     same_intro = len(overlap) >= 70 and overlap in " ".join(body.casefold().split())
     if (other and org != other) or (not same_intro and (not new_title or new_title != title)):
@@ -149,7 +149,7 @@ def apply(db, row, page, method):
     # Preserve structured feed highlights and add only new lines. Never
     # override an explicit correction, even when the user cleared a field.
     parsed = SimpleNamespace(description=body, required="", preferred="")
-    adzuna_fields.qualifications(parsed)
+    legacy_fields.qualifications(parsed)
     for key in ("required", "preferred"):
         if key in job_management.corrected(j):
             continue
@@ -271,7 +271,14 @@ def parse_public(url, html):
     )
 
 
-pages = PublicPages(lambda delay: time.sleep(delay), description_queue.remember_block)
+def remember_block(host, until, reason="Source cooldown"):
+    # Keep cooldowns across restarts without scheduling any background work.
+    with mutex, Session.begin() as db:
+        blocks = latest(db, "description_cooldowns")
+        add(db, "description_cooldowns", {**blocks, host: until})
+
+
+pages = PublicPages(lambda delay: time.sleep(delay), remember_block)
 
 
 def check_public(id):

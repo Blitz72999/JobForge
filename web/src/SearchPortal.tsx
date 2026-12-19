@@ -5,7 +5,6 @@ import { Signals, Pay, collapse } from "./Openings";
 import { JobBatch, JobCheck } from "./JobBatch";
 import { Availability } from "./ExpirationControls";
 import { FederalApplication } from "./FederalApplication";
-import { AdzunaStatus } from "./AdzunaStatus";
 import { ActionsButton } from "./JobTools";
 import { SearchCredits } from "./SearchCredits";
 import { inState, stateOptions } from "./usLocation";
@@ -132,9 +131,7 @@ export function SearchPortal({
     .sort(rank)
     .slice(0, size);
   const enabled =
-    hosted || fed
-      ? []
-      : ["JSearch", "Adzuna"].filter((key) => state.settings[key]);
+    hosted || fed ? [] : ["JSearch"].filter((key) => state.settings[key]);
   const hasBoards =
     enabled.length > 0 ||
     state.settings.boards
@@ -364,17 +361,6 @@ export function SearchPortal({
               {enabled.includes("JSearch") &&
                 !state.settings.JSearchExpanded &&
                 `JSearch requests up to ${state.settings.JSearchPages * 10} jobs using up to ${state.settings.JSearchPages} credits. `}
-              {enabled.includes("Adzuna") &&
-                (state.settings.AdzunaExpanded
-                  ? "Expanded Adzuna can use today’s remaining budget on recent and older postings. " +
-                    (f.q.trim()
-                      ? "Only your typed keyword will be used. "
-                      : "Saved IT topics are included. ")
-                  : state.settings.AdzunaRecentFirst
-                    ? `Adzuna checks the past day first and requests up to ${state.settings.AdzunaPages} pages including history. `
-                    : state.settings.singleApiRequest
-                      ? `Adzuna requests ${state.settings.AdzunaPageSize} results. `
-                      : `Adzuna requests ${state.settings.AdzunaPageSize} results per page with a page limit of ${state.settings.AdzunaPages}. `)}
               Usage limits apply.
             </p>
           </div>
@@ -730,10 +716,9 @@ export function SearchPortal({
                 <span>
                   <b>{j.title}</b>
                   <Signals job={j} />
-                  <AdzunaStatus job={j} />
                   <FederalApplication job={j} compact />
                   <Availability job={j} />
-                  {j.source !== "Adzuna" && <small>{j.source}</small>}
+                  <small>{j.source}</small>
                   {j.sample && <span className="sampleLabel">Sample</span>}
                   <small>
                     {j.company} · {j.location || "Location unlisted"}{" "}
@@ -775,29 +760,21 @@ export function SearchPortal({
               </button>
               <span className="listingPay">
                 <Pay job={j} />
-                {j.source === "Adzuna" && (
-                  <a
-                    className="adzuna"
-                    href="https://www.adzuna.com/"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Adzuna
-                  </a>
-                )}
               </span>
               <button className="link" onClick={() => open(j.id)}>
                 {j.report?.score != null ? (
                   <span className="score">{j.report.score}% match</span>
                 ) : issueOf(j) ? (
-                  <span className="postingAge" title={issueOf(j)}>
+                  <span className="descriptionStatus review" title={issueOf(j)}>
                     Check description
                   </span>
                 ) : (
                   "Review"
                 )}
                 {scoreWarning(j) && (
-                  <small className="postingAge">{scoreWarning(j)}</small>
+                  <small className="descriptionStatus review">
+                    {scoreWarning(j)}
+                  </small>
                 )}
                 <PostingAge posted={j.posted} />
               </button>

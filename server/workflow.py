@@ -7,7 +7,7 @@ from threading import Event, Lock, RLock, Thread
 from fastapi import HTTPException
 from sqlalchemy import select, text
 
-from . import adzuna_fields, desktop, enrichment, expiration
+from . import desktop, expiration
 from .aggregators import (
     SourceError,
     batch_report,
@@ -41,7 +41,8 @@ mutex = RLock()
 # Overlay stored choices on current defaults so existing installations can gain new fields
 # without losing their settings.
 def settings(db):
-    saved = latest(db, "settings")
+    # Never send obsolete provider controls back to the settings form.
+    saved = {k: v for k, v in latest(db, "settings").items() if not k.startswith("Adzuna")}
     defaults = Settings().model_dump()
     if saved and "autoFeeds" not in saved and not saved.get("boards", "").strip():
         saved = {**saved, "boards": defaults["boards"]}
@@ -312,7 +313,6 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
     new_federal = 0
     errors = []
     reports = []
-    duplicate_postings = []
     lines = [line.strip() for line in s["boards"].splitlines() if line.strip()]
     # Verified employer boards participate in the usual import, IT filtering,
     # provider pause and duplicate checks. Keep metered sources independent.
@@ -332,7 +332,8 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
         return {"count": 0, "errors": ["Enable USAJOBS in Job Source Settings."]}
     sources = [(line, False) for line in dict.fromkeys(lines) if line.split()[0] not in paused]
     if sector != "Federal" and (not scheduled or s["scheduleApis"]):
-        sources.extend((name, True) for name in ("JSearch", "Adzuna") if s[name])
+        if s["JSearch"]:
+            sources.append(("JSearch", True))
     if not sources and not scheduled:
         return {"count": 0, "errors": ["Enable a source in Job Source Settings."]}
     for line, metered in sources:
@@ -447,25 +448,12 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
                     r.body = dict(r.body, listingBoard=line, boardSeen=date.today().isoformat())
                 if not created:
                     expiration.refresh_dates(r, job)
-                    # A duplicate JSearch result can supply new board routes
-                    # for older excerpts without replacing the saved job.
-                    if (
-                        job._board_hints
-                        and r.body.get("source", "").split(" · ")[0] == "JSearch"
-                        and r.body.get("company") == job.company
-                        and not r.body.get("manualEntry")
-                    ):
-                        r.body = dict(r.body, boardHints=job._board_hints)
-                    if job.source.split(" · ")[0] in enrichment.SOURCES:
-                        duplicate_postings.append(j)
-                    if job.source == r.body["source"] == "Adzuna":
-                        adzuna_fields.backfill(r, job)
                     if job.source.split(" · ")[0] in {"Lever", "JSearch"}:
                         repair_description(r, job)
                     if job.source == r.body["source"] == "USAJOBS":
                         repair_federal(r, job)
                     continue
-                # preparation.py evaluates committed jobs after enrichment.
+                # preparation.py evaluates committed jobs after the import.
                 # The same limit covers scheduled and manual discovery.
                 new += 1
                 if federal(j):
@@ -486,8 +474,6 @@ def _discover(s, keyword, scheduled, sector, series, location, nationwide, resta
         )
     with mutex, Session.begin() as db:
         db.connection().exec_driver_sql("BEGIN IMMEDIATE")
-        if any(not name.startswith("USAJOBS ") for name, _ in sources):
-            enrichment.enrich(db, duplicate_postings, automatic=True)
         expiration.cleanup(db, {**s, **latest(db, "settings")}, automatic=True)
         for report in reports:
             audit(db, report)
@@ -535,7 +521,7 @@ def schedule(stop: Event):
                 if not s["autoFeeds"] or not (
                     s["boards"].strip()
                     or discovered_boards(db)
-                    or (s["scheduleApis"] and (s["JSearch"] or s["Adzuna"]))
+                    or (s["scheduleApis"] and s["JSearch"])
                 ):
                     continue
                 if time.time() - latest(db, "run").get("time", 0) < s["interval"] * 3600:

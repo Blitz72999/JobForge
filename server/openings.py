@@ -153,7 +153,7 @@ def remember(row, incoming):
         sources.append(item)
     if sources != j.get("copies", []):
         updates["copies"] = sources[-40:]
-    # Keep Adzuna's independent confidence checks and respect edits,
+    # Leave historical Adzuna copies intact and respect edits,
     # imported originals and completed packages. A longer matching employer
     # posting can supply missing detail without losing the first text.
     if (

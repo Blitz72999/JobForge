@@ -1,7 +1,5 @@
-# Interprets the short descriptions and structured metadata available from Adzuna. Keep work
-# schedule separate from contract type.
-"""Evidence available in Adzuna's short US search results."""
-
+# Interpret older stored schedule fields offline. The section parser is also used
+# by posting_recovery for new descriptions captured from public pages or Firefox.
 import re
 
 HOURS = re.compile(r"\b(full|part)[ -]?time\b", re.I)
@@ -9,30 +7,6 @@ TYPE = re.compile(
     r"\b(permanent(?! residen)|temporary|contract(?! (?:award|management|requirements))|internship)\b",
     re.I,
 )
-
-
-# Only treat an explicit country component as country evidence. The display label may contain
-# just a city and county.
-def location(place):
-    area = [x.strip() for x in place.get("area") or [] if isinstance(x, str) and x.strip()]
-    us = bool(
-        area and area[0].casefold() in {"us", "usa", "united states", "united states of america"}
-    )
-    parts = area[1:] if us else area
-    label = (place.get("display_name") or "").strip()
-    if not label and parts:
-        label = ", ".join(dict.fromkeys([parts[-1], parts[0]]))
-    return label, "US" if us else ""
-
-
-def contract(record):
-    schedule = {"full_time": "Full-time", "part_time": "Part-time"}.get(
-        record.get("contract_time"), ""
-    )
-    appointment = {"contract": "Contract", "permanent": "Permanent"}.get(
-        record.get("contract_type"), ""
-    )
-    return dict(schedule=schedule, appointment=appointment, employment=schedule or appointment)
 
 
 def enrich(job):
@@ -84,28 +58,3 @@ def qualifications(job):
     for field, entries in sections.items():
         if entries and not getattr(job, field):
             setattr(job, field, "\n".join(entries)[:4000])
-
-
-# On a repeat import, fill missing fields for the same ad while leaving user corrections and
-# application records intact.
-def backfill(row, incoming):
-    """Recover missing provider fields on a normal refresh of the same ad."""
-    old = row.body
-    if (
-        not incoming.requisition
-        or incoming.requisition != old.get("requisition")
-        or old.get("applied")
-        or old.get("original")
-        or old.get("manualEntry")
-    ):
-        return
-    fields = {"country", "location", "salary", "schedule", "employment", "appointment", "posted"}
-    additions = {
-        k: getattr(incoming, k)
-        for k in fields & incoming._provided
-        if not old.get(k) and k not in old.get("manualFields", [])
-    }
-    if additions:
-        if "sourceFields" in old:
-            additions["sourceFields"] = sorted(set(old["sourceFields"]).union(additions))
-        row.body = {**old, **additions, "analysis": None}

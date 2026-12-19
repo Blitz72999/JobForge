@@ -20,3 +20,6 @@ def fresh_data():
     migrate()
     with Session.begin() as db:
         db.execute(delete(Record))
+        # Deleting the previous fixture's jobs creates catalog tombstones.
+        # Isolate incremental synchronization tests from those older changes.
+        db.connection().exec_driver_sql("DELETE FROM job_changes")

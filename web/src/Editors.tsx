@@ -9,7 +9,6 @@ import { SkillReview, reviewSource } from "./SkillReview";
 import { skillSuggestions } from "./skillSuggestions";
 import { Availability, ExpirationControls } from "./ExpirationControls";
 import { FederalApplication } from "./FederalApplication";
-import { AdzunaStatus } from "./AdzunaStatus";
 import { JobManagement } from "./JobManagement";
 import { JobSelect } from "./JobTools";
 import { scoreWarning } from "./PrivateMatches";
@@ -735,118 +734,6 @@ function MissingEvidence({ items }: { items: string[] }) {
   );
 }
 
-// Let users supply the full posting when the feed only provided an excerpt. Re-evaluation then
-// has more text to work from.
-function AdzunaDescription({
-  job,
-  run,
-  dirty,
-}: {
-  job: Job;
-  run: Run;
-  dirty: boolean;
-}) {
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  return (
-    <section className="inset adzunaDetails">
-      <div className="toolbar">
-        <h3>
-          {job.enrichment?.source
-            ? "Matched with " + job.enrichment.source
-            : job.fullDescription
-              ? "Full description added"
-              : "Adzuna search result"}
-        </h3>
-        <AdzunaStatus job={job} />
-      </div>
-      <p>
-        {job.enrichment?.url
-          ? "Fields and match ratings use the employer’s posting. Existing drafts stay unchanged."
-          : job.enrichment?.source
-            ? "Fields and match ratings use the longer listing found locally. Check the original before applying. Existing drafts stay unchanged."
-            : job.fullDescription
-              ? "Fields and match ratings use your pasted posting. Existing drafts stay unchanged."
-              : job.enrichment?.reason ||
-                "Adzuna limits search descriptions to 500 characters. Qualifications may be missing from this match."}
-      </p>
-      {job.enrichment?.url && (
-        <a href={job.enrichment.url} target="_blank" rel="noreferrer">
-          View employer posting ↗
-        </a>
-      )}
-      {!job.fullDescription && job.employerCheck?.reason && (
-        <p className="hint">
-          {job.employerCheck.reason}{" "}
-          {job.employerCheck.source && job.employerCheck.source + " · "}
-          {!job.employerCheck.after
-            ? job.employerCheck.state === "review"
-              ? "Check possible matches in Job Management."
-              : "Waiting for another source."
-            : job.employerCheck.attempts >= 3
-              ? "Automatic attempts exhausted."
-              : "Next check after " +
-                new Date(job.employerCheck.after * 1000).toLocaleString() +
-                "."}
-        </p>
-      )}
-      {job.enrichment?.excerpt && (
-        <details>
-          <summary>Original Adzuna excerpt</summary>
-          <p>{job.enrichment.excerpt}</p>
-        </details>
-      )}
-      {job.url && (
-        <a className="link" href={job.url} target="_blank" rel="noreferrer">
-          Open listing via Adzuna <ExternalLink size={14} />
-        </a>
-      )}
-      <details>
-        <summary>
-          {job.fullDescription
-            ? "Update full description"
-            : "Add full description"}
-        </summary>
-        <label>
-          Full job description
-          <textarea
-            rows={7}
-            maxLength={50000}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Paste the employer’s full posting, including qualifications."
-          />
-        </label>
-        <p className="hint">
-          {dirty
-            ? "Save your edits under Review extracted fields first."
-            : "Replaces the stored description and refreshes inferred fields locally. Saved corrections, notes and drafts are kept."}
-        </p>
-        <button
-          className="btn primary"
-          disabled={
-            busy || dirty || !text.trim() || text.trim() === job.description
-          }
-          onClick={async () => {
-            setBusy(true);
-            const result = await run(
-              () =>
-                request("jobs/" + job.id + "/description", {
-                  description: text,
-                }),
-              "Description and extracted fields updated",
-            );
-            if (result) setText("");
-            setBusy(false);
-          }}
-        >
-          Save and re-extract fields
-        </button>
-      </details>
-    </section>
-  );
-}
-
 // Seed the editor from the saved job and inferred fields. Keep the original separate for
 // comparison when saving.
 function jobFieldsForEdit(j: Job) {
@@ -1046,14 +933,6 @@ export function JobDetails({
           <p>{j.firstDescription || "No text was supplied."}</p>
         </details>
       )}
-      {!hosted && j.source === "Adzuna" && (
-        <AdzunaDescription
-          key={j.description}
-          job={j}
-          run={run}
-          dirty={dirty}
-        />
-      )}
       {r ? (
         <div className="inset">
           <div className="between">
@@ -1213,16 +1092,6 @@ export function JobDetails({
       )}
       <details>
         <summary>Posting · {j.source}</summary>
-        {j.source === "Adzuna" && (
-          <a
-            href="https://www.adzuna.com/"
-            className="adzuna"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Adzuna
-          </a>
-        )}
         {j.source === "USAJOBS" ? (
           <div className="federalText">
             {(j.description || "See the original announcement.")
@@ -2417,125 +2286,7 @@ function JSearchLimits({ v, set }: Form) {
   );
 }
 
-const adzunaFields = [
-  ["AdzunaDaily", "daily budget"],
-  ["AdzunaPeriod", "31-day limit"],
-  ["AdzunaWeek", "7-day limit"],
-  ["AdzunaMinute", "per-minute limit"],
-] as const;
-function validAdzuna(v: Data) {
-  return adzunaFields.every(([key]) => validLimit(v[key]));
-}
-// Validate the related Adzuna usage windows together before passing the settings back to the
-// form.
-function AdzunaLimits({ v, set }: Form) {
-  const mode = v.AdzunaPlan;
-  const editable = mode === "Custom" || mode === "Pro";
-  const options = {
-    Free: "5 daily\n25 trial calls total",
-    Access: "160 daily\n5,000 per 31 days",
-    Pro: "Use your Pro limits",
-    Custom: "Set request limits",
-  };
-  function choose(next: string) {
-    if (next === mode) {
-      if (next === "Access" || next === "Pro")
-        set({ ...v, AdzunaExpanded: true });
-      return;
-    }
-    const updated: Data = { ...v, AdzunaPlan: next };
-    if (editable && validAdzuna(v))
-      updated["Adzuna" + mode + "Limits"] = adzunaFields.map(([key]) => v[key]);
-    const values =
-      next === "Free"
-        ? [5, 25, 25, 5]
-        : next === "Access"
-          ? [160, 5000, 2000, 50]
-          : (updated["Adzuna" + next + "Limits"] ??
-            (next === "Pro" ? [0, 0, 0, 0] : [5, 180, 2000, 50]));
-    adzunaFields.forEach(([key], i) => {
-      updated[key] = values[i];
-    });
-    updated.AdzunaExpanded =
-      next === "Access" ||
-      next === "Pro" ||
-      (next === "Custom" && v.AdzunaExpanded);
-    if (next === "Free") updated.AdzunaRecentFirst = false;
-    set(updated);
-  }
-  return (
-    <div className="jsearchLimits">
-      <h3>Adzuna request limits</h3>
-      <div
-        className="budgetChoices"
-        role="group"
-        aria-label="Adzuna request limits"
-      >
-        {Object.entries(options).map(([name, desc]) => (
-          <button
-            key={name}
-            type="button"
-            aria-pressed={name === mode}
-            onClick={() => choose(name)}
-          >
-            <b>
-              {name === "Access"
-                ? "API Access · £8"
-                : name === "Pro"
-                  ? "Pro · £30"
-                  : name}
-              {mode === name && <Check size={16} aria-hidden="true" />}
-            </b>
-            <span>{desc}</span>
-          </button>
-        ))}
-      </div>
-      {editable && (
-        <div className="fields">
-          {adzunaFields.map(([key, label]) => (
-            <label key={key}>
-              Adzuna {label}
-              <input
-                type="number"
-                min="0"
-                max={Number.MAX_SAFE_INTEGER}
-                step="1"
-                value={v[key]}
-                aria-invalid={!validLimit(v[key])}
-                onChange={(e) =>
-                  set({
-                    ...v,
-                    [key]: e.target.value === "" ? "" : Number(e.target.value),
-                  })
-                }
-              />
-            </label>
-          ))}
-        </div>
-      )}
-      {!validAdzuna(v) ? (
-        <p role="alert">Enter whole numbers of requests, zero or higher.</p>
-      ) : (
-        <p className="hint">
-          {mode === "Free"
-            ? "For pending activation. Counts all Adzuna calls recorded in this workspace, including connection tests. The 25 calls do not reset."
-            : mode === "Access"
-              ? "Paced at 160 of 500 daily requests, up to 4,960 in 31 days. Limits also apply at 50 per minute and 2,000 per week."
-              : (mode === "Pro"
-                  ? "Enter all four limits from your Adzuna Pro account. "
-                  : "") +
-                (adzunaFields.some(([key]) => !v[key])
-                  ? "Adzuna is paused while any limit is zero."
-                  : "Expanded search paces requests across 31 days.")}{" "}
-          Save settings to apply. Changing buttons keeps usage and does not
-          change your subscription.
-        </p>
-      )}
-    </div>
-  );
-}
-
-// Show provider-specific controls while sharing the credential and search configuration flow.
+// JSearch is the only metered private search. Its usage history survives upgrades.
 function SearchProvider({
   name,
   v,
@@ -2559,19 +2310,15 @@ function SearchProvider({
           className="link"
           target="_blank"
           rel="noreferrer"
-          href={
-            name === "JSearch"
-              ? "https://www.openwebninja.com/api/jsearch"
-              : "https://developer.adzuna.com/overview"
-          }
+          href={"https://www.openwebninja.com/api/jsearch"}
         >
           Get credentials ↗
         </a>
       </div>
       <p>
-        {name === "JSearch"
-          ? "Test JSearch checks only one page (up to 10 jobs). Use a direct OpenWeb Ninja key. RapidAPI keys use a different service. Google for Jobs may include LinkedIn, Indeed, Glassdoor and ZipRecruiter. Coverage varies."
-          : "Search Adzuna’s US listings using your app ID and app key. Check full requirements on the original listing."}
+        Test JSearch checks only one page (up to 10 jobs). Use a direct OpenWeb
+        Ninja key. RapidAPI keys use a different service. Google for Jobs may
+        include LinkedIn, Indeed, Glassdoor and ZipRecruiter. Coverage varies.
       </p>
       <label className="check">
         <input
@@ -2583,15 +2330,10 @@ function SearchProvider({
       </label>
       <p className={info?.ready ? "mint" : ""}>
         {info?.ready ? "Credentials stored" : "Credentials required"} ·{" "}
-        {info?.today ?? 0}{" "}
-        {name === "JSearch" ? "credits reserved" : "requests"} today ·{" "}
-        {info?.period ?? 0} in 31 days
+        {info?.today ?? 0} credits reserved today · {info?.period ?? 0} in 31
+        days
       </p>
-      {name === "JSearch" ? (
-        <JSearchLimits v={v} set={set} />
-      ) : (
-        <AdzunaLimits v={v} set={set} />
-      )}
+      <JSearchLimits v={v} set={set} />
       <div className="expandedPlan">
         <label className="check">
           <input
@@ -2604,51 +2346,45 @@ function SearchProvider({
           Expanded {name}
         </label>
         <p>
-          {name === "JSearch"
-            ? "Search multiple IT specialties and automatically follow available pages."
-            : "Rotate IT specialties one page per request. A full £8 plan refresh takes at least three minutes."}{" "}
-          A refresh can use the entire daily budget, including scheduled runs.
+          Search multiple IT specialties and automatically follow available
+          pages. A refresh can use the entire daily budget, including scheduled
+          runs.
         </p>
         {v[name + "Expanded"] && (
           <>
-            {name === "JSearch" && (
-              <>
-                <label>
-                  JSearch pages per request
-                  <select
-                    value={v.JSearchBatchPages}
-                    onChange={(e) =>
-                      set({ ...v, JSearchBatchPages: Number(e.target.value) })
-                    }
-                  >
-                    {Array.from({ length: 20 }, (_, i) => i + 1)
-                      .reverse()
-                      .map((n) => (
-                        <option value={n} key={n}>
-                          {n} {n === 1 ? "page" : "pages"} · up to {n * 10} jobs
-                        </option>
-                      ))}
-                  </select>
-                </label>
-                <p className="hint">
-                  Each page costs one credit. If a large request returns just 10
-                  jobs, JobForge switches to single pages for the rest of that
-                  refresh. Choose 1 page to use one credit at a time from the
-                  start.
-                </p>
-                <p>
-                  At your daily limit, up to{" "}
-                  {Number(v.JSearchDaily * 10).toLocaleString("en-US")} listings
-                  could be returned before filtering, duplicates and rolling
-                  limits. Save settings, then use Private Jobs → Refresh feeds.
-                </p>
-              </>
-            )}
+            <>
+              <label>
+                JSearch pages per request
+                <select
+                  value={v.JSearchBatchPages}
+                  onChange={(e) =>
+                    set({ ...v, JSearchBatchPages: Number(e.target.value) })
+                  }
+                >
+                  {Array.from({ length: 20 }, (_, i) => i + 1)
+                    .reverse()
+                    .map((n) => (
+                      <option value={n} key={n}>
+                        {n} {n === 1 ? "page" : "pages"} · up to {n * 10} jobs
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <p className="hint">
+                Each page costs one credit. If a large request returns just 10
+                jobs, JobForge switches to single pages for the rest of that
+                refresh. Choose 1 page to use one credit at a time from the
+                start.
+              </p>
+              <p>
+                At your daily limit, up to{" "}
+                {Number(v.JSearchDaily * 10).toLocaleString("en-US")} listings
+                could be returned before filtering, duplicates and rolling
+                limits. Save settings, then use Private Jobs → Refresh feeds.
+              </p>
+            </>
             <p>
-              JobForge targets half the available budget for{" "}
-              {name === "JSearch"
-                ? "today’s postings"
-                : "postings from the past day"}{" "}
+              JobForge targets half the available budget for today’s postings
               and half for history. Unused requests move to active searches. A
               typed location limits all searches to that area.
             </p>
@@ -2658,9 +2394,7 @@ function SearchProvider({
               fields={
                 name +
                 "Topics:" +
-                (name === "JSearch"
-                  ? "Additional IT searches"
-                  : "Adzuna IT searches") +
+                "Additional IT searches" +
                 " (one per line, up to 12):area"
               }
             />
@@ -2671,60 +2405,23 @@ function SearchProvider({
           </>
         )}
       </div>
-      {name === "Adzuna" && (
-        <>
-          <Fields
-            v={v}
-            set={set}
-            fields="AdzunaPageSize:Adzuna results per request (1–500):number"
-          />
-          {!v.AdzunaExpanded && (
-            <>
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={v.AdzunaRecentFirst}
-                  onChange={(e) =>
-                    set({ ...v, AdzunaRecentFirst: e.target.checked })
-                  }
-                />
-                Prioritize Adzuna postings from the past day
-              </label>
-              {v.AdzunaRecentFirst && (
-                <>
-                  <p>
-                    Recent pages restart daily. Keep some requests for older
-                    results even when there are many new listings.
-                  </p>
-                  <Fields
-                    v={v}
-                    set={set}
-                    fields="AdzunaHistoryReserve:Adzuna requests to reserve for history per refresh (0–20):number"
-                  />
-                </>
-              )}
-            </>
-          )}
-        </>
+      {!v[name + "Expanded"] && (
+        <Fields
+          v={v}
+          set={set}
+          fields={
+            name +
+            "Pages:" +
+            name +
+            " pages per refresh:select:" +
+            Array.from({ length: 20 }, (_, i) => i + 1).join(",")
+          }
+        />
       )}
-      {!v[name + "Expanded"] &&
-        (name === "JSearch" || v.AdzunaRecentFirst || !v.singleApiRequest) && (
-          <Fields
-            v={v}
-            set={set}
-            fields={
-              name +
-              "Pages:" +
-              name +
-              " pages per refresh:select:" +
-              Array.from({ length: 20 }, (_, i) => i + 1).join(",")
-            }
-          />
-        )}
       <p>
-        {name === "JSearch"
-          ? "Each page contains up to 10 jobs and costs one credit. JobForge reserves the requested credits before sending, including failed or short responses. Your remaining limits can reduce the batch."
-          : "JobForge requests 50 results by default. Your Adzuna plan may cap results or reject larger sizes. A smaller value can resolve a page-size error."}
+        Each page contains up to 10 jobs and costs one credit. JobForge reserves
+        the requested credits before sending, including failed or short
+        responses. Your remaining limits can reduce the batch.
       </p>
       <p>
         These limits only control JobForge.{" "}
@@ -2732,16 +2429,12 @@ function SearchProvider({
           className="link"
           target="_blank"
           rel="noreferrer"
-          href={
-            name === "JSearch"
-              ? "https://www.openwebninja.com/api/jsearch#pricing"
-              : "https://developer.adzuna.com/login"
-          }
+          href={"https://www.openwebninja.com/api/jsearch#pricing"}
         >
           View {name} plans and limits ↗
         </a>
       </p>
-      {name === "JSearch" && !v.JSearchExpanded && (
+      {!v.JSearchExpanded && (
         <>
           <label className="check">
             <input
@@ -2790,19 +2483,12 @@ function SearchProvider({
       <Fields
         v={secret}
         set={edit}
-        fields={
-          (name === "Adzuna" ? "appId:Adzuna app ID:password|" : "") +
-          "key:" +
-          name +
-          " API key:password"
-        }
+        fields={"key:" + name + " API key:password"}
       />
       <div className="toolbar">
         <button
           className="btn"
-          disabled={
-            !secret.key?.trim() || (name === "Adzuna" && !secret.appId?.trim())
-          }
+          disabled={!secret.key?.trim()}
           onClick={() =>
             run(
               async () => {
@@ -3076,9 +2762,7 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
       disabled={
         page === "Job Source Settings" &&
         !hosted &&
-        (!validLimit(v.JSearchDaily) ||
-          !validLimit(v.JSearchPeriod) ||
-          !validAdzuna(v))
+        (!validLimit(v.JSearchDaily) || !validLimit(v.JSearchPeriod))
       }
       onClick={() => run(() => request("settings", v), "Settings saved")}
     >
@@ -3090,7 +2774,11 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
     return (
       <div className="two">
         <small className="versionInfo">JobForge v{version}</small>
-        <JobManagement run={run} jobs={state.jobs} />
+        <JobManagement
+          run={run}
+          jobs={state.jobs}
+          archived={state.retiredCount}
+        />
         <ExpirationControls
           settings={state.settings}
           run={run}
@@ -3140,10 +2828,10 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
         <section className="card pane">
           <h2>JobForge for Windows</h2>
           <p>
-            Use the Windows app for JSearch, Adzuna, USAJOBS, scheduled
-            searches, Ollama and direct posting imports from Firefox. Extract
-            the ZIP to a private writable folder and run START_JOBFORGE.bat.
-            Open localhost:3000 on your PC.
+            Use the Windows app for JSearch, USAJOBS, scheduled searches, Ollama
+            and direct posting imports from Firefox. Extract the ZIP to a
+            private writable folder and run START_JOBFORGE.bat. Open
+            localhost:3000 on your PC.
           </p>
           <a href="/JobForge-Windows.zip" download className="btn primary">
             <Download />
@@ -3517,10 +3205,9 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
               checked={v.scheduleApis}
               onChange={(e) => set({ ...v, scheduleApis: e.target.checked })}
             />
-            Also include enabled private APIs in automatic refreshes
+            Include JSearch in automatic refreshes when enabled
           </label>
-          {(!(v.AdzunaExpanded || v.AdzunaRecentFirst) ||
-            !(v.JSearchExpanded || v.JSearchRecentFirst)) && (
+          {!v.JSearchExpanded && !v.JSearchRecentFirst && (
             <label className="check">
               <input
                 type="checkbox"
@@ -3529,11 +3216,7 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
                   set({ ...v, singleApiRequest: e.target.checked })
                 }
               />
-              {v.JSearchRecentFirst || v.JSearchExpanded
-                ? "One Adzuna request per refresh"
-                : v.AdzunaRecentFirst || v.AdzunaExpanded
-                  ? "One JSearch request per refresh"
-                  : "One request per API per refresh"}
+              One JSearch request per refresh
             </label>
           )}
           <p>
@@ -3543,22 +3226,25 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
             positions unchanged.
           </p>
         </section>
-        {!state.preview &&
-          ["JSearch", "Adzuna"].map((name) => (
-            <SearchProvider
-              key={name}
-              {...{ name, v, set, run }}
-              info={providers[name]}
-              refresh={reloadProviders}
-            />
-          ))}
+        {!state.preview && (
+          <SearchProvider
+            name="JSearch"
+            {...{ v, set, run }}
+            info={providers.JSearch}
+            refresh={reloadProviders}
+          />
+        )}
         <div>{save}</div>
       </div>
     );
   return (
     <div className="two">
       <small className="versionInfo">JobForge v{version}</small>
-      <JobManagement run={run} jobs={state.jobs} />
+      <JobManagement
+        run={run}
+        jobs={state.jobs}
+        archived={state.retiredCount}
+      />
       <ExpirationControls
         settings={state.settings}
         run={run}
@@ -3581,9 +3267,9 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
           Control scheduled imports in Job Source Settings. Manual and Assisted
           keep drafting on demand. Semi-autonomous and Advanced assisted allow
           automatic drafting for existing and new matches. Set the toggle and
-          daily limit in Recommended Jobs. Partial Adzuna descriptions are
-          excluded. Advanced assisted also enables reviewed Firefox autofill.
-          You always submit manually.
+          daily limit in Recommended Jobs. Incomplete descriptions are excluded.
+          Advanced assisted also enables reviewed Firefox autofill. You always
+          submit manually.
         </p>
         <h2>Document writing</h2>
         <Select

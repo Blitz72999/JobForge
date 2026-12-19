@@ -21,6 +21,7 @@ export type Job = Data & {
 };
 export interface State {
   catalog?: { after: number; until: number; key: string; reset: boolean };
+  retiredCount?: number;
   jobVersion?: string;
   jobs: Job[];
   revisions?: Data[];

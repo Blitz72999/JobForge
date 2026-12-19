@@ -144,7 +144,7 @@ const subtitles: Record<string, string> = {
   "Application Queue":
     "Prepare shortlisted jobs and review documents before applying.",
   "Recommended Jobs":
-    "Partial Adzuna descriptions stay in Private Jobs until completed. Applied, archived, rejected and withdrawn jobs are excluded.",
+    "Incomplete descriptions are excluded. Applied, archived, rejected and withdrawn jobs are excluded.",
   "Application Tracker":
     "Track each application from discovery to a final decision.",
   "Answer Library": "Review and approve reusable screening answers.",
@@ -273,7 +273,7 @@ function MatchThreshold({
     </form>
   );
 }
-// The desktop Adzuna integration queries /jobs/us/ only. Older imports
+// The retired Adzuna search queried /jobs/us/ only. Older imports
 // retained city/county labels but discarded the structured country field.
 // This fallback is for display only. Never infer a state or rewrite the job.
 function usListing(j: Job) {

@@ -5,7 +5,7 @@ import { useEffect, useState, useMemo } from "react";
 import { type Job, type Data, type State, type Run, request, day } from "./api";
 import { PrivateMatches, DescriptionReview } from "./PrivateMatches";
 import { vendor, complete } from "./Openings";
-const providers = ["JSearch", "Adzuna"];
+const providers = ["JSearch"];
 const num = (n: number) => n.toLocaleString("en-US");
 const rate = (n: number, d: number) =>
   d ? Math.round((n / d) * 100) + "%" : "—";
@@ -196,9 +196,8 @@ export function SourceAnalytics({
               <section className="inset" key={name}>
                 <h3>{name}</h3>
                 <p>
-                  <strong className="mint">{num(usage.period)}</strong>{" "}
-                  {name === "JSearch" ? "credits" : "requests"} reserved ·{" "}
-                  {r.total} new openings
+                  <strong className="mint">{num(usage.period)}</strong> credits
+                  reserved · {r.total} new openings
                 </p>
                 {(
                   [
@@ -261,7 +260,6 @@ export function SourceAnalytics({
                 request("settings", {
                   ...settings,
                   JSearchCost: Number(settings.JSearchCost),
-                  AdzunaCost: Number(settings.AdzunaCost),
                 }),
               "Price estimates saved locally",
             )

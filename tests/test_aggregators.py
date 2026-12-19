@@ -42,68 +42,44 @@ def test_api_sources(monkeypatch):
                 ],
             }
         else:
-            assert (
-                params["app_key"] == "secret-test-key"
-                and params["app_id"] == "fixture-app-id"
-                and params["where"] == "Boston"
-            )
-            body = {
-                "results": [
-                    dict(
-                        id=7,
-                        title="Network Engineer",
-                        company={"display_name": "Fixture"},
-                        location={"display_name": "Boston, MA"},
-                        redirect_url="https://example.org/2",
-                    ),
-                    dict(
-                        id=8,
-                        title="IT Support",
-                        company={"display_name": "Another"},
-                        location={"display_name": "Boston, MA"},
-                        redirect_url="https://example.org/3",
-                        salary_min=99999,
-                        salary_is_predicted=1,
-                    ),
-                ]
-            }
+            raise AssertionError("Unexpected provider")
         return httpx.Response(200, json=body, request=httpx.Request("GET", url))
 
     monkeypatch.setattr(aggregators.httpx, "get", fake)
     with TestClient(main.app, base_url="http://localhost:3000") as c:
         c.get("/")
         c.headers["X-JobForge"] = "1"
-        for name in ("Adzuna", "JSearch"):
-            c.post(
-                "/api/providers/" + name, json={"key": "secret-test-key", "appId": "fixture-app-id"}
-            ).raise_for_status()
+        for name in ("JSearch",):
+            c.post("/api/providers/" + name, json={"key": "secret-test-key"}).raise_for_status()
         status = c.get("/api/providers")
-        assert status.json()["Adzuna"]["ready"] and "secret-test-key" not in status.text
+        assert (
+            "Adzuna" not in status.json()
+            and status.json()["JSearch"]["ready"]
+            and "secret-test-key" not in status.text
+        )
         c.post(
             "/api/settings",
             json={
                 "boards": "",
                 "JSearch": True,
                 "JSearchRecentFirst": False,
-                "Adzuna": True,
-                "AdzunaDaily": 1,
                 "JSearchPeriod": 1,
             },
         ).raise_for_status()
         path = "/api/search?sector=Private&keyword=network&location=Boston"
         result = c.post(path).json()
-        assert result["count"] == 2 and not result["errors"] and len(result["reports"]) == 2
+        assert result["count"] == 1 and not result["errors"] and len(result["reports"]) == 1
         jobs = c.get("/api/state").json()["jobs"]
         assert (
             jobs[0]["salary"] == ""
-            and jobs[1]["source"] == "JSearch · LinkedIn"
-            and jobs[1]["skills"] == "Linux"
-            and jobs[1]["country"] == "US"
+            and jobs[0]["source"] == "JSearch · LinkedIn"
+            and jobs[0]["skills"] == "Linux"
+            and jobs[0]["country"] == "US"
         )
         finished = c.post(path).json()
-        assert not finished["errors"] and len(finished["reports"]) == 2
+        assert not finished["errors"] and len(finished["reports"]) == 1
         assert all("end of results" in r for r in finished["reports"])
-        assert len(c.post(path + "&restart=true").json()["errors"]) == 2 and len(requests) == 2
+        assert len(c.post(path + "&restart=true").json()["errors"]) == 1 and len(requests) == 1
         assert c.get("/api/providers").json()["JSearch"]["today"] == 1
         c.delete("/api/providers/JSearch").raise_for_status()
         assert not c.get("/api/providers").json()["JSearch"]["ready"]
@@ -147,17 +123,10 @@ def test_tracking_and_provider_diagnostics(monkeypatch):
     monkeypatch.setattr(
         aggregators.keyring,
         "get_password",
-        lambda app, k: "6eda9a47" if k == "adzuna_id" else "private-test-key",
-    )
-    row = dict(
-        title="Network Engineer",
-        company={"display_name": "Test"},
-        redirect_url="https://example.org/jobs/land/ad/42?v=abc%2B2&utm_medium=api&utm_source=6eda9a47",
+        lambda app, k: "private-test-key",
     )
     responses = iter(
         [
-            httpx.Response(200, json={"results": [row]}),
-            httpx.Response(200, json={"results": [row]}),
             httpx.Response(
                 200,
                 json={
@@ -186,14 +155,7 @@ def test_tracking_and_provider_diagnostics(monkeypatch):
         def test(name):
             return c.post("/api/providers/" + name + "/test").raise_for_status().json()["message"]
 
-        assert "1 readable" in test("Adzuna")
-        assert not c.get("/api/state").json()["jobs"]
-        c.post("/api/settings", json={"boards": "", "Adzuna": True}).raise_for_status()
-        assert c.post("/api/search?sector=Private").json()["count"] == 1
-        assert (
-            c.get("/api/state").json()["jobs"][0]["url"]
-            == "https://example.org/jobs/land/ad/42?v=abc%2B2&utm_medium=api"
-        )
+        assert c.post("/api/providers/Adzuna/test").status_code == 422
         for expected in [
             "1 readable",
             "HTTP 403",
@@ -204,7 +166,7 @@ def test_tracking_and_provider_diagnostics(monkeypatch):
         ]:
             assert expected in test("JSearch")
         state = c.get("/api/state").text
-        assert "private-test-key" not in state and "6eda9a47" not in state
+        assert "private-test-key" not in state
 
 
 def test_private_search_excludes_usajobs_but_keeps_cursor(monkeypatch):
@@ -213,7 +175,9 @@ def test_private_search_excludes_usajobs_but_keeps_cursor(monkeypatch):
     base = dict(
         job_title="IT Specialist", employer_name="Agency", job_apply_link="https://example.org/job"
     )
-    federal = [
+    excluded = [
+        dict(base, job_publisher="Adzuna"),
+        dict(base, job_apply_link="https://us.adzuna.com/details/123"),
         dict(base, job_publisher="USAJobs"),
         dict(base, apply_options=[{"apply_link": "https://www.usajobs.gov:443/job/234"}]),
     ]
@@ -226,7 +190,7 @@ def test_private_search_excludes_usajobs_but_keeps_cursor(monkeypatch):
             200,
             json={
                 "data": {
-                    "jobs": federal + ([private] if second else []),
+                    "jobs": excluded + ([private] if second else []),
                     "cursor": None if second else "next",
                 }
             },
@@ -241,6 +205,6 @@ def test_private_search_excludes_usajobs_but_keeps_cursor(monkeypatch):
         )
 
     jobs, cursor, more = page("")
-    assert not jobs and more and cursor == "next" and metrics["returned"] == 2
+    assert not jobs and more and cursor == "next" and metrics["returned"] == 4
     jobs, _, more = page(cursor)
     assert not more and [j.source for j in jobs] == ["JSearch · Other"]

@@ -34,6 +34,8 @@ with zipfile.ZipFile(out) as z:
             "web/dist/index.html",
             "extension/manifest.json",
             "extension/background.js",
+            "migrations/versions/retire_adzuna.py",
+            "server/legacy_fields.py",
             "server/description_quality.py",
             "server/description_rules.json",
             "server/posting_recovery.py",

@@ -220,11 +220,10 @@ def test_api_settings_ui(url):
         page.get_by_label("JSearch API key").fill("fixture-key")
         page.get_by_text("Save JSearch credentials", exact=True).click()
         expect(page.get_by_label("JSearch API key")).to_have_value("")
-        expect(page.get_by_label("One Adzuna request per refresh")).to_be_checked()
+        expect(page.get_by_label("Include Adzuna in private searches")).to_have_count(0)
         expect(page.get_by_label("Prioritize today’s JSearch postings")).to_be_checked()
         page.get_by_label("Credits to reserve for history").fill("2")
         page.get_by_label("JSearch pages per refresh").select_option("20")
-        page.get_by_label("Adzuna results per request").fill("100")
         page.get_by_label("Default keywords").fill("Network Engineer")
         page.get_by_text("Save settings", exact=True).last.click()
         page.get_by_text("Settings saved", exact=True).wait_for()
@@ -234,13 +233,11 @@ def test_api_settings_ui(url):
         page.locator("aside").get_by_text("Job Source Settings", exact=True).click()
         expect(page.get_by_label("Default keywords")).to_have_value("Network Engineer")
         expect(page.get_by_label("JSearch pages per refresh")).to_have_value("20")
-        expect(page.get_by_label("Adzuna results per request")).to_have_value("100")
         expect(page.get_by_label("Credits to reserve for history")).to_have_value("2")
         page.get_by_label("Prioritize today’s JSearch postings").uncheck()
-        page.get_by_label("One request per API per refresh").uncheck()
-        expect(page.get_by_label("Adzuna pages per refresh")).to_have_value("5")
+        page.get_by_label("One JSearch request per refresh").uncheck()
         expect(page.get_by_label("Include JSearch in private searches")).to_be_checked()
-        expect(page.get_by_label("Also include enabled private APIs")).not_to_be_checked()
+        expect(page.get_by_label("Include JSearch in automatic refreshes")).not_to_be_checked()
         b.close()
 
 
@@ -484,7 +481,7 @@ def test_free_and_custom_jsearch_budgets(url):
         s = settings()
         assert (s["JSearchDaily"], s["JSearchPeriod"]) == (6, 200)
         assert not s["JSearch"] and not s["scheduleApis"]
-        assert (s["AdzunaDaily"], s["AdzunaPeriod"]) == (5, 180)
+        assert not any(key.startswith("Adzuna") for key in s)
         page.reload()
         page.locator("header").get_by_role("button", name="Settings").click()
         page.locator("aside").get_by_text("Job Source Settings", exact=True).click()
@@ -605,74 +602,6 @@ def test_job_picker_and_document_history(url):
         click("Use a general answer")
         expect(page.locator(".selectedPosting")).to_contain_text("General answer")
         assert not errors
-        b.close()
-
-
-def test_adzuna_plans_and_dashboard(url):
-    with sync_playwright() as p:
-        b = p.chromium.launch(executable_path=shutil.which("chromium"))
-        page = b.new_page()
-        page.set_default_timeout(6000)
-
-        def desktop(route):
-            result = route.fetch()
-            route.fulfill(response=result, json={**result.json(), "preview": False})
-
-        page.route("**/api/state", desktop)
-        page.goto(url)
-        sources = page.locator("aside").get_by_text("Job Source Settings", exact=True)
-        page.locator("header").get_by_role("button", name="Settings").click()
-        sources.click()
-        group = page.get_by_role("group", name="Adzuna request limits")
-        paid = group.get_by_role("button", name="API Access")
-        pro = group.get_by_role("button", name="Pro ·")
-        free = group.get_by_role("button", name="Free")
-        custom = group.get_by_role("button", name="Custom")
-        save = page.get_by_text("Save settings", exact=True).last
-        daily = page.get_by_label("Adzuna daily budget")
-        expect(custom).to_have_attribute("aria-pressed", "true")
-        daily.fill("12")
-        pro.click()
-        expect(daily).to_have_value("0")
-        daily.fill("-1")
-        expect(save).to_be_disabled()
-        daily.fill("350")
-        page.get_by_label("Adzuna 31-day limit").fill("12000")
-        page.get_by_label("Adzuna 7-day limit").fill("3000")
-        page.get_by_label("Adzuna per-minute limit").fill("80")
-        free.click()
-        expect(page.get_by_label("Expanded Adzuna")).not_to_be_checked()
-        expect(daily).to_have_count(0)
-        paid.click()
-        expect(page.get_by_label("Expanded Adzuna")).to_be_checked()
-        expect(page.get_by_label("Expanded JSearch")).not_to_be_checked()
-        expect(page.get_by_label("Include Adzuna in private searches")).not_to_be_checked()
-        expect(page.get_by_label("Adzuna IT searches")).to_have_value(re.compile("cybersecurity"))
-        page.get_by_label("Include Adzuna in private searches").check()
-        save.click()
-        page.get_by_text("Settings saved", exact=True).wait_for()
-        page.reload()
-        panel = page.get_by_role("region", name="Adzuna requests")
-        for amount in ["160", "5,000", "4,960"]:
-            expect(panel.get_by_text(amount, exact=True)).to_be_visible()
-        page.get_by_text("Private Jobs", exact=True).first.click()
-        expect(panel).to_be_visible()
-        expect(page.get_by_text("Expanded Adzuna can use", exact=False)).to_be_visible()
-        page.locator("header").get_by_role("button", name="Settings").click()
-        sources.click()
-        expect(paid).to_have_attribute("aria-pressed", "true")
-        pro.click()
-        expect(daily).to_have_value("350")
-        expect(page.get_by_label("Adzuna per-minute limit")).to_have_value("80")
-        custom.click()
-        expect(daily).to_have_value("12")
-        page.get_by_label("Expanded Adzuna").uncheck()
-        page.get_by_label("Prioritize Adzuna postings").check()
-        page.get_by_label("Adzuna pages per refresh").select_option("20")
-        page.get_by_label("Adzuna requests to reserve").fill("4")
-        for width in [1280, 390, 320]:
-            page.set_viewport_size({"width": width, "height": 860})
-            assert page.evaluate("document.documentElement.scrollWidth") <= width
         b.close()
 
 
@@ -896,7 +825,7 @@ def test_federal_experience_and_missing_evidence(url):
         b.close()
 
 
-def test_recommendations_and_adzuna_description(url):
+def test_recommendations_exclude_legacy_excerpts(url):
     with sync_playwright() as p:
         b = p.chromium.launch(executable_path=shutil.which("chromium"))
         page = b.new_page()
@@ -932,34 +861,13 @@ def test_recommendations_and_adzuna_description(url):
         page.get_by_text("Private Jobs", exact=True).first.click()
         page.locator(".listingMain").filter(has_text="Adzuna Corp").click()
         modal = page.get_by_role("dialog")
-        expect(modal.get_by_text("Adzuna limits search", exact=False)).to_be_visible()
-        modal.get_by_text("Add full description", exact=True).click()
-        full = "Hybrid role. 5 years of experience. Requirements:\nDNS and Azure required. Travel up to 20%. No relocation assistance."
-        modal.get_by_label("Full job description", exact=True).fill(full)
-        modal.get_by_text("Save and re-extract fields", exact=True).click()
-        expect(modal.get_by_text("Full description added", exact=True)).to_be_visible()
-        modal.get_by_text("Review extracted fields", exact=True).click()
-        expect(modal.get_by_role("combobox", name="IT specialty", exact=True)).to_have_value(
-            "Network Engineering & Administration"
-        )
-        expect(modal.get_by_label("Technical skills", exact=True)).to_have_value(
-            re.compile("Azure")
-        )
-        expect(modal.get_by_label("Travel (e.g. 25%)", exact=True)).to_have_value("20%")
-        for label, value in [
-            ("Experience level", "Mid-level"),
-            ("Telework", "Eligible"),
-            ("Schedule", "Full-time"),
-            ("Appointment", "Contract"),
-            ("Relocation", "Not authorized"),
-        ]:
-            expect(modal.get_by_role("combobox", name=label, exact=True)).to_have_value(value)
+        expect(modal.get_by_text("Check description", exact=True)).to_be_visible()
         page.keyboard.press("Escape")
         page.get_by_text("Private Jobs", exact=True).first.click()
         page.get_by_role("combobox", name="Job type", exact=True).select_option("Contract")
         expect(page.locator(".listingMain")).to_have_count(1)
         page.locator(".listingMain").first.click()
-        expect(modal.get_by_text("Full description added", exact=True)).to_be_visible()
+        expect(modal.get_by_text("Check description", exact=True)).to_be_visible()
         page.keyboard.press("Escape")
         page.get_by_text("Recommended Jobs", exact=True).first.click()
         minimum = page.get_by_label("Minimum match (%)")
@@ -970,7 +878,7 @@ def test_recommendations_and_adzuna_description(url):
         minimum.fill("0")
         save.click()
         expect(page.get_by_text("0% minimum match", exact=True)).to_be_visible()
-        expect(rows.filter(has_text="Adzuna Corp")).to_have_count(1)
+        expect(rows.filter(has_text="Adzuna Corp")).to_have_count(0)
         expect(rows.filter(has_text="Low match")).to_have_count(1)
         page.reload()
         page.get_by_text("Recommended Jobs", exact=True).first.click()
@@ -985,62 +893,6 @@ def test_recommendations_and_adzuna_description(url):
         expect(sidebar.get_by_text("Activity Logs", exact=True)).to_be_visible()
         sidebar.get_by_text("Overview", exact=True).click()
         expect(sidebar.get_by_text("System", exact=True)).to_have_count(0)
-        b.close()
-
-
-def test_local_adzuna_enrichment_ui(url, tmp_path):
-    from sqlalchemy import create_engine
-    from sqlalchemy.orm import Session
-
-    from server.jobs import Job, ingest
-
-    engine = create_engine("sqlite:///" + str(tmp_path / "jobforge.db"))
-    excerpt = (
-        "Support customers across three sites and maintain our regional network infrastructure."
-    )
-    with Session(engine) as db, db.begin():
-        for name in ("Network Engineer", "Systems Administrator"):
-            for source in ("Adzuna", "Greenhouse"):
-                full = source == "Greenhouse"
-                text = excerpt if name == "Network Engineer" or full else "Join our company."
-                if full:
-                    text += "\nQualifications:\n5 years of experience\nLinux and DNS\nPreferred skills:\nKubernetes\nBenefits:\nHealth insurance and paid leave. Travel up to 15%."
-                job = Job(
-                    source=source,
-                    company="Fixture Inc." if full else "Fixture",
-                    title=name,
-                    location="Boston, MA",
-                    sector="Private",
-                    description=text,
-                )
-                ingest(db, job, [])
-    engine.dispose()
-    with sync_playwright() as p:
-        b = p.chromium.launch(executable_path=shutil.which("chromium"))
-        page = b.new_page()
-        page.set_default_timeout(5500)
-        page.goto(url)
-        private = page.get_by_text("Private Jobs", exact=True).first
-        private.click()
-        expect(page.locator(".listingMain .descriptionStatus.partial")).to_have_count(2)
-        page.locator(".local").click()
-        panel = page.locator(".jobManagement")
-        panel.get_by_text("Enrich Adzuna jobs", exact=True).click()
-        expect(panel.get_by_role("status")).to_contain_text("1 enriched · 1 needs review")
-        private.click()
-        page.locator(".listingMain").get_by_text("Needs review", exact=True).click()
-        modal = page.get_by_role("dialog")
-        expect(modal.get_by_text("could not confirm", exact=False)).to_be_visible()
-        page.keyboard.press("Escape")
-        page.locator(".listingMain").get_by_text("Full description", exact=True).click()
-        expect(modal.get_by_text("Matched with Greenhouse", exact=True)).to_be_visible()
-        modal.get_by_text("Original Adzuna excerpt", exact=True).click()
-        expect(modal.locator(".adzunaDetails").get_by_text(excerpt, exact=True)).to_be_visible()
-        modal.get_by_text("Review extracted fields", exact=True).click()
-        expect(modal.get_by_label("Technical skills", exact=True)).to_have_value(re.compile("DNS"))
-        expect(modal.get_by_role("combobox", name="Experience level", exact=True)).to_have_value(
-            "Mid-level"
-        )
         b.close()
 
 
@@ -1334,7 +1186,7 @@ def test_bulk_queue_and_unread_notices(url):
                 return r.json()
             }
             for(let i=0;i<3;i++){
-                const id=await post("jobs",{title:"IT Specialist "+i,company:"Employer "+i,location:"Albany, NY",source:i===2?"Lever":"Adzuna",description:"Linux support",sector:"Private"});
+                const id=await post("jobs",{title:"IT Specialist "+i,company:"Employer "+i,location:"Albany, NY",source:i===2?"Lever":"Adzuna",description:i===2?"Responsibilities: Linux support. Qualifications: Linux required.":"Linux support",sector:"Private"});
                 await post("jobs/"+id,{status:"Ready for review"});
             }
         }""")
@@ -1385,92 +1237,6 @@ def test_bulk_queue_and_unread_notices(url):
         page.set_viewport_size({"width": 360, "height": 850})
         click("Select partial (2)")
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
-        browser.close()
-
-
-def test_enrichment_dashboard(url, tmp_path):
-    from sqlalchemy import create_engine
-    from sqlalchemy.orm import Session
-
-    from server.enrichment_stats import PUBLIC, record
-    from server.jobs import Job, ingest
-
-    engine = create_engine("sqlite:///" + str(tmp_path / "jobforge.db"))
-    with Session(engine) as db, db.begin():
-        row = ingest(
-            db,
-            Job(
-                source="Adzuna",
-                company="Leidos",
-                title="IT Engineer",
-                description="Test excerpt",
-                location="Boston, MA",
-            ),
-            [],
-        )[0]
-        row.body = dict(
-            row.body,
-            employerCheck=dict(
-                attempts=1,
-                state="retry",
-                reason="HTTP 503 · Temporary provider failure",
-                source=PUBLIC,
-                after=time.time() + 3600,
-            ),
-        )
-        record(db, [PUBLIC], PUBLIC, 4, 1)
-    engine.dispose()
-    # The test server disables external checks. Expose only the count panel
-    # with its real API payload and leave all background work disabled.
-    with sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=shutil.which("chromium"))
-        page = browser.new_page(viewport={"width": 1240, "height": 840})
-
-        def expose(route):
-            result = route.fetch()
-            route.fulfill(response=result, json={**result.json(), "available": True})
-
-        page.route("**/api/job-management/descriptions", expose)
-        page.goto(url)
-        page.locator(".local").click()
-        panel = page.locator(".employerChecks")
-        expect(panel.get_by_text("Adzuna description enrichment")).to_be_visible()
-        expect(panel).to_contain_text("No background checks are due.")
-        expect(panel).to_contain_text("0 ready · 0 on cooldown")
-        expect(panel.get_by_role("checkbox")).to_have_count(5)
-        expect(panel.get_by_label("Include Adzuna public pages")).to_be_checked()
-        panel.get_by_role("button", name="Retry scheduled").click()
-        detail = panel.get_by_role("region", name="Enrichment details")
-        expect(detail).to_contain_text("Next check after")
-        expect(detail).to_contain_text("Leidos")
-        # A document preview style previously made every job white and 54vh tall.
-        row_ui = detail.get_by_role("article")
-        expect(row_ui).to_have_css("background-color", "rgba(0, 0, 0, 0)")
-        assert row_ui.bounding_box()["height"] < 160
-        page.set_viewport_size({"width": 390, "height": 844})
-        assert row_ui.evaluate("el => el.scrollWidth <= el.clientWidth")
-        assert row_ui.bounding_box()["height"] < 320
-        page.set_viewport_size({"width": 1240, "height": 840})
-        panel.get_by_role("button", name=re.compile("HTTP 503")).click()
-        expect(detail).to_contain_text("IT Engineer")
-        panel.get_by_text("Source health", exact=True).click()
-        expect(panel.locator(".sourceHealth")).to_contain_text("www.adzuna.com")
-        expect(panel.locator(".sourceHealth")).to_contain_text("No active cooldown")
-        panel.get_by_text("Source performance", exact=True).click()
-        expect(panel.locator(".sourceRates")).to_contain_text("25.0%")
-        hourly = panel.get_by_label("Background checks per hour")
-        save = panel.get_by_role("button", name="Save hourly limit")
-        expect(hourly).to_have_value("360")
-        for value in ("", "0", "1.5", "1001"):
-            hourly.fill(value)
-            expect(save).to_be_disabled()
-        hourly.fill("600")
-        expect(save).to_be_enabled()
-        expect(panel.get_by_role("button", name="Retry failed jobs")).to_be_disabled()
-        expect(panel.get_by_role("button", name="Review possible matches")).to_be_visible()
-        for width in [1240, 390]:
-            page.set_viewport_size({"width": width, "height": 840})
-            assert panel.evaluate("el=>el.scrollWidth <= el.clientWidth + 1")
         browser.close()
 
 
@@ -1726,4 +1492,47 @@ def test_private_perfect_scores_and_legacy_federal_copies(url):
         expect(page.locator(".listing")).to_contain_text("Official agency")
         page.get_by_label("Group duplicate listings").uncheck()
         expect(page.locator(".listing")).to_have_count(2)
+        browser.close()
+
+
+def test_retired_jobs_restore_in_settings(url, tmp_path):
+    # The server is already upgraded. Seed an archived fixture and ensure
+    # the recovery control disappears once the existing job returns.
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from server.jobs import Job, ingest
+
+    engine = create_engine("sqlite:///" + str(tmp_path / "jobforge.db"))
+    with Session(engine) as db, db.begin():
+        row, _ = ingest(
+            db,
+            Job(
+                title="IT Specialist",
+                company="Legacy fixture",
+                source="Adzuna",
+                sector="Private",
+                country="US",
+                location="Boston, MA",
+                description="A short excerpt.",
+            ),
+            [],
+        )
+        row.kind = "retired_adzuna"
+
+    with sync_playwright() as play:
+        browser = play.chromium.launch(executable_path=shutil.which("chromium"))
+        page = browser.new_page()
+        page.set_default_timeout(5000)
+        page.goto(url)
+        page.locator("header").get_by_role("button", name="Settings").click()
+        panel = page.locator(".jobManagement")
+        expect(panel).not_to_contain_text("Adzuna description enrichment")
+        panel.get_by_text("Archived Adzuna listings · 1").click()
+        panel.get_by_role("button", name="Restore archived listings").click()
+        expect(panel.get_by_role("status")).to_contain_text("Restored 1")
+        expect(panel).not_to_contain_text("Archived Adzuna listings")
+        page.locator("aside").get_by_text("Private Jobs", exact=True).click()
+        expect(page.locator(".listing")).to_contain_text("Legacy fixture")
+        expect(page.locator(".listing")).to_contain_text("Check description")
         browser.close()

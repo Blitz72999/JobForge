@@ -1,41 +1,65 @@
-# Resolve a small set of public employer indexes into complete job postings. Only
-# approved origins in this file and public_sources can receive requests.
+# HTTP reader shared by desktop public posting checks. The caller supplies a
+# verified origin and path. No background worker or employer crawl is started.
 import json
 import re
 import time
 from datetime import date
+from email.utils import parsedate_to_datetime
 from threading import Lock
-from urllib.parse import unquote, urlsplit
-from urllib.robotparser import RobotFileParser
-from xml.etree import ElementTree
 
 import httpx
 from bs4 import BeautifulSoup
 
-from .enrichment import US, choose, place, reference, role
-from .enrichment_stats import CoolingDown, Restricted, cooldown
 from .feeds import complete_text
 from .jobs import key
 
-SITES = {
-    "mvtransportation": ("careers.mvtransit.com", "/sitemap.xml", r"/[\w-]+/job/[\w-]+"),
-    "sedgwick": (
-        "sedgwick.wd1.myworkdayjobs.com",
-        "/Sedgwick/siteMap.xml",
-        r"/Sedgwick/job/[^/]+/[^/]+",
-    ),
-    "leidos": ("careers.leidos.com", "/sitemap.xml", r"/job/[^/]+/[^/]+/\d+/\d+"),
-}
-# Public Workday tenants publish the same job sitemap structure as Sedgwick.
-# Keep hosts and career site names fixed. Never use a listing URL as a fetch target.
-for employer, (host, site) in {
-    "capitalone": ("capitalone.wd12.myworkdayjobs.com", "Capital_One"),
-    "mastercard": ("mastercard.wd1.myworkdayjobs.com", "CorporateCareers"),
-    "walmart": ("walmart.wd5.myworkdayjobs.com", "WalmartExternal"),
-    "boeing": ("boeing.wd1.myworkdayjobs.com", "EXTERNAL_CAREERS"),
-    "rtx": ("globalhr.wd5.myworkdayjobs.com", "REC_RTX_External_Career_Site"),
-}.items():
-    SITES[employer] = (host, f"/{site}/siteMap.xml", rf"/{site}/job/[^/]+/[^/]+")
+US = {"us", "usa", "unitedstates", "unitedstatesofamerica"}
+
+
+def role(j):
+    company = re.sub(
+        r"\b(?:incorporated|inc|llc|ltd|corp(?:oration)?)\.?$", "", j["company"], flags=re.I
+    )
+    # Normalize common spelling differences without dropping seniority,
+    # clearance, location qualifiers or distinct programming languages.
+    title = j["title"].casefold()
+    for pattern, replacement in (
+        (r"\bsr\b", "senior"),
+        (r"\bjr\b", "junior"),
+        (r"\bcyber[ -]security\b", "cybersecurity"),
+        (r"\binformation technology\b", "it"),
+        (r"\bhelp[ -]desk\b", "helpdesk"),
+        (r"\bsysadmin\b", "systems administrator"),
+        (r"\btech(?:nical)? support\b", "technical support"),
+        (r"\binfo(?:rmation)?[ -]?sec(?:urity)?\b", "information security"),
+        (r"\bsite reliability engineer\b", "sre"),
+    ):
+        title = re.sub(pattern, replacement, title)
+    title = re.sub(r"\b(?:remote|hybrid|on[ -]?site)\W*$", "", title)
+    # Keep language markers so C, C++ and C# are distinct roles.
+    return key(company), " ".join(re.findall(r"[\w+#]+", title))
+
+
+def cooldown(response):
+    # Retry-After can be a relative delay or an absolute HTTP date. Keep a
+    # minimum one-hour domain cooldown for unavailable or throttled sources.
+    value = response.headers.get("Retry-After", "").strip()
+    try:
+        seconds = (
+            int(value)
+            if value.isdecimal()
+            else parsedate_to_datetime(value).timestamp() - time.time()
+        )
+        return max(3600, min(seconds, 253402300799 - time.time()))
+    except (ValueError, OverflowError, TypeError, OSError):
+        return 3600
+
+
+class CoolingDown(ValueError):
+    def __init__(self, remaining):
+        self.remaining = remaining
+
+
 AGENT = "JobForge/1.26"
 DAY = 86400
 
@@ -45,7 +69,7 @@ class Interrupted(Exception):
 
 
 class PublicPages:
-    # A single worker owns this bounded cache. Share indexes and pages across repeated
+    # Use a bounded cache to share publicly available text across repeated
     # titles, including failed requests, without writing downloaded pages to disk.
     def __init__(self, stopped, remember=None):
         self.stopped = stopped
@@ -58,7 +82,7 @@ class PublicPages:
 
     def read(self, host, path, delay=2):
         # Isolate pacing, cache and cooldowns by host. Each host has one
-        # serialized reader shared between the queue's three worker threads.
+        # serialized reader shared between concurrent checks.
         with self.lock:
             if host not in self.hosts:
                 reader = PublicPages(self.stopped, self.remember)
@@ -137,84 +161,6 @@ class PublicPages:
             self.cache.pop(next(iter(self.cache)))
         self.cache[url] = (now + (DAY if path.endswith((".txt", ".xml")) else 21600), text)
         return text
-
-    def lookup(self, ad):
-        company, title = role(ad)
-        host, index, pattern = SITES[company]
-        robots = RobotFileParser()
-        robots.parse(self.read(host, "/robots.txt").splitlines())
-        delay = max(2, robots.crawl_delay(AGENT) or 0)
-        if delay > 30:
-            raise Restricted("Source requires longer delay")
-
-        def fetch(path):
-            if not robots.can_fetch(AGENT, "https://" + host + path):
-                raise Restricted("Restricted path")
-            return self.read(host, path, delay)
-
-        # Follow only MV's named job sitemap. Ignore alternate locales, tracking
-        # parameters, arbitrary child indexes and foreign URLs inside XML.
-        def paths(path):
-            xml = fetch(path)
-            if "<!" in xml:
-                raise ValueError("Unexpected markup")
-            root = ElementTree.fromstring(xml)
-            for node in root.findall("./*/{*}loc"):
-                url = urlsplit(node.text or "")
-                if (
-                    url.scheme == "https"
-                    and url.netloc == host
-                    and not url.query
-                    and not url.fragment
-                    and re.fullmatch(r"/[a-zA-Z0-9_./%~-]+", url.path)
-                    and not re.search(r"\.\.|%2e|%2f|%5c", url.path, re.I)
-                ):
-                    yield url.path
-
-        listing = list(paths(index))
-        if company == "mvtransportation":
-            child = next(
-                (p for p in listing if re.fullmatch(r"/sitemap-[a-zA-Z0-9]+-en.xml", p)), None
-            )
-            if not child:
-                raise ValueError("Missing job index")
-            listing = list(paths(child))
-        # Filter locally before requesting detail pages. A broad title with many
-        # openings is unsafe to resolve by taking the first search result.
-        terms = set(tokens(title))
-        candidates = []
-        for path in set(listing):
-            if not re.fullmatch(pattern, path):
-                continue
-            slug = path.split("/")[{"leidos": 3, "mvtransportation": 1}.get(company, -1)]
-            if terms and terms.issubset(tokens(unquote(slug))):
-                candidates.append(path)
-        if len(candidates) > 4:
-            return None, "Multiple employer postings match this title.", []
-        postings = []
-        for path in sorted(candidates):
-            item = extract(company, fetch(path))
-            if item and tokens(item["title"]) == tokens(title):
-                postings.append(dict(item, url="https://" + host + path))
-        donor, reason = select(ad, postings)
-        # A rewritten excerpt or nearby city may prevent automatic matching.
-        # Keep complete alternatives for explicit review without changing scores.
-        options = [
-            p
-            for p in postings
-            if p["locations"]
-            and len(ad["description"]) + 80 < len(p["description"]) < 48000
-            and not p["description"].endswith(("...", "…"))
-        ]
-        return donor, reason, options
-
-
-def tokens(title):
-    # Treat common IT abbreviations consistently while preserving C++ and C#.
-    title = re.sub(
-        r"\binformation technology\b", "it", title.lower().replace("-", " ").replace("_", " ")
-    )
-    return re.findall(r"[\w+#]+", re.sub(r"\bsr\b", "senior", title.replace("_", " ")))
 
 
 def visible_sections(soup):
@@ -335,32 +281,3 @@ def extract(company, html):
                 requisition=str(ref or ""),
             )
     return None
-
-
-def select(ad, postings):
-    # Require corroboration beyond the title. Never pick between two requisitions
-    # using identical boilerplate, or use an unrelated city as a substitute.
-    city, state = place(ad)
-    possible = []
-    for item in postings:
-        for location in item["locations"]:
-            candidate = dict(item, location=location, country="US")
-            town, region = place(candidate)
-            if city and city == town and region and (not state or state == region):
-                possible.append(candidate)
-                break
-    if len(possible) == 1:
-        # Adzuna's requisition field is a provider ID. Only a reference present
-        # in the excerpt or substantial text overlap can corroborate this match.
-        ref = reference(ad)
-        code = key(possible[0].get("requisition", ""))
-        if ref and code and ref != code:
-            return None, "The employer requisition differs from the excerpt."
-        donor, _ = choose(dict(ad, requisition=""), possible, [])
-        if donor:
-            return donor, ""
-    return None, (
-        "Could not confirm a unique location and matching text or requisition."
-        if postings
-        else "No matching title in the public employer index."
-    )

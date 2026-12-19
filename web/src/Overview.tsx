@@ -4,7 +4,6 @@ import { Signals, Pay } from "./Openings";
 import { JobBatch, JobCheck } from "./JobBatch";
 import { Availability } from "./ExpirationControls";
 import { FederalApplication } from "./FederalApplication";
-import { AdzunaStatus } from "./AdzunaStatus";
 import { ActionsButton } from "./JobTools";
 import { SearchCredits } from "./SearchCredits";
 import { PostingAge } from "./PostingAge";
@@ -126,7 +125,6 @@ export function JobList({
                 <Logo company={j.company} />
                 <span>
                   <b>{j.title}</b>
-                  <AdzunaStatus job={j} />
                   <FederalApplication job={j} compact />
                   <Availability job={j} />
                   <small>
@@ -493,7 +491,7 @@ export function Overview({
         )}
       </div>
       {!hosted &&
-        ["JSearch", "Adzuna"]
+        ["JSearch"]
           .filter((name) => state.settings[name])
           .map((name) => (
             <SearchCredits

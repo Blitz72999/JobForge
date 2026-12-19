@@ -129,7 +129,7 @@ def refresh_dates(row, incoming):
     j = row.body
     source = j["source"].split(" · ")[0]
     if (
-        source not in {"USAJOBS", "JSearch", "Adzuna"}
+        source not in {"USAJOBS", "JSearch"}
         or incoming.source.split(" · ")[0] != source
         or j.get("manualEntry")
         or not (

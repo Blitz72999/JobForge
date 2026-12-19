@@ -1579,14 +1579,6 @@ button.stat label {
   }
 }
 
-.adzuna {
-  display: block;
-  min-width: 116px;
-  min-height: 23px;
-  color: var(--mint);
-  line-height: 23px;
-}
-
 .bullet-review fieldset {
   border: none;
   padding: 0;
@@ -1813,9 +1805,6 @@ button.stat label {
 .missingEvidence li { margin-bottom: 9px; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere }
 .matchRule { margin: 0; padding: 0 20px 14px; color: var(--sub); line-height: 1.5 }
 .matchRule strong { color: var(--mint) }
-.adzunaDetails h3 { margin: 0; font-size: 15px }
-.adzunaDetails details { margin-top: 12px; border-bottom: 0; padding-bottom: 0 }
-.adzunaDetails .link { display: inline-flex; align-items:center; gap:6px }
 .descriptionStatus {
   display: block;
   width: fit-content;
@@ -1830,7 +1819,6 @@ button.stat label {
 }
 .descriptionStatus.full { color: var(--mint) }
 .descriptionStatus.review { color: var(--amber) }
-.adzunaDetails details + .link { margin-top: 12px }
 
 .settingsGear.selected { color: var(--mint); background: var(--hover) }
 .recommendations > .between, .matchThreshold, .matchThreshold label {
@@ -1945,21 +1933,6 @@ button.stat label {
   .skillSaveNotice button svg { display: none; }
 }
 
-/* Wrap queue counts independently so the same panel fits both settings layouts. */
-.employerChecks { margin: 20px 0; padding: 16px 0; border-block: 1px solid var(--line) }
-.employerChecks dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); gap:10px; margin:16px 0 }
-.employerChecks dl div { padding:12px; border:1px solid var(--line); border-radius:9px }
-.employerChecks dt { font-size:13px; color:var(--muted) }
-.employerChecks dd { margin:4px 0 0; font-size:22px; font-weight:700; color:var(--mint) }
-.adzunaDetails a { color:var(--mint) }
-/* Keep long job text and repeated location choices scrollable within settings. */
-.groupReview label { display:block; margin:12px 0; overflow-wrap:anywhere }
-.groupReview select,.groupReview textarea { display:block; width:100%; max-width:100%; margin-top:6px }
-.groupReview textarea { min-height:130px }
-.groupReview a { color:var(--mint) }
-.groupReview .employerText,.groupChoices { white-space:pre-wrap; max-height:280px; overflow:auto; overflow-wrap:anywhere }
-.groupChoices { margin-bottom:14px }
-.groupChoices input { width:auto; margin-right:9px }
 
 /* Keep page selection and confirmation reachable in narrow history views. */
 .historySelection { flex-wrap:wrap; gap:12px; margin:14px 0 }
@@ -1992,12 +1965,6 @@ input.jobCheck { width:17px;height:17px;flex:0 0 17px;cursor:pointer;accent-colo
   .recommendations > .jobBatch { padding:0 12px }
 }
 
-/* Keep immediate queue controls distinct from the main settings form. */
-.employerChecks progress { width:100%; height:8px; accent-color:var(--mint) }
-.enrichmentSources { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:12px; margin:16px 0; padding:14px; border:1px solid var(--line); border-radius:9px; min-width:0 }
-.enrichmentSources label { display:flex; align-items:center; gap:9px; margin:0; cursor:pointer }
-.enrichmentSources input { width:16px; flex-shrink:0; height:16px; accent-color:var(--mint) }
-.employerChecks details { margin-bottom:16px; overflow-wrap:anywhere }
 
 /* Keep preparation controls separate from the recommendation cutoff and
    stack the actions on narrow desktop windows. */
@@ -2013,43 +1980,6 @@ input.jobCheck { width:17px;height:17px;flex:0 0 17px;cursor:pointer;accent-colo
 .prepPanel p {line-height:1.5}
 @media(max-width:580px){.prepPanel{margin-inline:10px;padding:12px}.prepPanel .btn{width:100%;white-space:normal}.prepControls label.check{flex-basis:100%}}
 
-/* Keep queue drill-downs readable without a horizontally scrolling job table. */
-.employerChecks dt .link {font:inherit;text-align:left;text-decoration:underline;text-underline-offset:3px}
-.employerChecks dl div:has([aria-pressed=true]) {border-color:var(--mint)}
-.checkReasons .link {display:flex;width:100%;justify-content:space-between;gap:12px;text-align:left;padding:9px 0;border-bottom:1px solid var(--line)}
-.checkIssues {font-size:13px;line-height:1.6;overflow-wrap:anywhere;padding:14px;margin:12px 0;border:1px solid var(--line);border-radius:10px}
-/* Let each job grow with its text. Stack the details in narrow panels. */
-.checkIssues { container-type: inline-size; color: var(--text); }
-.checkIssues article {
-  display: grid;
-  grid-template-columns: 1fr 1.2fr 1fr;
-  gap: 16px;
-  padding: 12px 0;
-  border-top: 1px solid var(--line);
-  color: var(--sub);
-}
-.checkIssues article strong { color: var(--text); }
-.checkIssues article > div { min-width: 0; }
-@container (max-width: 670px) {
-  .checkIssues article { grid-template-columns: 1fr; gap: 6px; }
-}
-.sourceRates {width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
-.sourceRates :is(td,th) {text-align:right;border-bottom:1px solid var(--line);padding:8px 3px}
-.sourceRates :is(td,th):first-child {text-align:left}
-@media(max-width:540px){.sourceRates {font-size:11px;table-layout:fixed}.sourceRates :is(td,th):first-child{width:32%}}
-
-/* Make the count as well as the status name open its detail list. */
-.employerChecks dl div:has(dt button) { position:relative }
-.employerChecks dt button::after { content:""; position:absolute; inset:0; cursor:pointer }
-
-/* Source health shares the dashboard palette and wraps long hostnames. */
-.sourceHealth { container-type: inline-size; font-size: 13px; color: var(--sub); }
-.sourceHealth > div { display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
-.sourceHealth strong { color: var(--text); }
-.sourceHealth .cooling { color: #f6bd73; }
-@container (max-width: 680px) {
-  .sourceHealth > div { grid-template-columns: 1fr; gap: 5px; }
-}
 
 /* Keep agency checklists readable and let long email addresses wrap on mobile. */
 .federalApply, .federalText { overflow-wrap: anywhere; }

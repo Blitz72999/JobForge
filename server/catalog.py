@@ -40,7 +40,9 @@ def plan(db, token, p, s):
         )
     }
     key = sha256(
-        json.dumps(["quality-v1", date.today().isoformat(), p, policy], sort_keys=True).encode()
+        json.dumps(
+            ["retire-adzuna-v1", date.today().isoformat(), p, policy], sort_keys=True
+        ).encode()
     ).hexdigest()[:24]
     prior, _, cursor = token.partition(".")
     until = current(db)
@@ -53,7 +55,7 @@ def listing(j, stamp, p, s):
     reason = report.get("descriptionIssue", "") if report else description_quality.issue(j)
     return dict(
         j,
-        # Long review alternatives have a dedicated on-demand endpoint.
+        # Omit obsolete queue payloads from retained records during sync.
         localOptions=[],
         employerCheck={k: v for k, v in j.get("employerCheck", {}).items() if k != "options"},
         descriptionIssue=reason,
