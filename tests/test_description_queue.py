@@ -753,3 +753,32 @@ def test_large_response_diagnostic(monkeypatch):
     with pytest.raises(ValueError):
         client.read("boards-api.greenhouse.io", "/path")
     assert reasons == ["Response exceeded 5 MB"]
+
+
+def test_disable_only_adzuna_website():
+    # Turning off the restricted domain keeps the employer's own route
+    # available and releases website-only records from their old cooldown.
+    import time
+
+    from server import public_sources
+
+    with Session.begin() as db:
+        for company in ("Example", "Leidos"):
+            row = seed(db, company)
+            row.body = dict(
+                row.body,
+                url="https://www.adzuna.com/details/1200",
+                employerCheck=dict(state="deferred", after=time.time() + 3600),
+            )
+        queue.control(db, "adzuna_pages")
+    with Session.begin() as db:
+        config = queue.config_for(db)
+        assert config["public"] and config["boards_enabled"] and config["local"]
+        results = {r.body["company"]: r for r in rows(db, "job")}
+        assert queue.status(results["Example"], config, time.time()) == "unsupported"
+        assert not list(public_sources.routes(results["Example"].body, config))
+        assert [x[0] for x in public_sources.routes(results["Leidos"].body, config)] == [
+            "careers.leidos.com"
+        ]
+        queue.control(db, "adzuna_pages")
+        assert list(public_sources.routes(results["Example"].body, queue.config_for(db)))

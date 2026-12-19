@@ -11,8 +11,10 @@ import { FederalApplication } from "./FederalApplication";
 import { AdzunaStatus } from "./AdzunaStatus";
 import { JobManagement } from "./JobManagement";
 import { JobSelect } from "./JobTools";
+import { scoreWarning } from "./PrivateMatches";
 import { PostingAge } from "./PostingAge";
 import boards from "../../server/boards.json";
+import federalSeries from "../../server/series.json";
 import { MasterPreview } from "./MasterPreview";
 import {
   useRef,
@@ -1016,6 +1018,13 @@ export function JobDetails({
               Analyze
             </button>
           </div>
+          {scoreWarning(j) && (
+            <p className="warn">
+              <strong>{scoreWarning(j)}</strong> · Scored on{" "}
+              {Object.keys(r.scores || {}).join(", ") || "available criteria"}.
+              Check the full posting before relying on this percentage.
+            </p>
+          )}
           {!!r.criticalGaps?.length && (
             <p className="warn">
               <strong>
@@ -3290,6 +3299,25 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
           >
             Add all six starter boards
           </button>
+          {/* Change only the source list draft. The scheduler still respects
+              the provider pause, saved credentials and auto-refresh setting. */}
+          <button
+            className="link"
+            onClick={() => {
+              const lines = new Set<string>(
+                v.boards
+                  .split("\n")
+                  .map((line: string) => line.trim())
+                  .filter(Boolean),
+              );
+              for (const code of Object.keys(federalSeries))
+                lines.add("USAJOBS " + code);
+              set({ ...v, boards: [...lines].join("\n") });
+            }}
+            style={{ display: "block", marginTop: 8 }}
+          >
+            Add all five USAJOBS IT series
+          </button>
           <details>
             <summary>Optional match preferences</summary>
             <Fields
@@ -3363,8 +3391,10 @@ export function Settings({ state, run, page, go }: Context & { page: string }) {
             </a>
           </p>
           <p>
-            Federal Jobs searches series 2210 by default. Add USAJOBS 2210 to
-            Sources for scheduled federal imports.
+            JSearch excludes USAJOBS. Federal Jobs uses the official API and
+            defaults to 2210 when no federal feeds are saved. For scheduled
+            searches, add the series above, enable USAJOBS and automatic
+            refresh, then save.
           </p>
           <p>Stored in Windows Credential Manager.</p>
           {state.preview ? (

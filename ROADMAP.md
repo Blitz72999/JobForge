@@ -261,3 +261,7 @@ Desktop and browser imports share a heading vocabulary. They handle common decor
 57 focused fixture checks passed on Linux. They cover the SQLite sector upgrade, JSearch and employer data, Ashby response boundaries, desktop and standalone browser workflows, Firefox content script behavior in Chromium, match evidence, local filters, and automatic preparation. No live account, native Windows or Firefox testing was performed. The user's own database was not modified.
 
 HTTP 403 responses still prevent collection from restricted sources. Dynamic layouts and unlabeled sections can require a manual selection. Distance uses an approximate local ZIP index. Confirm remote residency rules, mandatory technologies, alternatives and grade equivalence against the employer's full posting. The reviewed profile stays unchanged.
+
+## Source controls and private match review in 1.36.0
+
+85 distinct focused checks passed using synthetic records and provider responses. They cover source exclusions, pagination, credit limits, federal imports, grouping with explicit HTTPS ports, the independent Adzuna page preference, and desktop analytics and settings in Chromium. Native Windows, live provider filtering and Firefox remain unverified. A site may supply a summary without marking it partial. The website audit shows the stored criteria and cannot establish completeness or candidate eligibility. No automatic subscription, scoring or credential changes are made.

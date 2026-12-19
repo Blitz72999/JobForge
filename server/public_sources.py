@@ -133,7 +133,9 @@ def directory(db, config):
 def supported(ad, config):
     company = enrichment.role(ad)[0]
     return bool(
-        config["public"] and (company in SITES or details(ad)) or config["directory"].get(company)
+        config["public"]
+        and (company in SITES or (config.get("adzuna_pages", True) and details(ad)))
+        or config["directory"].get(company)
     )
 
 
@@ -248,7 +250,9 @@ def routes(ad, config):
         if line not in info.get("retiredBoards", []):
             name = line.split()[0]
             yield API_HOSTS[name], name, line
-    if public and details(ad):
+    # A blocked Adzuna website can be switched off independently of
+    # permitted employer pages. This never toggles paid API discovery.
+    if public and config.get("adzuna_pages", True) and details(ad):
         yield PUBLIC_HOST, stats.PUBLIC, ""
 
 

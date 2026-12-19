@@ -878,7 +878,7 @@ function App() {
               save={save}
             />
           ) : page === "Source Analytics" ? (
-            <SourceAnalytics state={state} run={run} />
+            <SourceAnalytics state={state} run={run} open={open} />
           ) : page === "Master Resume" ? (
             <Profile {...context} job={job} />
           ) : page === "Answer Library" ? (

@@ -611,7 +611,15 @@ def description_limit(request: description_queue.CheckLimit):
 @app.post("/api/job-management/descriptions/{action}")
 def description_control(
     action: Literal[
-        "run", "pause", "resume", "retry", "local", "public", "boards_enabled", "discover"
+        "run",
+        "pause",
+        "resume",
+        "retry",
+        "local",
+        "public",
+        "adzuna_pages",
+        "boards_enabled",
+        "discover",
     ],
 ):
     if DEMO or PREVIEW:

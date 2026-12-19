@@ -8,6 +8,7 @@ import { AdzunaStatus } from "./AdzunaStatus";
 import { ActionsButton } from "./JobTools";
 import { SearchCredits } from "./SearchCredits";
 import { inState, stateOptions } from "./usLocation";
+import { scoreWarning } from "./PrivateMatches";
 import { PostingAge } from "./PostingAge";
 import { useEffect, useState, useMemo } from "react";
 import {
@@ -789,6 +790,9 @@ export function SearchPortal({
                   <span className="score">{j.report.score}% match</span>
                 ) : (
                   "Review"
+                )}
+                {scoreWarning(j) && (
+                  <small className="postingAge">{scoreWarning(j)}</small>
                 )}
                 <PostingAge posted={j.posted} />
               </button>

@@ -205,3 +205,42 @@ def test_tracking_and_provider_diagnostics(monkeypatch):
             assert expected in test("JSearch")
         state = c.get("/api/state").text
         assert "private-test-key" not in state and "6eda9a47" not in state
+
+
+def test_private_search_excludes_usajobs_but_keeps_cursor(monkeypatch):
+    # Providers can echo an excluded publisher or hide it in apply options.
+    # An ordinary contractor mentioning an agency must stay in private search.
+    base = dict(
+        job_title="IT Specialist", employer_name="Agency", job_apply_link="https://example.org/job"
+    )
+    federal = [
+        dict(base, job_publisher="USAJobs"),
+        dict(base, apply_options=[{"apply_link": "https://www.usajobs.gov:443/job/234"}]),
+    ]
+    private = dict(base, job_publisher="Other", job_description="Partner with USAJOBS.")
+
+    def fake(url, params, **opts):
+        assert "USAJobs" in params["exclude_job_publishers"].split(",")
+        second = params.get("cursor") == "next"
+        return httpx.Response(
+            200,
+            json={
+                "data": {
+                    "jobs": federal + ([private] if second else []),
+                    "cursor": None if second else "next",
+                }
+            },
+        )
+
+    monkeypatch.setattr(aggregators.httpx, "get", fake)
+    metrics = {}
+
+    def page(cursor):
+        return aggregators.private_page(
+            "JSearch", {}, "IT", "", ["fixturekey"], 1, cursor, 1, today=True, metrics=metrics
+        )
+
+    jobs, cursor, more = page("")
+    assert not jobs and more and cursor == "next" and metrics["returned"] == 2
+    jobs, _, more = page(cursor)
+    assert not more and [j.source for j in jobs] == ["JSearch · Other"]

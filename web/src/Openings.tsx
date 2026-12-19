@@ -20,14 +20,28 @@ const rank = (j: Job) =>
   Number(direct(j)) * 1e5 +
   (j.description?.length || 0);
 
+// Older JSearch summaries may use different employer or city names.
+// Match only a numeric announcement on an official USAJOBS host and
+// preserve both original records when the user turns grouping off.
+function announcement(job: Job) {
+  if (!job.federal || !["JSearch", "USAJOBS"].includes(vendor(job))) return "";
+  return (
+    /^https?:\/\/(?:www\.)?usajobs\.gov(?::443)?\/job\/(\d+)\/?(?:[?#]|$)/i.exec(
+      job.url || "",
+    )?.[1] || ""
+  );
+}
+
 // Bucket strong text matches once per snapshot. Never hide distinct IDs
 // from a single board. A later posting on that board is a review signal.
 export function linkOpenings(jobs: Job[]) {
   const groups = new Map<string, Job[]>();
   for (const j of jobs) {
-    if (!j.openingKey) continue;
-    if (!groups.has(j.openingKey)) groups.set(j.openingKey, []);
-    groups.get(j.openingKey)!.push(j);
+    const id = announcement(j);
+    const key = id ? "usajobs:" + id : j.openingKey;
+    if (!key) continue;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(j);
   }
   const linked = new Map<number, Job>();
   for (const group of groups.values()) {

@@ -3,6 +3,7 @@
 // even if a richer copy is selected for display in discovery.
 import { useEffect, useState, useMemo } from "react";
 import { type Job, type Data, type State, type Run, request, day } from "./api";
+import { PrivateMatches } from "./PrivateMatches";
 import { vendor, complete } from "./Openings";
 const providers = ["JSearch", "Adzuna"];
 const num = (n: number) => n.toLocaleString("en-US");
@@ -78,7 +79,15 @@ function summary(jobs: Job[], threshold: number, data: Data) {
   };
 }
 
-export function SourceAnalytics({ state, run }: { state: State; run: Run }) {
+export function SourceAnalytics({
+  state,
+  run,
+  open,
+}: {
+  state: State;
+  run: Run;
+  open: (id: number) => void;
+}) {
   const [data, setData] = useState<Data>();
   const [error, fail] = useState(false);
   const [costs, edit] = useState<Data>({});
@@ -160,6 +169,7 @@ export function SourceAnalytics({ state, run }: { state: State; run: Run }) {
           <p>Refresh feeds or add a job to start tracking results.</p>
         )}
       </section>
+      <PrivateMatches jobs={state.jobs} open={open} />
       <section className="card pane">
         <h2>Search value · Last 31 days</h2>
         <p>

@@ -4,6 +4,13 @@ A personal, single-user IT job search and application workspace. Start with veri
 
 [Follow the application workflows](WORKFLOW.md) or open **WORKFLOW.html** from the project folder to search the file index, direct calls and desktop API routes. Run `python scripts/workflow_map.py` to refresh the offline guide from the staged file list and current source.
 
+## Source controls and private match review in 1.36.0
+
+- **Source Analytics → Private jobs scoring 100% by website** counts all stored private records before filters or grouping. Select a domain to inspect each job and its scored criteria. The domain comes from the application link and may differ from the publisher. A short description is a review signal. The warning beside a perfect score identifies missing evidence without changing your weights or scores.
+- JSearch now requests a USAJOBS publisher exclusion and skips recognized federal announcements returned anyway. Older JSearch positions start fresh once because the query parameters changed. Credits and usage limits stay in place. Old summaries remain available. When duplicate grouping is on, an exact official announcement URL number links a prior JSearch copy to its USAJOBS record.
+- For a one-time federal search, select **Federal Jobs → All five IT series → Search USAJOBS**. For automatic searches, open **Job Source Settings → Add all five USAJOBS IT series**, enable USAJOBS and automatic refresh, confirm your credentials and save settings. Only configured series are scheduled. Federal feeds use the official full-field API. Individual agencies can omit sections.
+- If Adzuna public pages return HTTP 403, uncheck **Settings → Job Management → Automatic sources → Include Adzuna public pages**. That switch saves immediately and keeps independent employer and local checks available. To pause the separate search API, disable Adzuna in Job Source Settings and save. Neither action cancels a subscription or deletes listings.
+
 ## Job quality and recommendations in 1.35.0
 
 - **Recommended Jobs → Edit recommendation area** sets your home city and state or ZIP, approximate radius, additional cities, and remote preference. If the home city is blank, a saved home state can supply the area. Hybrid jobs need a local match. Jobs with no usable location stay searchable. Top matches and automatic document preparation follow the same area rule. Feed collection remains independent.

@@ -23,6 +23,9 @@ KEYS = {
     "Adzuna": ("adzuna_key", "adzuna_id"),
     "USAJOBS": ("usakey", "usermail"),
 }
+# Search v2 matches publisher names. Check official application links as
+# well when a syndication partner still delivers a federal announcement.
+EXCLUDED_PUBLISHERS = "USAJobs,USAJOBS,USA Jobs,USAJOBS.gov"
 lock = Lock()
 
 
@@ -130,7 +133,12 @@ def query_plan(name, s, keyword, location, nationwide=False, restart=False):
     day = date.today().isoformat()
     with Session() as db:
         while True:
-            identity = json.dumps([name, term.casefold(), place.casefold(), size])
+            # A cursor belongs to the exact upstream query. An older unfiltered
+            # cursor must not bring back summaries or pause the new search.
+            scope = [name, term.casefold(), place.casefold(), size]
+            if name == "JSearch":
+                scope.append(EXCLUDED_PUBLISHERS)
+            identity = json.dumps(scope)
             key = "search_" + hashlib.sha256(identity.encode()).hexdigest()
             progress = {} if restart else latest(db, key)
             saved = latest(db, key + "_today") if daily and not restart else {}
@@ -432,6 +440,7 @@ def private_page(
                 else city or "United States"
             ),
             "num_pages": units,
+            "exclude_job_publishers": EXCLUDED_PUBLISHERS,
         }
         if today:
             params["date_posted"] = "today"
@@ -522,9 +531,15 @@ def private_page(
         metrics["returned"] = len(records)
     jobs = []
     unsafe = 0
+    excluded = 0
     for row in records:
         try:
             job = convert(name, row)
+            if name == "JSearch" and job.sector == "Federal":
+                # Do not treat an excluded-only page as a malformed response.
+                # Its cursor and raw credit accounting still belong to this query.
+                excluded += 1
+                continue
             if name == "Adzuna":
                 # Adzuna echoes app IDs in utm_source. Keep the original signed path and other parameters.
                 parts = urlsplit(job.url)
@@ -543,7 +558,7 @@ def private_page(
                 jobs.append(job)
         except (ValueError, TypeError, KeyError, AttributeError, IndexError):
             continue
-    if records and not jobs:
+    if records and not jobs and not excluded:
         raise SourceError(
             f"Received {len(records)} listings. {unsafe} blocked for exposed credentials, {len(records) - unsafe} missing required details or valid links."
         )
@@ -612,8 +627,8 @@ def convert(name, r):
         or r.get("job_google_link")
     )
     publisher = (r.get("job_publisher") or "").strip()[:80]
-    # JSearch is the discovery channel. The publisher and official
-    # application host identify federal openings even on a private refresh.
+    # Mark federal results for exclusion by private_page, including
+    # official links hidden among an aggregator's alternate apply options.
     links = [
         link,
         *(o.get("apply_link") for o in r.get("apply_options") or [] if isinstance(o, dict)),
@@ -621,7 +636,7 @@ def convert(name, r):
     federal = bool(re.fullmatch(r"usa\s*jobs(?:\.gov)?", publisher, re.I))
     for candidate in links:
         if isinstance(candidate, str) and re.match(
-            r"^https?://(?:[\w-]+\.)*usajobs\.gov(?:[/?#]|$)", candidate, re.I
+            r"^https?://(?:[\w-]+\.)*usajobs\.gov(?::443)?(?:[/?#]|$)", candidate, re.I
         ):
             federal = True
             link = candidate

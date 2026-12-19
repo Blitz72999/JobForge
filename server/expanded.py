@@ -357,7 +357,9 @@ class ExpandedSearch:
                 # this refresh. Do not send a second request for attribution.
                 job._search_term = scope["term"]
                 self.jobs.setdefault(job.requisition or job.url, job)
-            if more and not batch and step.get("empty"):
+            # Filtered federal hits still indicate a nonempty upstream page.
+            empty = not batch and not step.get("returned")
+            if more and empty and step.get("empty"):
                 more = False
                 step["pending"] = {"paused": True}
                 self.errors.append(
@@ -371,7 +373,7 @@ class ExpandedSearch:
                     parent = self.parents[scope["key"]]
                     if parent["restart"] and "pending" not in parent:
                         parent["pending"] = {}
-                if more and not batch:
+                if more and empty:
                     scope["pending"]["empty"] = True
                 if index != 2:
                     scope["pending"]["day"] = scope["day"]

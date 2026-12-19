@@ -28,7 +28,7 @@ PREF = "description_queue"
 BATCH = 12
 HOURLY = 360
 MAX_HOURLY = 1000
-SWITCHES = ("local", "boards_enabled", "public", "discover")
+SWITCHES = ("local", "boards_enabled", "public", "adzuna_pages", "discover")
 
 
 class CheckLimit(Input):
@@ -106,6 +106,10 @@ def status(row, config, now):
     company = enrichment.role(job)[0]
     new_board = set(config["directory"].get(company, [])) - set(info.get("boards", []))
     new_site = config["public"] and company in SITES and info.get("source") == stats.PUBLIC
+    # A saved deadline for a now-disabled website should not strand a
+    # public-page-only job in the cooldown count. Keep review options intact.
+    if not config.get("adzuna_pages", True) and not public_sources.supported(job, config):
+        return "unsupported"
     if not (new_board or new_site):
         if state in ("waitingSource", "missing", "restricted"):
             return state

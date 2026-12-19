@@ -542,6 +542,7 @@ function EmployerChecks({ run, jobs }: { run: Run; jobs: Job[] }) {
           local: "Compare saved listings at startup and after private searches",
           boards_enabled: "Check official employer feeds",
           public: "Read permitted public posting pages",
+          adzuna_pages: "Include Adzuna public pages",
           discover: "Discover and reuse verified employer feeds",
         }).map(([key, label]) => (
           <label key={key}>
@@ -549,13 +550,20 @@ function EmployerChecks({ run, jobs }: { run: Run; jobs: Job[] }) {
               type="checkbox"
               checked={!!data.switches[key]}
               disabled={
-                busy || (key === "discover" && !data.switches.boards_enabled)
+                busy ||
+                (key === "discover" && !data.switches.boards_enabled) ||
+                (key === "adzuna_pages" && !data.switches.public)
               }
               onChange={() => control(key)}
             />
             {label}
           </label>
         ))}
+        <p className="hint" style={{ gridColumn: "1 / -1" }}>
+          Seeing repeated HTTP 403 errors? Uncheck “Include Adzuna public pages”
+          to stop those checks. Employer pages, saved comparisons and API
+          searches keep their own settings.
+        </p>
       </fieldset>
       <details>
         <summary>Verified feeds discovered ({data.feeds.length})</summary>

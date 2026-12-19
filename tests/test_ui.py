@@ -206,6 +206,16 @@ def test_api_settings_ui(url):
         page.goto(url)
         page.locator("header").get_by_role("button", name="Settings").click()
         page.locator("aside").get_by_text("Job Source Settings", exact=True).click()
+        for _ in range(2):
+            page.get_by_text("Add all five USAJOBS IT series", exact=True).click()
+        assert (
+            page.locator("label")
+            .filter(has_text="Sources")
+            .locator("textarea")
+            .input_value()
+            .count("USAJOBS ")
+            == 5
+        )
         page.get_by_label("Include JSearch in private searches").check()
         page.get_by_label("JSearch API key").fill("fixture-key")
         page.get_by_text("Save JSearch credentials", exact=True).click()
@@ -1427,7 +1437,8 @@ def test_enrichment_dashboard(url, tmp_path):
         expect(panel.get_by_text("Adzuna description enrichment")).to_be_visible()
         expect(panel).to_contain_text("No background checks are due.")
         expect(panel).to_contain_text("0 ready · 0 on cooldown")
-        expect(panel.get_by_role("checkbox")).to_have_count(4)
+        expect(panel.get_by_role("checkbox")).to_have_count(5)
+        expect(panel.get_by_label("Include Adzuna public pages")).to_be_checked()
         panel.get_by_role("button", name="Retry scheduled").click()
         detail = panel.get_by_role("region", name="Enrichment details")
         expect(detail).to_contain_text("Next check after")
@@ -1662,4 +1673,49 @@ def test_recommendation_area_and_specialty(url):
         expect(page.locator(".listing")).to_have_count(4)
         page.locator(".listingMain").filter(has_text="COBOL Developer").click()
         expect(page.get_by_text("Missing core evidence · COBOL")).to_be_visible()
+        browser.close()
+
+
+def test_private_perfect_scores_and_legacy_federal_copies(url):
+    # A preferences-only score remains visible with a warning. A summary and
+    # its exact official announcement should collapse even across title edits.
+    with sync_playwright() as play:
+        browser = play.chromium.launch(executable_path=shutil.which("chromium"))
+        page = browser.new_page()
+        page.set_default_timeout(5000)
+        page.goto(url)
+        page.evaluate("""async ()=>{
+          const post=async(path,data)=>{
+            const r=await fetch("/api/"+path,{method:"POST",headers:{"Content-Type":"application/json","X-JobForge":"1"},body:JSON.stringify(data)});
+            if(!r.ok) throw Error(await r.text());
+          };
+          await post("profile",{name:"Test",verified:true,skills:"Linux"});
+          await post("settings",{base:"Boston, MA",radius:35});
+          const common={location:"Boston, MA",country:"US",sector:"Private",title:"IT Specialist"};
+          for(let n=0;n<11;n++) await post("jobs",{...common,company:"Fixture "+n,source:"JSearch · Example",url:"https://www.fixture.example/job/"+n});
+          for(const [source,company,description] of [
+            ["JSearch · USAJobs","Federal summary","Introduction"],
+            ["USAJOBS","Official agency","Duties and qualifications"]
+          ]) await post("jobs",{...common,sector:"Federal",source,company,description,url:"https://www.usajobs.gov"+(source==="USAJOBS"?":443":"")+"/job/12345"});
+        }""")
+        page.reload()
+        nav = page.locator("aside")
+        nav.get_by_text("Source Analytics", exact=True).click()
+        table = page.get_by_role("table", name="Private matches by website")
+        expect(table.get_by_role("row")).to_have_count(2)
+        expect(table.locator("td")).to_have_text(["11"] * 5)
+        table.get_by_text("fixture.example").click()
+        expect(page.get_by_text("fixture.example · 1–10 of 11")).to_be_visible()
+        page.get_by_role("button", name="Next", exact=True).click()
+        expect(page.get_by_text("fixture.example · 11–11 of 11")).to_be_visible()
+        page.get_by_role("button", name=re.compile("IT Specialist · Fixture")).first.click()
+        expect(page.get_by_text(re.compile("Scored on Location\\.")).first).to_be_visible()
+        page.keyboard.press("Escape")
+        nav.get_by_text("Private Jobs", exact=True).click()
+        expect(page.locator(".listing").first).to_contain_text("Pay/location only")
+        nav.get_by_text("Federal Jobs", exact=True).click()
+        expect(page.locator(".listing")).to_have_count(1)
+        expect(page.locator(".listing")).to_contain_text("Official agency")
+        page.get_by_label("Group duplicate listings").uncheck()
+        expect(page.locator(".listing")).to_have_count(2)
         browser.close()
